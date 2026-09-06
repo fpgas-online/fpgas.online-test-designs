@@ -210,3 +210,20 @@ def test_connector_names_and_channels_cover_all_pairs():
         for conn in {c for c, _ch, _inv in table.values()}:
             chans = [ch for c, ch, _inv in table.values() if c == conn]
             assert sorted(chans) == ["clk", "data0", "data1", "data2"]
+
+
+def test_parse_scan_uses_last_complete_scan_not_trailing_partial_one():
+    # The capture usually ends inside the next scan; the complete one before
+    # it must be used, not the partial tail after the last banner.
+    complete = _scan({("L19", "+"): "W19\r\nW19\r\n"})
+    partial_tail = "\r\n#HDMI-LOOP netv2 v1\r\n#HPD U17=1 U18=1 V17=0\r\nL19+:9\r\nW19\r\nW1"
+    scan = tr.parse_scan(complete + partial_tail)
+    assert scan is not None
+    assert scan.windows[("L19", "+")] == "W19\r\nW19\r\n"
+
+
+def test_decode_window_accepts_label_cut_after_carriage_return():
+    # The forwarder can stop between the "\r" and the "\n"; the "\r" alone is
+    # enough to show the name was terminated, unlike "xxW19" run into noise.
+    assert tr.decode_window("\x00U20\r\nU20\r\x00") == "U20"
+    assert tr.decode_window("U20xxU20yy") is None

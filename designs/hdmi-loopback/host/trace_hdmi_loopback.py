@@ -108,11 +108,13 @@ def parse_scan(text):
     Every (input ball, polarity) window is present in ``windows``; windows
     the gateware emitted empty (or that were unparsable) are ``""``.
     """
-    start = text.rfind(BANNER)
-    if start < 0:
-        return None
-    end = text.find(END_MARKER, start)
+    # The capture usually ends inside the *next* scan, so anchor on the last
+    # end marker and take the last banner before it.
+    end = text.rfind(END_MARKER)
     if end < 0:
+        return None
+    start = text.rfind(BANNER, 0, end)
+    if start < 0:
         return None
     body = text[start:end]
 
@@ -133,9 +135,10 @@ def parse_scan(text):
     return Scan(hpd=hpd, windows=windows)
 
 
-# A label is a ball name followed by its "\r\n" terminator, or cut off by the
-# end of the window (the gateware stops forwarding at an arbitrary point).
-_LABEL_RE = re.compile(r"([A-Z]{1,2}[0-9]{1,2})(?=\r\n|$)")
+# A label is a ball name followed by its "\r" terminator (the "\n" may be cut
+# off: the gateware stops forwarding at an arbitrary point), or by the end
+# of the window.
+_LABEL_RE = re.compile(r"([A-Z]{1,2}[0-9]{1,2})(?=\r|$)")
 
 
 def decode_window(raw):
