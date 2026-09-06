@@ -47,23 +47,46 @@ polarity iff both `Inverted()` flags are equal.
 
 New design directory `designs/hdmi-loopback/` (gateware + host + Makefile +
 README), a test spec `docs/tests/hdmi-loopback.md`, a CI workflow
-`hdmi-loopback-build.yml` (NeTV2 a7-35 and a7-100, openXC7), and a `hdmi`
-entry in `verify_hardware.py` for the NeTV2 hosts.
+`hdmi-loopback-build.yml` (NeTV2 a7-35 and a7-100, openXC7, plus a job that
+runs the design's pytest suite and ruff), and a `hdmi` entry in
+`verify_hardware.py`.
+
+Files:
+
+| Path | Purpose |
+|------|---------|
+| `designs/_shared/uart_tx_identifier.py` | `UARTTxIdentifier`, moved out of `pmod-pin-id` (which re-exports it) |
+| `designs/hdmi-loopback/gateware/hdmi_loopback.py` | board-agnostic core: identifiers, reporter sequencer; single-ended signals only, so it runs in the migen simulator |
+| `designs/hdmi-loopback/gateware/hdmi_loopback_netv2.py` | NeTV2 top: raw `_p`/`_n` pin extensions, `DifferentialOutput`/`DifferentialInput` (OBUFDS/IBUFDS), HPD sense pins U17/U18/V17 added via `add_extension` as LVCMOS33 inputs, build entry point |
+| `designs/hdmi-loopback/gateware/test_hdmi_loopback_sim.py` | pytest migen simulation of the core |
+| `designs/hdmi-loopback/host/trace_hdmi_loopback.py` | self-contained host script (the runner uploads it as one file) |
+| `designs/hdmi-loopback/host/test_trace_hdmi_loopback.py` | pytest for the parser/verdict logic |
+
+Pytest invocation: `uv run pytest designs/hdmi-loopback`. The repo root
+`pytest` also collects hardware host scripts named `test_*.py` in other
+designs and fails on them; that is pre-existing and not changed here.
+
+CI artifacts: `hdmi-loopback-netv2-a7-35t/top.bit` and
+`hdmi-loopback-netv2-a7-100t/top.bit` (pure-gateware builds name the top
+`top`, as `pmod-loopback` does), so the runner's `-a7-35t`/`-a7-100t` variant
+lookup works.
 
 ### Gateware (pure, no CPU, 50 MHz `clk50` as `sys`)
 
 1. **Transmit side.** Each of the 8 HDMI output pairs gets a
-   `UARTTxIdentifier` (moved from `designs/pmod-pin-id/gateware/pmod_pin_id.py`
-   to `designs/_shared/uart_tx_identifier.py`; the old module re-exports it)
-   transmitting its `_p` ball name, e.g. `"W19\r\n"`, at 1200 baud 8N1, through
-   a LiteX `DifferentialOutput` (OBUFDS) on the pair's `_p`/`_n` balls.
+   `UARTTxIdentifier` transmitting its `_p` ball name, e.g. `"W19\r\n"`, at
+   1200 baud 8N1, through a LiteX `DifferentialOutput` (OBUFDS) on the pair's
+   `_p`/`_n` balls.
 2. **Receive side.** Each of the 8 HDMI input pairs goes through a
    `DifferentialInput` (IBUFDS) and a two-flop synchroniser.
 3. **Reporter.** One sequencer owns the RPi UART TX pin (E14, 1200 baud) and
    walks a constant script ROM. ROM words are 10 bits: op in [9:8], payload in
-   [7:0]. Ops: `CHAR` (send ASCII byte), `HPD k` (send `'0'`/`'1'` for HPD
-   sense input k), `FORWARD i,pol` (connect the pin to synchronised input i,
-   XOR pol, for a fixed window, default 300 ms). The script is:
+   [7:0]. Ops: `CHAR` (send ASCII byte), `HPD k` (send `'0'`/`'1'`, the raw
+   ball level of HPD sense input k; the board's inverters make 0 = plugged),
+   `FORWARD i,pol` (connect the pin to synchronised input i, XOR pol, for a
+   fixed window, default 300 ms, then hold the pin idle-high for one character
+   time so a window cut mid-character cannot corrupt the trailing `\r\n`).
+   The script is:
 
    ```
    \r\n#HDMI-LOOP netv2 v1\r\n
@@ -79,27 +102,47 @@ entry in `verify_hardware.py` for the NeTV2 hosts.
 
 ### Host script `designs/hdmi-loopback/host/test_hdmi_loopback.py`
 
-Runs on the RPi with pyserial at 1200 baud on `/dev/ttyAMA0` (or `--port`).
-It waits for a `#HDMI-LOOP` banner, collects text up to `#END`, splits it at
-prefix tokens `<ball>[+-]:`, and in each window looks for the known output
-ball names. Per input pair it records the output label seen and in which
-polarity window. It then:
+Runs on the RPi with pyserial at 1200 baud on `/dev/ttyAMA0` (or `--port`),
+Python 3.6+ (the netboot image is bookworm/3.11; the stock `rpi3-netv2`
+image with Python 3.5 has no loopback cabling and is not a target). Bytes
+are decoded tolerantly (framing-error `0x00`s are expected in the
+wrong-polarity window). It waits up to `--timeout` (default 30 s, about four
+scans) for a `#HDMI-LOOP` banner followed by `#END`, splits the scan at
+prefix tokens `<ball>[+-]:`, and in each window looks for a known output
+ball name repeated at least twice. Per input pair it records the output label
+seen and in which polarity window. It then:
 
+- prints the HPD sense levels;
 - prints a table: input ball / connector+channel, output ball /
   connector+channel, observed polarity, polarity expected from the
-  `Inverted()` flags, and OK/mismatch;
-- prints the HPD sense levels;
-- summarises connector-level wiring, e.g. `hdmi_out 0 -> hdmi_in 0 (4/4 pairs,
-  channels straight, polarity as platform file)`;
-- exits 0 with `RESULT: PASS` when every input pair that received a label
-  belongs to a fully connected connector pair (all 4 channels, one output
-  connector, same-channel mapping) and at least one such connection exists.
-  `--expect out0:in0` (repeatable) makes the check strict: exactly those
-  connections must be seen. `--discover` prints the table and always exits 0.
-  Anything else, including no signal at all, is `RESULT: FAIL`.
+  `Inverted()` flags, and OK/NO;
+- summarises connector-level connections, e.g. `hdmi_out 0 -> hdmi_in 0:
+  complete, channels straight, polarity as platform file`. Connector names
+  are the LiteX resource names; `--expect` uses the shorthands `out0`,
+  `out1`, `in0`, `in1`;
+- verdict. A connection is *good* when it is complete (all 4 channels of one
+  output connector seen on one input connector), same-channel (clk to clk,
+  data0 to data0, ...), and every pair's observed polarity equals the one the
+  `Inverted()` flags predict. Default mode: `RESULT: PASS` iff at least one
+  connection exists and every connection is good; a polarity mismatch, a
+  crossed channel, an incomplete connection, or no signal at all is
+  `RESULT: FAIL`. `--expect out0:in0` (repeatable): additionally the set of
+  connections must be exactly the expected set. `--discover`: print and exit 0.
 
-The parser is pure and unit-tested off-target (`test_hdmi_loopback.py` under
-`host/` with pytest, like `pmod-pin-id`).
+### `verify_hardware.py`
+
+`generate_tests()` expands a board entry to every host with that board, which
+would run this test on `rpi5-netv2` (no cables) and `rpi3-netv2` (capture
+dongle) and fail forever. Add an optional `hosts` allow-list to a design's
+board config, honoured by `generate_tests()`, and list only the Welland
+NeTV2 pool hosts. The pool hosts' `pre_test` copies the `uart` entry's
+getty/pm2/pinctrl sequence. The pool host addresses in `HOSTS` are stale
+(the lab moved to 10.21.<switch>.<port> / `pi-sw<s>-p<p>` on 2026-08-23);
+update the five NeTV2 rows to `10.21.1.<port>` with a comment, leave the
+other rows alone.
+
+The parser and verdict logic are pure functions unit-tested off-target with
+pytest (`host/test_trace_hdmi_loopback.py`).
 
 ### Simulation test
 
