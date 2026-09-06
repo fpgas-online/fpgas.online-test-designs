@@ -100,7 +100,7 @@ lookup works.
    One scan is about 6.5 s. The script repeats forever. The RPi UART RX pin
    (E13) is unused.
 
-### Host script `designs/hdmi-loopback/host/test_hdmi_loopback.py`
+### Host script `designs/hdmi-loopback/host/trace_hdmi_loopback.py`
 
 Runs on the RPi with pyserial at 1200 baud on `/dev/ttyAMA0` (or `--port`),
 Python 3.6+ (the netboot image is bookworm/3.11; the stock `rpi3-netv2`
