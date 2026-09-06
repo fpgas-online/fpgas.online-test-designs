@@ -46,9 +46,10 @@ HOSTS = {
     "welland-pi17": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.117", "board": "fomu"},
     "welland-pi21": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.121", "board": "fomu"},
     # NeTV2 pool: since the 2026-08-23 VLAN-per-port rollout the Pi on switch 1
-    # port N is pi-sw1-pN at 10.21.1.N (verified on tweed 2026-09-06: all but
-    # pi18 hold NFS roots and answer ARP there; the old 10.21.0.1NN addresses
-    # are dead). HDMI outputs are cabled to HDMI inputs on these boards.
+    # port N is pi-sw1-pN at 10.21.1.N (verified on tweed 2026-09-06: all five
+    # hold NFS roots and answer ARP there, pi18 since 00:20 UTC that day; the
+    # old 10.21.0.1NN addresses are dead). HDMI outputs are cabled to HDMI
+    # inputs on these boards.
     "welland-pi10": {
         "ssh_type": "gateway", "gateway": "welland", "target": "10.21.1.10",
         "board": "netv2", "variant": "a7-35",
