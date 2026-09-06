@@ -152,17 +152,20 @@ outputs to inputs in the simulator in a chosen pattern including inverted
 pairs, decodes the reporter's UART output in the testbench, and checks the
 parsed mapping. Run with pytest.
 
-## Verification plan
+## Verification plan (status 2026-09-06 in brackets)
 
-1. pytest: parser tests and migen simulation.
+1. pytest: parser tests and migen simulation. [done: 22 + 2 pass]
 2. Vivado 2025.2 build for a7-100 (DRC on TMDS_33/OBUFDS legality).
-3. openXC7 build for a7-35 and a7-100 as CI will do.
+   [done: timing met, no critical warnings]
+3. openXC7 build for a7-35 and a7-100 as CI will do. [a7-35 done in the
+   regymm/openxc7 container; a7-100 see docs/tests/hdmi-loopback.md]
 4. Hardware: load on `rpi5-netv2` (bare 100T, no HDMI cables) and run the
    host script; expect a clean scan with no labels and `RESULT: FAIL`
    (no connection), proving the report path and no false positives.
+   [done; surfaced a first-open UART baud quirk, worked around in the host]
 5. The netboot NeTV2 nodes are not SSH-reachable with the keys available in
    this session (see the session notes), so the positive end-to-end run on
-   the actually cabled boards is left for the user.
+   the actually cabled boards is left for the user. [still open]
 
 ## Out of scope
 

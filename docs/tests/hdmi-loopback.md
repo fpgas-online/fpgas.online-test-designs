@@ -204,6 +204,24 @@ Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/
 
 Source: NeTV2 PVT1 schematic, sheet 05io (`netv2-mainboard/netv2mvp-pvt1.pdf`).
 
+## Verification Status (2026-09-06)
+
+| Check | Result |
+|-------|--------|
+| Host parser/verdict unit tests | 22 pass (`uv run pytest designs/hdmi-loopback/host`) |
+| Migen simulation, straight cables out0->in0 and out1->in1 | PASS, all 8 pairs with the expected polarity, HPD levels reported |
+| Migen simulation, crossed data0/data1 and unwired `hdmi_in 1` | FAIL as required (`CHANNELS CROSSED`), unwired inputs `(none)` |
+| Vivado 2025.2, a7-100 | builds, all timing constraints met, 0 critical warnings, 37 IOBs, ~270 LUTs |
+| openXC7 (regymm/openxc7, nextpnr-xilinx 45a986b), a7-35 | builds `top.bit` (OBUFDS/IBUFDS with TMDS_33 accepted) |
+| rpi5-netv2 (bare 100T, no HDMI cables), Vivado bitstream | reporter verified end to end: banner, HPD line, all 16 windows and `#END` decode; every input `(none)`; `RESULT: FAIL` as expected |
+| Welland NeTV2 pool (the cabled boards) | not run: sshd on `pi-sw1-p10..16` refuses the keys available to this session |
+
+Host UART quirk: on rpi5-netv2 the first pyserial open straight at 1200
+baud twice kept a stale rate and yielded only framing garbage; the script
+therefore opens at 9600, switches to 1200, and re-applies the rate if bytes
+arrive without any window prefix. Three consecutive runs then decoded a
+full scan each.
+
 ## References
 
 - [PMOD Pin ID / Loopback](pmod-loopback.md) — the single-ended pin-name design this follows
