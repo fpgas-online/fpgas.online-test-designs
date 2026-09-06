@@ -283,13 +283,38 @@ def print_report(scan, mapping, conns):
 # -- Serial capture ------------------------------------------------------------
 
 
-def read_scan(port, baud=BAUD_RATE, timeout=30.0):
-    """Read serial *port* until a complete scan is captured or *timeout* passes."""
-    import serial  # pyserial; imported here so the pure logic is testable without it
+def _serial_class():
+    """Return pyserial's ``Serial`` (imported lazily so the pure logic is testable without it)."""
+    import serial
 
+    return serial.Serial
+
+
+def _open_serial(port, baud, timeout):
+    """Open *port* and switch it to *baud*.
+
+    Opened at another rate first and then switched: on rpi5-netv2 (RP1 PL011)
+    a first open straight at 1200 baud occasionally kept a stale rate and
+    delivered only framing garbage.
+    """
+    ser = _serial_class()(port, 9600 if baud != 9600 else 19200, timeout=timeout)
+    ser.baudrate = baud
+    return ser
+
+
+def read_scan(port, baud=BAUD_RATE, timeout=30.0):
+    """Read serial *port* until a complete scan is captured or *timeout* passes.
+
+    If bytes keep arriving without a single ``<ball>[+-]:`` prefix, the baud
+    rate is re-applied and the capture restarted (same UART quirk as in
+    :func:`_open_serial`).
+    """
     text = ""
-    deadline = time.monotonic() + timeout
-    with serial.Serial(port, baud, timeout=0.5) as ser:
+    now = time.monotonic()
+    deadline = now + timeout
+    check_interval = min(3.0, timeout / 2)
+    next_check = now + check_interval
+    with _open_serial(port, baud, 0.5) as ser:
         ser.reset_input_buffer()
         while time.monotonic() < deadline:
             chunk = ser.read(256)
@@ -298,6 +323,12 @@ def read_scan(port, baud=BAUD_RATE, timeout=30.0):
                 scan = parse_scan(text)
                 if scan is not None:
                     return scan, text
+            if time.monotonic() >= next_check:
+                next_check += check_interval
+                if text and not _PREFIX_RE.search(text):
+                    ser.baudrate = baud
+                    ser.reset_input_buffer()
+                    text = ""
     return None, text
 
 

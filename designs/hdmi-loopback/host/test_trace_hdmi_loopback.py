@@ -227,3 +227,65 @@ def test_decode_window_accepts_label_cut_after_carriage_return():
     # enough to show the name was terminated, unlike "xxW19" run into noise.
     assert tr.decode_window("\x00U20\r\nU20\r\x00") == "U20"
     assert tr.decode_window("U20xxU20yy") is None
+
+
+# -- read_scan (serial handling) ------------------------------------------------
+
+
+class _FakeSerial:
+    """Stands in for pyserial: garbage until the baud rate is re-applied.
+
+    Models the RPi UART quirk seen on rpi5-netv2: the first open at 1200
+    baud sometimes keeps a stale rate and yields framing garbage until the
+    rate is set again.
+    """
+
+    instances = []  # noqa: RUF012 -- test bookkeeping
+
+    def __init__(self, port, baudrate=9600, timeout=None):
+        self.port = port
+        self.baud_history = [baudrate]
+        self.timeout = timeout
+        self.good = b"\r\n#HDMI-LOOP netv2 v1\r\n#HPD U17=1 U18=1 V17=1\r\n"
+        for ball in tr.INPUT_ORDER:
+            self.good += (ball + "+:\r\n" + ball + "-:\x00\r\n").encode()
+        self.good += b"#END\r\n"
+        self.reads = 0
+        _FakeSerial.instances.append(self)
+
+    @property
+    def baudrate(self):
+        return self.baud_history[-1]
+
+    @baudrate.setter
+    def baudrate(self, value):
+        self.baud_history.append(value)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def reset_input_buffer(self):
+        pass
+
+    def read(self, n):
+        self.reads += 1
+        # Stale rate until 1200 has been applied at least twice after open.
+        if self.baud_history.count(1200) < 2:
+            return b"\x00" * 8
+        chunk, self.good = self.good[:n], self.good[n:]
+        return chunk
+
+
+def test_read_scan_reapplies_baud_when_only_garbage_arrives(monkeypatch):
+    _FakeSerial.instances.clear()
+    monkeypatch.setattr(tr, "_serial_class", lambda: _FakeSerial)
+    scan, text = tr.read_scan("/dev/fake", timeout=3.0)
+    assert scan is not None
+    ser = _FakeSerial.instances[0]
+    # Opened at another rate, switched to 1200, and re-applied after garbage.
+    assert ser.baud_history[0] != 1200
+    assert ser.baud_history.count(1200) >= 2
+    assert "#END" in text
