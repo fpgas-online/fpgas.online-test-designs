@@ -212,7 +212,7 @@ Source: NeTV2 PVT1 schematic, sheet 05io (`netv2-mainboard/netv2mvp-pvt1.pdf`).
 | Migen simulation, straight cables out0->in0 and out1->in1 | PASS, all 8 pairs with the expected polarity, HPD levels reported |
 | Migen simulation, crossed data0/data1 and unwired `hdmi_in 1` | FAIL as required (`CHANNELS CROSSED`), unwired inputs `(none)` |
 | Vivado 2025.2, a7-100 | builds, all timing constraints met, 0 critical warnings, 37 IOBs, ~270 LUTs |
-| openXC7 (regymm/openxc7, nextpnr-xilinx 45a986b), a7-35 | builds `top.bit` (OBUFDS/IBUFDS with TMDS_33 accepted) |
+| openXC7 (regymm/openxc7, nextpnr-xilinx 45a986b), a7-35 and a7-100 | both build `top.bit` (OBUFDS/IBUFDS with TMDS_33 accepted), nextpnr Fmax ~150 MHz against the 50 MHz constraint |
 | rpi5-netv2 (bare 100T, no HDMI cables), Vivado bitstream | reporter verified end to end: banner, HPD line, all 16 windows and `#END` decode; every input `(none)`; `RESULT: FAIL` as expected |
 | Welland NeTV2 pool (the cabled boards) | not run: sshd on `pi-sw1-p10..16` refuses the keys available to this session |
 

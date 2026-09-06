@@ -157,8 +157,8 @@ parsed mapping. Run with pytest.
 1. pytest: parser tests and migen simulation. [done: 22 + 2 pass]
 2. Vivado 2025.2 build for a7-100 (DRC on TMDS_33/OBUFDS legality).
    [done: timing met, no critical warnings]
-3. openXC7 build for a7-35 and a7-100 as CI will do. [a7-35 done in the
-   regymm/openxc7 container; a7-100 see docs/tests/hdmi-loopback.md]
+3. openXC7 build for a7-35 and a7-100 as CI will do. [done for a7-35 and
+   a7-100 in the regymm/openxc7 container]
 4. Hardware: load on `rpi5-netv2` (bare 100T, no HDMI cables) and run the
    host script; expect a clean scan with no labels and `RESULT: FAIL`
    (no connection), proving the report path and no false positives.
