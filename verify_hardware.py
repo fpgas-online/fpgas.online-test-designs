@@ -45,24 +45,28 @@ HOSTS = {
     "welland-pi13": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.113", "board": "arty"},
     "welland-pi17": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.117", "board": "fomu"},
     "welland-pi21": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.121", "board": "fomu"},
+    # NeTV2 pool: since the 2026-08-23 VLAN-per-port rollout the Pi on switch 1
+    # port N is pi-sw1-pN at 10.21.1.N (verified on tweed 2026-09-06: all but
+    # pi18 hold NFS roots and answer ARP there; the old 10.21.0.1NN addresses
+    # are dead). HDMI outputs are cabled to HDMI inputs on these boards.
     "welland-pi10": {
-        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.110",
+        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.1.10",
         "board": "netv2", "variant": "a7-35",
     },
     "welland-pi12": {
-        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.112",
+        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.1.12",
         "board": "netv2", "variant": "a7-35",
     },
     "welland-pi14": {
-        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.114",
+        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.1.14",
         "board": "netv2", "variant": "a7-35",
     },
     "welland-pi16": {
-        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.116",
+        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.1.16",
         "board": "netv2", "variant": "a7-35",
     },
     "welland-pi18": {
-        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.118",
+        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.1.18",
         "board": "netv2", "variant": "a7-35",
     },
     "welland-pi2": {
@@ -267,6 +271,31 @@ DESIGNS = {
             },
         },
     },
+    # HDMI loopback tracing — every HDMI output TMDS pair transmits its ball
+    # name at 1200 baud, the reporter forwards each HDMI input pair to the RPi
+    # UART, the host decodes which output reaches which input. Only meaningful
+    # on the Welland NeTV2 pool, whose HDMI outputs are cabled to their inputs;
+    # rpi5-netv2 (no cables) and rpi3-netv2 (capture dongle) are excluded.
+    "hdmi": {
+        "test_script": "designs/hdmi-loopback/host/trace_hdmi_loopback.py",
+        "boards": {
+            "netv2": {
+                "artifact": "hdmi-loopback-netv2/top.bit",
+                "test_args": "--port /dev/ttyAMA0",
+                "hosts": ["welland-pi10", "welland-pi12", "welland-pi14", "welland-pi16", "welland-pi18"],
+                "pre_test": (
+                    "sudo systemctl stop 'serial-getty@*' 2>&1;"
+                    " test -x /home/pi/n/bin/node"
+                    " && /home/pi/n/bin/node /home/pi/n/lib/node_modules/pm2/bin/pm2 stop all 2>&1;"
+                    " pkill -f netv2-status 2>&1;"
+                    " sudo fuser -k /dev/ttyAMA0 /dev/serial0 2>&1;"
+                    " sudo chmod 666 /dev/ttyAMA0 /dev/serial0 2>&1;"
+                    " which pinctrl >/dev/null && sudo pinctrl set 14 a4 && sudo pinctrl set 15 a4;"
+                    " true"
+                ),
+            },
+        },
+    },
 }
 
 # Extra files that certain boards need uploaded
@@ -393,6 +422,13 @@ def generate_tests():
                 continue
 
             board_cfg = design["boards"][board]
+
+            # Optional per-design host allow-list, for tests that only make
+            # sense where particular external cabling exists.
+            allowed_hosts = board_cfg.get("hosts")
+            if allowed_hosts is not None and host_name not in allowed_hosts:
+                continue
+
             artifact = board_cfg["artifact"]
             test_args = board_cfg["test_args"]
 
@@ -599,7 +635,7 @@ def check_test_result(output, returncode):
 def main():
     parser = argparse.ArgumentParser(description="Automated hardware verification runner")
     parser.add_argument(
-        "--test", default=None, help="Run only tests of this type (uart, ddr, ethernet, pmod, spiflash, pcie)"
+        "--test", default=None, help="Run only tests of this type (uart, ddr, ethernet, pmod, spiflash, pcie, hdmi)"
     )
     parser.add_argument(
         "--host", default=None, help="Run only tests on this host (pi3, pi5, pi9, pi17, pi21, pi27, etc.)"

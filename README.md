@@ -59,6 +59,7 @@ This repository contains LiteX-based FPGA test designs that run automatically du
 | [PCIe Enumeration](docs/tests/pcie-enumeration.md) | — | Yes | — | — | Yes | — | — |
 | [DDR Memory](docs/tests/ddr-memory.md) | Yes | Yes | — | — | Yes | — | — |
 | [SPI Flash ID](docs/tests/spi-flash-id.md) | Yes | Yes | Yes | Yes | Yes | — | — |
+| [HDMI Loopback](docs/tests/hdmi-loopback.md) | — | Yes | — | — | — | — | — |
 
 See [docs/tests/](docs/tests/) for detailed test specifications.
 

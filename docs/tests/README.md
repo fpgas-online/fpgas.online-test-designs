@@ -61,6 +61,7 @@ For tests that do not use UART as the primary interface (e.g., PCIe enumeration)
 | [PCIe Enumeration](pcie-enumeration.md) | — | Yes | — | — | Yes |
 | [DDR Memory](ddr-memory.md) | Yes | Yes | — | — | Yes |
 | [SPI Flash ID](spi-flash-id.md) | Yes | Yes | Yes | Yes | Yes |
+| [HDMI Loopback](hdmi-loopback.md) | — | Yes | — | — | — |
 
 Source: [Project README Test Matrix](../../README.md#test-matrix)
 
@@ -89,6 +90,12 @@ See: [ethernet.md](ethernet.md)
 Verifies that the FPGA's PCIe endpoint is detected and enumerated by the host. Checks vendor/device ID, link training, and BAR allocation. Applicable to NeTV2 (PCIe Gen2 x1 on RPi5) and Acorn/LiteFury (PCIe Gen2 x4 via mPCIe HAT on RPi5/CM4/CM5).
 
 See: [pcie-enumeration.md](pcie-enumeration.md)
+
+### HDMI Loopback
+
+Traces which NeTV2 HDMI output connector is cabled to which HDMI input connector. Every HDMI output TMDS pair transmits its own FPGA ball name as 1200 baud UART through an OBUFDS; the FPGA forwards what each HDMI input pair receives (both polarities) to the RPi UART, and the host decodes the pair-by-pair mapping and polarity into a connector-level verdict. Pure gateware, no HDMI equipment needed. NeTV2 only.
+
+See: [hdmi-loopback.md](hdmi-loopback.md)
 
 ### DDR Memory
 
