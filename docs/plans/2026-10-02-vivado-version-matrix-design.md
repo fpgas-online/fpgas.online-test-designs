@@ -400,7 +400,8 @@ One `.xlsx`, generated from the index at any time, with native charts. It grows 
 ## What this depends on
 
 * **#14 merged, or the campaign based on its branch.** On `main`, thirteen gateware scripts fail with
-  `--toolchain vivado` because `patch_yosys_template()` is called unconditionally; #14 makes that a no-op
+  `--toolchain vivado` because `patch_yosys_template()` is called unconditionally
+  ([#102](https://github.com/fpgas-online/fpgas.online-test-designs/issues/102)); #14 makes that a no-op
   under Vivado and gives every build a `<board>-<variant>-<flow>` directory.
 * **`build_soc()` honouring an output directory.** It replaces `--output-dir` with
   `designs/<design>/build/<board>`; the runner needs to say where a tree is generated.
