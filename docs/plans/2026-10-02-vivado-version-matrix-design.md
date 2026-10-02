@@ -313,6 +313,32 @@ Only after stages 1 and 2 have been reviewed.
 
 An fmax sweep by over-constraining; bit2fasm over the corpus; the fpga-tool-perf fork (C) catching up.
 
+## Install-file tracing, for a minimal Vivado tree
+
+Requested on 2026-10-03 by the "f.o vivado minimal" session, which is deriving a stripped Vivado install from
+the files a build actually uses. An earlier attempt (TimVideos, 2015-2018) traced one build and failed on
+coverage: a board that had not been traced did not build. This campaign builds every target on every version,
+which is the coverage a trace needs.
+
+What the runner provides; everything after it (the union per version, building the stripped tree) belongs to
+that work, not to this design:
+
+* **A `traced` variant**, one extra build per cell. It is the identical build run under `strace -f` for file
+  and exec system calls, inside the same sandbox. It is never one of the timed builds: the run is marked
+  `instrumented`, and its time, CPU and memory are left out of every statistic.
+* **The trace is valid if the payload matches.** A traced build must give the same bitstream payload hash as
+  the cell's untraced builds; the report flags any that does not.
+* **Kept per traced run**, under `trace/` in the run directory: the raw strace log (zstd), and a manifest of
+  every path touched: the path as accessed, its resolved real path, the kind of access (exec, open, stat,
+  readdir, readlink), whether it succeeded, and the executable that made it. Paths outside the Vivado tree
+  stay in the manifest (system libraries, the licence file, files under `HOME`).
+* **An install override.** The runner can bind another directory over a version's install directory inside
+  the sandbox, so a stripped tree is validated the same way: same payload hash as the full install.
+
+The install is always entered through `/opt/xilinx/Vivado/<version>/settings64.sh`. For 34 versions that path
+is a chain of symlinks ending under `/space-new/xilinx/<version>/`, and Vivado's own logs show the resolved
+path, so the manifest records both and the override binds at the resolved directory.
+
 ## Archive
 
 ```
@@ -326,6 +352,7 @@ An fmax sweep by over-constraining; bit2fasm over the corpus; the fpga-tool-perf
       out/             the whole build directory: .bit, .bin, the three checkpoints, every report,
                        vivado.log, the journal
       analysis/        the used-sites-and-tiles step
+      trace/           traced variant only: the strace log and the manifest of paths touched
   hardware/<session>/  results keyed by bitstream payload hash
   index.sqlite         derived from the run directories; rebuildable
 ```
