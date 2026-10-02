@@ -69,6 +69,14 @@ HOSTS = {
         "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.102",
         "board": "acorn", "variant": "cle-215+",
     },
+    "welland-pi4": {
+        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.104",
+        "board": "acorn", "variant": "cle-215+",
+    },
+    "welland-pi6": {
+        "ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.106",
+        "board": "acorn", "variant": "cle-215+",
+    },
     "welland-pi27": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.127", "board": "tt"},
     "welland-pi29": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.129", "board": "tt"},
     "welland-pi31": {"ssh_type": "gateway", "gateway": "welland", "target": "10.21.0.131", "board": "tt"},
