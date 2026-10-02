@@ -323,12 +323,18 @@ which is the coverage a trace needs.
 What the runner provides; everything after it (the union per version, building the stripped tree) belongs to
 that work, not to this design:
 
-* **A `traced` variant**, one extra build per cell. It is the identical build run under `strace -f` for file
-  and exec system calls, inside the same sandbox. It is never one of the timed builds: the run is marked
+* **A `traced` variant**, one extra build per cell. It is the identical build with a file-access tracer
+  recording its file and exec system calls. It is never one of the timed builds: the run is marked
   `instrumented`, and its time, CPU and memory are left out of every statistic.
+* **The tracer is not chosen yet.** `strace` is ruled out: that session measured Vivado 2017.2 and 2025.2
+  crashing (SIGSEGV) when ptrace-attached, in the same sandbox. Its recommendation, for Tim to decide, is an
+  eBPF tracer run as root outside the sandbox and filtered by the build's cgroup.
+* **What the runner exposes for any tracer**: each build is alone in its own systemd unit; the runner
+  publishes that unit's cgroup path before the build starts, and calls a hook before the build (start the
+  tracer and wait until it is attached) and after it (stop the tracer). The build command is unchanged.
 * **The trace is valid if the payload matches.** A traced build must give the same bitstream payload hash as
   the cell's untraced builds; the report flags any that does not.
-* **Kept per traced run**, under `trace/` in the run directory: the raw strace log (zstd), and a manifest of
+* **Kept per traced run**, under `trace/` in the run directory: the raw trace log (zstd), and a manifest of
   every path touched: the path as accessed, its resolved real path, the kind of access (exec, open, stat,
   readdir, readlink), whether it succeeded, and the executable that made it. Paths outside the Vivado tree
   stay in the manifest (system libraries, the licence file, files under `HOME`).
@@ -352,7 +358,7 @@ path, so the manifest records both and the override binds at the resolved direct
       out/             the whole build directory: .bit, .bin, the three checkpoints, every report,
                        vivado.log, the journal
       analysis/        the used-sites-and-tiles step
-      trace/           traced variant only: the strace log and the manifest of paths touched
+      trace/           traced variant only: the raw trace log and the manifest of paths touched
   hardware/<session>/  results keyed by bitstream payload hash
   index.sqlite         derived from the run directories; rebuildable
 ```
