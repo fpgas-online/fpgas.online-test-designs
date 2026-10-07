@@ -1723,6 +1723,11 @@ def fit_block(c):
 def fit(c, half):
     """One half of fitting both cables: (1) the plugs into the card's sockets; (2) the card into its slot and the
     housings onto their headers."""
+    return fit_sheet(c, half).svg()
+
+
+def fit_sheet(c, half):
+    """fit()'s drawing, as the Sheet, for the tests to read its labels."""
     actions = fit_actions(c)
     if len(actions) != 6:
         raise wiring.WiringError(f"fit {c.key}: the picture draws six actions, the list has {len(actions)}")
@@ -1756,17 +1761,21 @@ def fit(c, half):
         title(sh, f"{c.name}: the card, then the housings", "after the plugs are in their sockets")
         y = 98
         order(sh, 44, y - 6, 4)
+        # No arrow from action 4: the card is in the first half, not this one, so an arrow here has nothing to
+        # point from or at.
         y = para(sh, 68, y, actions[3], W - 78, "bold")
-        sh.add(f'<path d="M44,{y - 8} v22" stroke="{INK}" stroke-width="2.5"/>')
-        sh.add(f'<path d="M38,{y + 10} l6,10 l6,-10 z" fill="{INK}"/>')
-        y = FIT_HOSTS[c.key](sh, c, y + 44)
+        y = FIT_HOSTS[c.key](sh, c, y + 14)
         order(sh, 44, y + 16, 5)
         y = para(sh, 68, y + 22, actions[4], W - 78, "bold")
         order(sh, 44, y + 10, 6)
         y = para(sh, 68, y + 16, actions[5], W - 78, "bold")
     sh.h = math.ceil(y - LINE + 14)
     sh.check(f"fit {c.key} {half}")
-    return sh.svg()
+    return sh
+
+
+# The least space between two labels side by side, so that their boxes do not touch.
+LABEL_GAP = 12
 
 
 def fit_host_blade(sh, c, y):
@@ -1778,24 +1787,25 @@ def fit_host_blade(sh, c, y):
     slot = (30 + x0 * k, y + 26 + y0 * k, 30 + x1 * k, y + 26 + y1 * k)
     highlight(sh, slot)
     sh.tag((slot[0] + slot[2]) / 2, y + 8, "M.2 slot", BOX, size=T, h=24, anchor="middle", fg=INK, stroke=INK, pad=6)
+    # Under the close-up, each housing's label below its header's box. The two headers are close together, so the
+    # labels are spread apart from their boxes' centres until LABEL_GAP lies between them, and kept in the close-up.
+    labels = []
     for connector in wiring.CONNECTORS:
-        plan = housing(c, connector)
-        rect = hl[plan.header]
+        rect = hl[housing(c, connector).header]
         corner(sh, rect)
-        centre = min(max((rect[0] + rect[2]) / 2, ix + 20), ix + iw - 20)
         # The bare name is the Acorn's socket; the box on the host is where that cable's housing goes.
-        sh.tag(
-            centre,
-            iy + ih + 16,
-            f"{connector} housing",
-            BOX,
-            size=T,
-            h=24,
-            anchor="middle",
-            fg=INK,
-            stroke=INK,
-            pad=3,  # the two headers are close together: a wider label would touch its neighbour
-        )
+        text = f"{connector} housing"
+        labels.append([(rect[0] + rect[2]) / 2, sh.width(text, T, "bold") + 2 * 6, text])
+    labels.sort()
+    (c0, w0, _), (c1, w1, _) = labels
+    spread = max(0.0, (w0 + w1) / 2 + LABEL_GAP - (c1 - c0)) / 2
+    c0, c1 = c0 - spread, c1 + spread
+    shift = max(0.0, ix - (c0 - w0 / 2)) or -max(0.0, c1 + w1 / 2 - (ix + iw))
+    labels[0][0], labels[1][0] = c0 + shift, c1 + shift
+    if labels[0][0] - w0 / 2 < ix - 0.5 or labels[1][0] + w1 / 2 > ix + iw + 0.5:
+        raise wiring.WiringError(f"fit {c.key}: the housing labels do not fit under the close-up, {LABEL_GAP} apart")
+    for centre, _w, text in labels:
+        sh.tag(centre, iy + ih + 16, text, BOX, size=T, h=24, anchor="middle", fg=INK, stroke=INK, pad=6)
     ty = para(sh, 30, y + 26 + w * 521 / 3120 + 34, f"{c.name}, from above.", 330, "bold")
     ty = para(sh, 30, ty, "The red corner of each box is the housing's marked corner, on the pin printed 1.", 330)
     return max(ty - LINE, iy + ih + 30)
@@ -1808,6 +1818,11 @@ def fit_host_pi5(sh, c, y):
     x0, y0, x1, y1 = hat.m2_slot
     slot = (px + x0 * k, py + y0 * k, px + x1 * k, py + y1 * k)
     highlight(sh, slot)
+    # The standoff action 4 fits the card's screw in, boxed a little outside the disc so that its edge shows.
+    x0, y0, x1, y1 = hat.card_standoff
+    sh.add(f'<g id="standoff-{hat.largest_card}">')
+    highlight(sh, (px + x0 * k - 3, py + y0 * k - 3, px + x1 * k + 3, py + y1 * k + 3))
+    sh.add("</g>")
     tx = px + w + 70
     ty = para(sh, tx, py + 16, f"Pi 5 with the {hat.name}, from above.", W - 10 - tx, "bold")
     sh.text(tx, ty, "M.2 slot: the yellow box at the top left", T)
@@ -1823,6 +1838,7 @@ def fit_host_pi5(sh, c, y):
         corner(sh, frame)
         sh.tag(frame[2] + 8, (frame[1] + frame[3]) / 2, connector, BOX, size=T, h=22, fg=INK, stroke=INK, pad=5)
         sh.text(tx, (frame[1] + frame[3]) / 2 + 6, f"{connector} housing: pins {plan.first} to {plan.last}", T)
+    sh.text(tx, py + ph - 70 - 2 * LINE, f"{hat.largest_card} standoff: the yellow box at the bottom", T)
     ty = para(sh, tx, py + ph - 70, "The red corner of each box is the housing's marked corner.", W - 10 - tx)
     para(sh, tx, ty + 2, "The photo shows the HAT without its stacking header.", W - 10 - tx, fill=MUTED)
     return py + ph + 8
