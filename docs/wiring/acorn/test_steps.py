@@ -7,6 +7,7 @@ Run: uv run --no-project --with pytest --with pillow==12.3.0 --with fonttools==4
 import copy
 import functools
 import html
+import itertools
 import re
 
 import check
@@ -306,6 +307,36 @@ def test_the_fitting_picture_draws_every_action_of_the_list_beside_it_with_its_n
         drawn = " ".join(words(svg))
         for n in numbers:
             assert actions[n - 1] in drawn, actions[n - 1]
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+@pytest.mark.parametrize("half", [1, 2])
+def test_no_two_labels_of_the_fitting_picture_touch(key, half):
+    """Paper shows between any two labels' boxes, across or down; the housings' labels, which the blade sets side by
+    side under two close headers, keep LABEL_GAP."""
+    boxes = steps.fit_sheet(wiring.CARRIERS[key], half).boxes
+    for (a, sa), (b, sb) in itertools.combinations(boxes, 2):
+        apart = max(b[0] - a[2], a[0] - b[2], b[1] - a[3], a[1] - b[3])
+        least = steps.LABEL_GAP if sa.endswith(" housing") and sb.endswith(" housing") else 4
+        assert apart >= least - 0.5, (sa, sb, apart)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_card_half_of_the_fitting_picture_has_no_arrow(key):
+    """The card is drawn in the first half only: in the second, an arrow from action 4 would point at nothing."""
+    svg = steps.fit(wiring.CARRIERS[key], 2)
+    assert "l6,10 l6,-10 z" not in svg and '<path d="M44,' not in svg
+
+
+def test_the_standoff_action_4_names_is_boxed_on_the_hat():
+    """Action 4 on the Pi 5 names the standoff marked 2280; the second half boxes it, where measure_hat.py found it."""
+    c = wiring.CARRIERS["pi5"]
+    assert f"in the standoff marked {c.hat.largest_card} " in steps.fit_actions(c)[3]
+    svg = steps.fit(c, 2)
+    box = re.findall(rf'<g id="standoff-{c.hat.largest_card}">(.*?)</g>', svg)
+    assert len(box) == 1 and box[0].count("<rect ") == 2  # highlight(): its dark edge and its yellow line
+    assert "standoff-" not in steps.fit(c, 1)
+    assert f"{c.hat.largest_card} standoff: the yellow box at the bottom" in " ".join(words(svg))
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
