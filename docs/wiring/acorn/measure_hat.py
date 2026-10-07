@@ -15,14 +15,18 @@ on the right edge, pin 1 at the top. Everything wiring.toml says about where thi
   centre and the pitch fitted to them. The pitch is checked against 2.54 mm at the holes' scale, and the odd
   column (pin 1's) against the board edge: on a Raspberry Pi it is the inner one;
 * the M.2 socket, a grey moulding on the black board, boxed where it is;
+* the four M.2 standoffs, silver discs in a line down the board, for 2230, 2242, 2260 and 2280 cards: found by
+  their spacing, 12, 18 and 20 mm (the difference between those lengths), and the one farthest from the socket,
+  2280's, boxed;
 * from those, the boxes the drawings use: `pin1_box` (pins 1 to 26 on the wiring sheet), `crop` (the strip of
-  the header the cable pictures show) and `m2_slot`.
+  the header the cable pictures show), `m2_slot` and `card_standoff`.
 
 Run: uv run docs/wiring/acorn/measure_hat.py           prints the values, as wiring.toml has them
      uv run docs/wiring/acorn/measure_hat.py --check   fails unless wiring.toml has exactly these
 test_wiring.py runs the check too.
 """
 
+import itertools
 import pathlib
 import sys
 
@@ -35,6 +39,7 @@ HERE = pathlib.Path(__file__).parent
 HOLE_PITCH_LONG, HOLE_PITCH_SHORT = 58.00, 49.00
 HOLE_EDGE, BOARD_LONG = 3.50, 85.00
 PIN_PITCH = 2.54  # the Raspberry Pi 40-pin header's
+STANDOFF_GAPS = (12, 18, 20)  # 2230 to 2242 to 2260 to 2280, in mm
 ROWS = 20
 PAD = 62  # blurred, a pad is brighter than this and the board between two pads darker
 
@@ -174,6 +179,28 @@ def measure(path):
     if not 18 <= long_mm <= 26:
         raise SystemExit(f"{path}: the M.2 socket found is {long_mm:.1f} mm long, not about 22")
 
+    # The standoffs: silver discs about 5.5 mm across, each a ring of grey brighter than the board and darker than
+    # the paper (the 2280 one hangs over the board's end onto the paper). Four of them in a line down the board,
+    # from the socket's end: 2230, 2242, 2260 and 2280, the card lengths 12, 18 and 20 mm apart.
+    discs = [
+        b
+        for b in blobs([140 < v < 240 for v in lum], w, h, 1000)
+        if 4 <= (b[2] - b[0]) / scale <= 7 and 4 <= (b[3] - b[1]) / scale <= 7
+    ]
+    line = []
+    for d in discs:
+        same = sorted((e for e in discs if abs(centre(e)[0] - centre(d)[0]) <= scale), key=lambda e: centre(e)[1])
+        if len(same) > len(line):
+            line = same
+    gaps = [round((centre(b)[1] - centre(a)[1]) / scale, 2) for a, b in itertools.pairwise(line)]
+    if len(line) != len(STANDOFF_GAPS) + 1 or any(abs(g - s) > 0.5 for g, s in zip(gaps, STANDOFF_GAPS, strict=True)):
+        raise SystemExit(f"{path}: standoffs {line} are {gaps} mm apart, not {STANDOFF_GAPS} (2230 to 2280)")
+    if not line[0][1] > socket[3]:
+        raise SystemExit(f"{path}: the 2230 standoff is not below the M.2 socket: the photo is not the way round")
+    # The 2280 disc meets the board's edge across its width: its height, along the line, is its size; boxed square.
+    cx, cy = centre(line[-1])
+    r = sum(b[3] - b[1] for b in line) / len(line) / 2
+
     half = pitch / 2
     last26 = row0 + 12 * pitch  # the row of pins 25 and 26
     return {
@@ -196,10 +223,12 @@ def measure(path):
         ],
         "m2_slot": [socket[0], socket[1], socket[2] + 1, socket[3] + 1],
         "socket_mm": (round(long_mm, 2), round((socket[3] - socket[1]) / scale, 2)),
+        "standoff_gaps_mm": gaps,
+        "card_standoff": [round(v) for v in (cx - r, cy - r, cx + r, cy + r)],
     }
 
 
-STORED = ("columns", "row", "pitch", "pin1_box", "crop", "m2_slot")
+STORED = ("columns", "row", "pitch", "pin1_box", "crop", "m2_slot", "card_standoff")
 
 
 def main(argv):
