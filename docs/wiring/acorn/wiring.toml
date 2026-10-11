@@ -159,6 +159,10 @@ claim = "The Molex cable's length, 100 mm (part 0369200601)"
 source = "DigiKey's page for the part (https://www.digikey.fi/en/products/detail/molex/0369200601/10233018), opened by us on 11 October 2026: \"Length: 0.328' (100.00mm, 3.94\")\". RS Components' page for the part, 36920-0601 (https://uk.rs-online.com/web/p/wire-to-board-cables/1907923): its search listing gives it as a 6 way to 6 way Pico-EZmate cable, 100mm; its page refused our request (HTTP 403, 11 October 2026), so we have not read its length line ourselves. Not measured by us on a cable in the hand: the guide has the reader measure the cable before cutting it"
 
 [[sources]]
+claim = "That a distributor lists the Molex cable (part 0369200601) as socket to socket, where this guide says plug for its ends"
+source = "DigiKey's page for the part (https://www.digikey.fi/en/products/detail/molex/0369200601/10233018): \"Connector type: Socket to Socket\". Which word Molex's own drawing uses for the cable's end has not been read by us"
+
+[[sources]]
 claim = "That an Acorn CLE-215+, CLE-215 and CLE-101 are the same card, also sold as NiteFury and LiteFury, so that a LiteFury photo can stand for an Acorn"
 source = "the LiteX Acorn CLE-215 wiki (\"The Acorn CLE215+ is in fact the NiteFury board with more memory\"), and RHS Research's NiteFury-and-LiteFury repository, which gives the two boards' FPGAs (NiteFury-II XC7A200T, LiteFury XC7A100T) and their size, 22 × 80 mm, but does not name the Acorn. That the CLE-101 is the LiteFury's card: its FPGA answers as an XC7A100T (pi20 at ps1, 7 October 2026). That the CLE-215 is the same card as the CLE-215+: not verified by us. Not verified by us card against card"
 

@@ -1150,3 +1150,16 @@ def test_the_fitting_says_why_the_housings_come_off_before_the_plugs_go_in(key):
     assert why in steps.fit_actions(c)[1]
     assert why in " ".join(steps.guide(c)[steps.guide_name(c, "fit")].split())
     assert why in " ".join(words(steps.fit(c, 1)))  # the picture prints the action as the page does
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_overview_says_which_word_is_a_plug_and_which_a_socket_and_how_a_distributor_lists_the_cable(key):
+    c = wiring.CARRIERS[key]
+    said = (
+        "This guide calls the cable's ends plugs and the Acorn's connectors sockets. "
+        "A distributor lists the cable as socket to socket."
+    )
+    overview = " ".join(steps.guide(c)[steps.guide_name(c, "overview")].split())
+    assert said in overview and said in " ".join(steps.procedure(c).split())
+    assert overview.index(said) < overview.index("## The order of work")
+    assert any("socket to socket" in s["claim"] and "Socket to Socket" in s["source"] for s in wiring.SOURCES)

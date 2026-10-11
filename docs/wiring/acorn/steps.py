@@ -1345,6 +1345,13 @@ def shell_control(c):
     )
 
 
+# The guide's two nouns, said once at the top: a distributor's own listing of the cable uses another.
+PLUG_WORDS = (
+    "This guide calls the cable's ends plugs and the Acorn's connectors sockets. A distributor lists the cable as "
+    "socket to socket."
+)
+
+
 def procedure_parts(c, restart=False):
     """Building both cables for one carrier, as parts: {"head", one per connector, "fit", "tail": lines}.
 
@@ -1378,6 +1385,8 @@ def procedure_parts(c, restart=False):
         + f". The P1 cable carries JTAG. The P2 cable carries the serial port{spare}.",
         "",
         f"{listed(labels)} are the names on the pictures for each wire. {listed(balls)} are the FPGA's pin names.",
+        "",
+        PLUG_WORDS,
         "",
         markdown_image(*sheet),
         "",
