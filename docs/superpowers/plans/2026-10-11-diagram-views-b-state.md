@@ -34,9 +34,9 @@
 
 1. **A placement whose attachment item is on the other face of its base.** The P1 plug sits on `acorn.p1`, which is on the card's bottom face, and the card is drawn face up in the HAT. Expected: the plug is not drawn in a HAT-top view, and is not counted as visible. A view that highlights it there is refused ("on the face that cannot be seen"). Test in Task 6.
 2. **A state that covers the attachment point.** For example, a housing "aligned" so close that it hides the pins it is about to go on. Expected: the build stops naming the view, the moving item and the attachment item. Test in Task 6.
-3. **The card's far end against the 2280 standoff.** The card is placed by its M.2 edge in the slot. Its far end must then land on the measured 2280 standoff. If it does not, the slot's or the standoff's geometry is wrong, and the build must say so, not draw a card that floats. Test in Task 4.
+3. **The card's far end against the 2280 standoff.** The card is placed by its M.2 edge in the slot. Its far end must then land on the measured 2280 standoff. If it does not, the slot's or the standoff's geometry is wrong, and the build must say so, not draw a card that floats. The placement declares the check (`lands`, within 1.0 mm, half the M2 screw), so `compose`, `build.py` and `--check` all stop on it, not only a test. Test in Task 4.
 4. **A housing turned or shifted in a "wrong" view.** Its marked corner must land on the pin the wrong state puts it on, computed from `wiring.toml`, not drawn by hand. A wrong view must be marked wrong in the manifest so a page cannot show it as the way to do it. Test in Task 7.
-5. **A sequence whose earlier step's part disappears.** For example, the P1 plug placed in step 3 is less than a tenth visible in step 5. Expected: refused (spec rule), naming the item and the step. Test in Task 6.
+5. **A sequence whose earlier step's part disappears.** For example, the P1 housing seated in step 10 is less than a tenth visible in step 12. It can be lost under another filled thing, under the inset, or off the frame's edge. Expected: refused (spec rule) by a sequence-level check the build runs, naming the view, the thing, the step that placed it and the fraction. A part left out of a later step's state is refused by the continuity check. Tests in Tasks 5 and 6.
 
 ---
 
@@ -178,7 +178,7 @@ def test_no_wire_is_drawn_in_family_b():
 - Produces:
   - `place.Placement(id, thing, on, face, turn, anchor, states)`, where `states` maps a state name to a `place.State(offset=(dx, dy), turn=0, rows=0)`, with `offset` in the base frame and in millimetres.
   - `place.compose(scene, base, states) -> list[place.Drawn]`. `states` is `{placement id: state name}`; a placement not named is `out` and is not drawn. `place.Drawn` is `(item, box, layer, thing)`, the box in the base thing's frame.
-  - `place.covers(drawn, item_id) -> list[Box]`: the outlines of every thing drawn on a higher layer.
+  - `place.covers(drawn, item_id, filled) -> list[Box]`: the outlines of every thing drawn on a higher layer that is not `hidden` and whose key is in `filled`. `filled` holds the things drawn at full strength; the caller knows which those are, because muting is a drawing matter (Task 6).
 
 A placement in `geometry.toml`:
 
@@ -193,6 +193,9 @@ source = "the M.2 edge in the slot, the card label up as the maker's assembly pi
 states.aligned = { offset = [0.0, -12.0] }   # drawn 12 mm short of the slot, with the motion arrow
 states.seated = {}
 states.screwed = { screw = "hat.standoff.2280" }
+# Seated, the card's far end must land on the 2280 standoff: the build stops if it does not (Review Focus 3).
+# 1.0 mm is half the M2 screw's 2.0 mm: a far end further off than that would not take the screw.
+lands = { item = "acorn.far-end", on = "hat.standoff.2280", within = 1.0 }
 ```
 
 The states the Acorn on a Pi 5 needs:
@@ -203,14 +206,20 @@ The states the Acorn on a Pi 5 needs:
 | `card-in-slot` | `hat` | `hat.m2-slot` | `out`, `aligned`, `seated`, `screwed` |
 | `housing-p1-on-header`, `housing-p2-on-header` | `hat` | `hat.header.pins.<first>-<last>` from the housing plan | `out`, `aligned`, `seated`, and the wrong ones `turned` (half a turn about its centre) and `shifted` (one row down the header, `rows = 1`) |
 
-Two new items the placements attach by: `acorn.m2-edge` (the card's M.2 edge as a thin box at y 80 mm, both faces, source "the card's 80 mm length (M.2 2280)") and its anchor at the edge's centre. The card's far end is its y 0 edge; the 2280 standoff's anchor is where it must land.
+Two new items the placements attach by, each a thin box across the card at one end, on both faces, with its anchor at its centre:
+
+- `acorn.m2-edge`, at y 80 mm. Source: "the card's 80 mm length (M.2 2280)".
+- `acorn.far-end`, at y 0 (the card's frame runs y from the end away from the M.2 edge).
+
+`lands` is a check a placement declares. When the placement is `seated` or `screwed`, `compose` measures the distance from `item`'s anchor (composed) to `on`'s anchor. If it is more than `within` mm, `compose` raises `DiagramError("placement card-in-slot: acorn.far-end lands 2.3 mm from hat.standoff.2280's centre, more than 1.0 mm: the slot's or the standoff's geometry is wrong")`. Every view that draws the card seated therefore stops the build, and so does `build.py --check`. A test cannot pass while the build is wrong.
 
 - [ ] **Step 1: Write the failing tests** (`test_place.py`). Each holds a number worked by hand:
   - A placement with `turn = 90` and an offset puts a placed item's corner at the hand-computed point, on a non-square thing.
   - `face = "bottom"` mirrors x, as `frame.Frame` does.
   - A state names exactly the items it moves: compose with `{"plug-p1-in-p1": "seated"}`, and only `plug-p1.*` items differ from compose with `{}` (spec, Testing: "a state changes exactly the items it names").
   - An unknown state, an unknown placement, or an `on` item not in the base raises `DiagramError` naming it.
-  - **Review Focus 3:** with `card-in-slot` seated, the card's far-end centre lies within 1.0 mm of `hat.standoff.2280`'s anchor. If not, the test fails with both points printed. Do not adjust the tolerance; fix the geometry, or stop and report.
+  - **Review Focus 3:** with the committed geometry, `compose` of `card-in-slot` seated succeeds, and the test prints the distance found. In a copied geometry (pytest `tmp_path`) with `hat.standoff.2280` moved 2.0 mm along the board, `compose` raises `DiagramError` naming `acorn.far-end`, `hat.standoff.2280` and both distances, and so does `build.build` on that copy. If the committed geometry fails, do not change `within`: fix the geometry (the slot or the standoff, by their measuring scripts), or stop and report.
+  - `lands` is refused at load if its `item` is not the placed thing's or its `on` is not the base's; `within` must be a positive number.
   - `housing-p1-on-header` `turned` puts its marked corner (pin1) on header pin `plan.last`. That is the rule `steps.turned()` states, "the cavity of pin n sits on pin first + last - n", taken at n = `plan.first`. `shifted` puts it on `plan.first + columns`, one row on, where `columns` is the header's (`PI5.headers[plan.header].columns`).
 - [ ] **Step 2: Run; see them fail.**
 - [ ] **Step 3: Write `place.py`** and the loader. A transform is:
@@ -239,7 +248,8 @@ Two new items the placements attach by: `acorn.m2-edge` (the card's M.2 edge as 
   - a state name the placement does not have;
   - `motion` naming a placement that is not `aligned` in the view;
   - a `wrong` view whose state uses no wrong state;
-  - a view in a sequence that changes `face` or `turn` a second time (already in A; re-test with states).
+  - a sequence whose viewpoint changes a second time. The viewpoint is now `(thing, face, turn)`: the base thing is part of it, because the sequence goes from the card's underside to the HAT from above. A's rule counted `(face, turn)` only; widen it and re-test;
+  - **continuity**: a view in a sequence that does not keep every placement an earlier step of the sequence put in place. A placement `seated` (or `screwed`) at step n must be `seated` or `screwed` at every later step, including after the change of viewpoint (the plugs stay seated, though hidden, once the card is in the HAT). A later step may go from `seated` to `screwed`, never back to `aligned` or `out`. The message names the view, the placement and the step that placed it.
 
 - [ ] **Step 1: Write the failing tests**: one per refusal above, each with the message naming the view and the field. Also: two views of one sequence get `step` 1 and 2 in file order, and the manifest (Task 8) uses `step`.
 - [ ] **Step 2: Run; see them fail. Step 3: Write. Step 4: Run; ruff; commit** as `diagrams: a view names the state of each placement, and its place in a sequence`.
@@ -268,11 +278,24 @@ What is drawn, on top of A's order:
    Test both, and regenerate A's views (their PNGs change; look at them).
 
 Rules (`rules.py`), each raising `DiagramError(f"view {id}: ...")`:
-- **One tenth (spec; Review Focus 5):** in a sequence, an item placed at full strength in an earlier step must be at least a tenth visible in every later step from the same viewpoint. "Placed" means its placement went from `out` to `seated` there. Its visible fraction is `frame.visible_fraction(box, frame, covers)`. The rule does not reach across the sequence's one declared change of viewpoint: from the HAT's top, the plugs placed on the card's underside cannot be seen at all, and they are `hidden`, not covered.
+- **One tenth (spec; Review Focus 5):** in a sequence, a thing placed in an earlier step must be at least a tenth visible in every later step from the same viewpoint.
+  - "Placed" means its placement first became `seated` there.
+  - The thing is measured by its body (the box of its own item, the thing's key), not item by item.
+  - Its visible fraction is `frame.visible_fraction(body, frame box, covers)`.
+  - The covers are every thing on a higher layer that is drawn filled, whether it belongs to this sequence's earlier steps or not, plus the inset's box (mapped back to millimetres). A muted thing is a grey outline with no fill (#267), so it hides nothing and is not a cover.
+  - The frame's edge counts too: a body cut off by the crop is not visible there.
+  - A's rule that a highlighted item must be at least half visible now uses the same covers. It took the crop alone before. Test it with the standoff under a filled card (refused) and under a muted card (passes: step 8).
+  - The rule does not reach across the sequence's one declared change of viewpoint. From the HAT's top, the plugs on the card's underside cannot be seen at all: they are `hidden`, not covered, and are not measured.
+  - The rule needs the whole sequence, so it is `rules.check_sequence(scene, views_of_sequence) -> None`. It renders each step's facts (`draw.render(...)[1]`: the frame in mm, the inset box, the covers) and checks every placed thing at every later step. `build.build` calls it once per sequence, so `build.py` and `--check` both stop on it. The message names the view, the thing, the step that placed it and the fraction found.
 - **Attachment (spec; Review Focus 2):** in a view with `motion`, the attachment item's anchor must not be covered by the moving thing.
 
 - [ ] **Step 1: Write the failing tests** (`test_rules.py` and `test_draw.py`):
-  - Each rule: a failing fixture built with `dataclasses.replace` on the committed views, and a passing one. For the attachment rule: an `aligned` offset so small that the housing covers the header pins it is going on. For the one-tenth rule: the P2 housing given an offset that puts it over the seated P1 housing.
+  - Each rule: a failing fixture built with `dataclasses.replace` on the committed views, and a passing one.
+    - Attachment rule: an `aligned` offset so small that the housing covers the header pins it is going on.
+    - One-tenth rule, across things: the P2 housing's `aligned` offset changed so that it lies over the seated P1 housing.
+    - One-tenth rule, by the inset: a later step whose crop puts the inset over the seated P1 housing.
+    - One-tenth rule, by the frame: a later step cropped so the P1 housing is outside it.
+    - Each failing fixture goes through `rules.check_sequence` and also through `build.build` on a copied board, which must raise.
   - The plugs are not drawn, and not checked, in the HAT-top views: `facts["placed"]` lists them as hidden.
   - #267 across things: in a view highlighting `housing-p1-on-header`, every group of the P2 housing, the card and the HAT's parts holds no colour token but `render-muted` and no filled shape (the A2 test's parser, over every muted item).
   - A state changes exactly the items it names, now in the drawing: the item ids drawn for `{"card-in-slot": "seated"}` minus those for `{}` are the card's visible-face items.
@@ -313,6 +336,17 @@ The sequence follows the fitting actions of `steps.fit_actions(c)` for the Pi 5 
 | `acorn-pi5.result.fitted` | result | card screwed, both housings seated, the HAT from above | none | |
 | `acorn-pi5.wrong.housing-p1-turned` | wrong | P1 housing `turned` | `housing-p1` | |
 | `acorn-pi5.wrong.housing-p1-shifted` | wrong | P1 housing `shifted` | `housing-p1` | |
+
+The State column lists what each step changes. By continuity (Task 5), each view's `state` also holds every placement an earlier step put in place:
+
+- steps 4 to 5 keep the P1 plug `seated`;
+- steps 6 to 12 keep both plugs `seated` (hidden under the card from the HAT's top);
+- steps 9 to 12 keep the card `screwed`;
+- steps 11 and 12 keep the P1 housing `seated`.
+
+Write each view's `state` in full; the continuity check refuses a view that leaves one out.
+
+Step 8 highlights the standoff under the card. Under #267 the card is muted there, a grey outline with no fill, so it hides nothing, and the standoff counts as visible (see "covers" in Task 6).
 
 Before and after for every change: each `aligned` is the before and the next `seated` (or `screwed`) the after.
 
