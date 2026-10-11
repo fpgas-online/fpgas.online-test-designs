@@ -1507,6 +1507,8 @@ def procedure_parts(c, restart=False):
             f"Cut {cut_who} off about {lengths['cut_back']} mm from the plug. Shrink a piece of the "
             f"{lengths['tube']} mm tube over "
             f"{'the cut end' if one else 'each cut end'}. {'It goes' if one else 'They go'} in no cavity. "
+            f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
+            f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
             f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the "
             "host. "
             f"Leave {number_list(kept)} at full length.",
