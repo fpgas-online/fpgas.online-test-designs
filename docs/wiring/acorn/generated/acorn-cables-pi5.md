@@ -8,6 +8,8 @@ Two short cables from the Acorn's two connectors to the Raspberry Pi 5 with the 
 
 GND, TCK, TDO, TMS, TDI, J2, K2, J5 and H5 are the names on the pictures for each wire. J2, K2, J5 and H5 are the FPGA's pin names.
 
+This guide calls the cable's ends plugs and the Acorn's connectors sockets. A distributor lists the cable as socket to socket.
+
 ![The finished wiring: Acorn to Raspberry Pi 5](acorn-wiring-pi5.png){.only-light}
 ![The finished wiring: Acorn to Raspberry Pi 5](acorn-wiring-pi5-dark.png){.only-dark}
 
