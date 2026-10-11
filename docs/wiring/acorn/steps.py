@@ -1970,7 +1970,8 @@ def fit_actions(c):
         turned = f"either housing {next(iter(effects.values()))}"
     return [
         c.power_off,
-        "If the housings are on the headers (after the bench check), take them off.",
+        "If the housings are on the headers (after the bench check), take them off. They come off because the plugs "
+        "go into the card in your hand, before the card goes in the slot.",
         "Press the P1 plug into socket P1 and the P2 plug into socket P2 on the underside of the Acorn. Each goes the "
         "way round it was when you put the flags on. Press each until fully seated.",
         "Put the Acorn in the M.2 slot"

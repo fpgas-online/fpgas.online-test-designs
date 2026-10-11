@@ -17,7 +17,7 @@ Photos: Waveshare (PoE M.2 HAT+ (B)), RHS Research (LiteFury underside; the Acor
 **1.** Fit the plugs into the card. The sockets are on the underside of the card and may not be reachable once it is in the slot. So the plugs go in first, in this order. After action 1, touch bare metal of the host before you pick up the card, and hold it by its edges.
 
 1. Power off the Raspberry Pi 5: unplug its power, and its network cable if it is powered over PoE.
-2. If the housings are on the headers (after the bench check), take them off.
+2. If the housings are on the headers (after the bench check), take them off. They come off because the plugs go into the card in your hand, before the card goes in the slot.
 3. Press the P1 plug into socket P1 and the P2 plug into socket P2 on the underside of the Acorn. Each goes the way round it was when you put the flags on. Press each until fully seated.
 
 ![Fitting on a Raspberry Pi 5, actions 1 to 3](acorn-cable-pi5-fit-1.png){.only-light}

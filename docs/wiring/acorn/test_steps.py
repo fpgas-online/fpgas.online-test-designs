@@ -987,3 +987,12 @@ def test_the_blade_parts_list_has_the_hex_driver_and_the_fasteners_that_come_wit
     assert "M2x2.5 standoff, M2x2.5 screw and M2 nylon washer" in mine and "supplied with the Compute Blade" in mine
     assert "hex driver" not in theirs and "nylon washer" not in theirs
     assert any("box includes" in s["claim"] and "assembly.mdx" in s["source"] for s in wiring.SOURCES)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_fitting_says_why_the_housings_come_off_before_the_plugs_go_in(key):
+    c = wiring.CARRIERS[key]
+    why = "They come off because the plugs go into the card in your hand, before the card goes in the slot."
+    assert why in steps.fit_actions(c)[1]
+    assert why in " ".join(steps.guide(c)[steps.guide_name(c, "fit")].split())
+    assert why in " ".join(words(steps.fit(c, 1)))  # the picture prints the action as the page does

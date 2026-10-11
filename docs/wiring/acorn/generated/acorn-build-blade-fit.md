@@ -17,7 +17,7 @@ Photos: Uptime Lab (Compute Blade), RHS Research (LiteFury underside; the Acorn 
 **1.** Fit the plugs into the card. The sockets are on the underside of the card and may not be reachable once it is in the slot. So the plugs go in first, in this order. After action 1, touch bare metal of the host before you pick up the card, and hold it by its edges.
 
 1. Ask the site operator, then power off the Compute Blade: unplug its PoE cable, and a USB-C cable if one is plugged in.
-2. If the housings are on the headers (after the bench check), take them off.
+2. If the housings are on the headers (after the bench check), take them off. They come off because the plugs go into the card in your hand, before the card goes in the slot.
 3. Press the P1 plug into socket P1 and the P2 plug into socket P2 on the underside of the Acorn. Each goes the way round it was when you put the flags on. Press each until fully seated.
 
 ![Fitting on a Compute Blade, actions 1 to 3](acorn-cable-blade-fit-1.png){.only-light}
