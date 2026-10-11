@@ -1009,3 +1009,16 @@ def test_the_overview_says_which_word_is_a_plug_and_which_a_socket_and_how_a_dis
     assert said in overview and said in " ".join(steps.procedure(c).split())
     assert overview.index(said) < overview.index("## The order of work")
     assert any("socket to socket" in s["claim"] and "Socket to Socket" in s["source"] for s in wiring.SOURCES)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_cut_step_says_the_flag_goes_with_the_offcut_and_the_stub_has_none(key):
+    c = wiring.CARRIERS[key]
+    for connector, (part, _) in steps.GUIDE.items():
+        page = " ".join(steps.guide(c)[steps.guide_name(c, f"{part}-1")].split())
+        one = len(steps.housing(c, connector).cut) == 1
+        if one:
+            assert "The flag goes with the offcut: the stub is the only wire at the plug without a flag." in page
+        else:
+            assert "The flags go with the offcuts: the stubs are the only wires at the plug without a flag." in page
+        assert page.index("with the offcut") > page.index("Shrink a piece of the")
