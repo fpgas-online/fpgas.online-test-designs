@@ -107,6 +107,11 @@ claim = "How a card is put into the Compute Blade's M.2 slot (standoff, washer, 
 source = "Uptime Lab's assembly guide (https://raw.githubusercontent.com/uptime-lab/compute-blade/main/docs/docs/blade/getting-started/assembly.mdx) and its image page (docs.computeblade.com): not measured by us. How a card comes out is not given there, and is not recorded by us"
 
 [[sources]]
+carrier = "blade"
+claim = "That the Compute Blade's box includes an M2x2.5 screw, an M2x2.5 standoff and an M2 nylon washer, and that the standoff takes a 5 mm hex driver"
+source = "Uptime Lab's assembly guide (https://raw.githubusercontent.com/uptime-lab/compute-blade/main/docs/docs/blade/getting-started/assembly.mdx): \"When you get your Compute Blade, the box will include\" the three, and \"screw the included M2x2.5 standoff into the threaded insert\" \"using a 5mm hex driver\"; not verified by us with a blade in the hand"
+
+[[sources]]
 carrier = "pi5"
 claim = "That the HAT ships one SSD mounting screw"
 source = "the package list of Waveshare's product page (https://www.waveshare.com/poe-m.2-hat-plus-b.htm): \"SSD mounting screw x1\"; the page's text gives no size, no driver and no steps to put a card in or take it out, and none is recorded by us"
@@ -241,7 +246,12 @@ note = "the steps give lengths in millimetres: where a flag goes, how much of a 
 [[tools]]
 carrier = "blade"
 tool = "a PH1 (Phillips size 1) screwdriver"
-note = "for the M2x2.5 screw that holds the card in the M.2 slot. Uptime Lab's assembly guide for the Compute Blade names a PH1 driver for that screw (and a 5 mm hex driver for its standoff, where the standoff is not fitted)"
+note = "for the M2x2.5 screw that holds the card in the M.2 slot. Uptime Lab's assembly guide for the Compute Blade names a PH1 driver for that screw"
+
+[[tools]]
+carrier = "blade"
+tool = "a 5 mm hex driver"
+note = "for the M2x2.5 standoff, which goes in the threaded insert for the card's size (Uptime Lab's assembly guide for the Compute Blade)"
 
 [[tools]]
 carrier = "pi5"
@@ -374,6 +384,11 @@ resistor_value = "470 Ω"
 qty = 1
 part = "Compute Blade (Uptime Lab)"
 note = "its M.2 slot takes the card"
+
+[[carriers.blade.parts]]
+qty = 1
+part = "M2x2.5 standoff, M2x2.5 screw and M2 nylon washer"
+note = "supplied with the Compute Blade: the box list in Uptime Lab's assembly guide"
 
 [[carriers.blade.parts]]
 qty = 1

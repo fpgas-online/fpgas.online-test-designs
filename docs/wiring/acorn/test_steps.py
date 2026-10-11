@@ -977,3 +977,13 @@ def test_a_housing_pages_check_names_the_wire_with_the_resistor_as_read_in_ohms_
             )
             assert f"(step {meter + 1})" in check
             assert not re.search(r"\d\s*%|between \d+ and \d+ Ω", check)  # wiring.toml gives no tolerance
+
+
+def test_the_blade_parts_list_has_the_hex_driver_and_the_fasteners_that_come_with_the_blade():
+    blade, pi = wiring.CARRIERS["blade"], wiring.CARRIERS["pi5"]
+    mine, theirs = tables.bom(blade), tables.bom(pi)
+    assert "| a 5 mm hex driver | for the M2x2.5 standoff, which goes in the threaded insert" in mine
+    assert "(and a 5 mm hex driver" not in mine  # said once, as its own row
+    assert "M2x2.5 standoff, M2x2.5 screw and M2 nylon washer" in mine and "supplied with the Compute Blade" in mine
+    assert "hex driver" not in theirs and "nylon washer" not in theirs
+    assert any("box includes" in s["claim"] and "assembly.mdx" in s["source"] for s in wiring.SOURCES)
