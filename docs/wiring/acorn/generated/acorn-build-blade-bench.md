@@ -41,7 +41,7 @@ Contact 1 of each plug beeps to the shell (step 3). Contact 6 of each plug is si
 
 ## If it fails
 
-Do not fit the cables. A contact 1 that does not beep means that cable's ground wire is open or in the wrong cavity. A contact 6 that beeps anywhere means the 3.3 V wire was not the one cut back. Go back to that cable's housing and check every wire again. The pages are [How to fill the JTAG cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/jtag-housing.html) or [How to fill the UART cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-housing.html).
+Do not fit the cables. A contact 1 that does not beep means that cable's ground wire is open or in the wrong cavity. A contact 6 that beeps anywhere means that wire is joined to something: it was not cut back, or it sits in a housing cavity. A silent contact 6 shows only that 3.3 V is not joined to ground or to another wire. That it is the wire you cut back is checked in step 4 of the housing pages. Go back to that cable's housing and check every wire again. The pages are [How to fill the JTAG cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/jtag-housing.html) or [How to fill the UART cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-housing.html).
 
 ## Next
 

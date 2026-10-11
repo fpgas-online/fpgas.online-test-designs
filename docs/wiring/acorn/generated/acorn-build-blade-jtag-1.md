@@ -72,7 +72,9 @@ If a run is longer, stop before you cut: this guide uses each half at the length
 ![Checking wire 1 with a meter, plug in socket P1](acorn-cable-p1-ground-check.png){.only-light}
 ![Checking wire 1 with a meter, plug in socket P1](acorn-cable-p1-ground-check-dark.png){.only-dark}
 
-**6.** Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end. It goes in no cavity. Wire 6 is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the host. Leave wires 1 to 5 at full length.
+**6.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1.
+
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end. It goes in no cavity. Wire 6 is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the host. Leave wires 1 to 5 at full length.
 
 ![The P1 cable: its wires prepared](acorn-cable-blade-p1-prepare.png){.only-light}
 ![The P1 cable: its wires prepared](acorn-cable-blade-p1-prepare-dark.png){.only-dark}
