@@ -1073,3 +1073,28 @@ def test_the_molex_cables_length_is_in_the_parts_note_and_its_source_names_both_
     assert "100.00mm" in source["source"]
     for c in wiring.CARRIERS.values():
         assert "100 mm, as listed by DigiKey and RS Components." in tables.bom(c)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_wire_cut_back_is_found_by_its_place_and_checked_against_every_terminal(key):
+    c = wiring.CARRIERS[key]
+    pages = steps.guide(c)
+    for connector, (part, _) in steps.GUIDE.items():
+        cut = [wiring.CONNECTORS[connector]["pins"].index(s) + 1 for s in steps.housing(c, connector).cut]
+        who = steps.number_list(cut)
+        prepare = pages[steps.guide_name(c, f"{part}-1")]
+        assert (
+            "Before you cut, count along the plug from wire 1, the wire the meter check found. "
+            f"{who[0].upper()}{who[1:]} {'is the wire' if len(cut) == 1 else 'are the wires'} at the end of the plug "
+            "farthest from wire 1." in " ".join(prepare.split())
+        )
+        housing = " ".join(pages[steps.guide_name(c, f"{part}-2")].split())
+        contacts = steps.number_list(cut).replace("wire", "contact")
+        assert f"Last, take {contacts} of the plug, counted from contact 1" in housing
+        assert "and the other on every terminal in the housing in turn: it must stay silent each time." in housing
+    bench = " ".join(pages[steps.guide_name(c, "bench")].split())
+    # a beep at contact 6 means the wire is joined to something; a silent one is not proof it is the 3.3 V wire
+    assert "means that wire is joined to something: it was not cut back, or it sits in a housing cavity." in bench
+    assert "A silent contact 6 shows only that 3.3 V is not joined to ground or to another wire." in bench
+    assert f"is checked in step {steps.meter_check_step(c) + 1} of the housing pages." in bench
+    assert "means the 3.3 V wire was not the one cut back" not in bench

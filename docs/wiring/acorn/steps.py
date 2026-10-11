@@ -1480,6 +1480,9 @@ def procedure_parts(c, restart=False):
         )
         one = len(cut_n) == 1
         step(
+            f"Before you cut, count along the plug from wire 1, the wire the meter check found. "
+            f"{cut_who[0].upper()}{cut_who[1:]} {'is the wire' if one else 'are the wires'} at the end of the plug "
+            "farthest from wire 1.\n\n"
             f"Cut {cut_who} off about {lengths['cut_back']} mm from the plug. Shrink a piece of the "
             f"{lengths['tube']} mm tube over "
             f"{'the cut end' if one else 'each cut end'}. {'It goes' if one else 'They go'} in no cavity. "
@@ -1536,7 +1539,10 @@ def procedure_parts(c, restart=False):
             "that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other "
             "cavity must stay silent for that contact.\n\n"
             + through_resistor(c, connector)
-            + again(connector, "to read each wire's cavity from"),
+            + f"Last, take {number_list(cut_n).replace('wire', 'contact')} of the plug, counted from contact 1: "
+            f"{'it is the wire' if one else 'they are the wires'} you cut back. Put one probe on "
+            f"{'it' if one else 'each'} and the other on every terminal in the housing in turn: it must stay "
+            "silent each time. " + again(connector, "to read each wire's cavity from"),
             cavity[connector],
         )
     target = parts["fit"] = []
@@ -1824,8 +1830,10 @@ def guide(c):
         f"Contact 6 of each plug is silent against {c.reference_short} "
         "and every other contact. Each housing's marked corner is on the pin its step names.",
         "Do not fit the cables. A contact 1 that does not beep means that cable's ground wire is open or in the wrong "
-        "cavity. A contact 6 that beeps anywhere means the 3.3 V wire was not the one cut back. Go back to that "
-        "cable's housing and check every wire again. The pages are "
+        "cavity. A contact 6 that beeps anywhere means that wire is joined to something: it was not cut back, or it "
+        "sits in a housing cavity. A silent contact 6 shows only that 3.3 V is not joined to ground or to another "
+        f"wire. That it is the wire you cut back is checked in step {meter + 1} of the housing pages. "
+        "Go back to that cable's housing and check every wire again. The pages are "
         f"{' or '.join(pages.link(c.key, f'{part}-2') for part, _ in GUIDE.values())}.",
         next_page("bench"),
     )
