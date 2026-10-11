@@ -117,6 +117,7 @@ class Carrier:
     power_off: str = ""  # how the host is made dead before the cables are fitted, as a sentence
     contact: str = ""  # whom the reader tells what the guide cannot settle: "Tell {contact}."
     hat: Hat | None = None  # the HAT the pictures draw on the host, if it has one
+    shell_control: tuple = ()  # (header key, pin) of a ground pin to probe the shell against before the housings go on
 
     def tag(self, sig):
         """The host's name for the pin a signal lands on, as the sheet prints it; None for none."""
@@ -149,6 +150,15 @@ class Carrier:
         if self.shell:
             return "the shell"
         return f"pin {self.free_ground()[1]}"
+
+    @property
+    def control(self):
+        """The ground pin the shell is probed against before the housings go on, as words; "" for none."""
+        if not self.shell_control:
+            return ""
+        key, pin = self.shell_control
+        h = self.headers[key]
+        return f"the pin printed {pin} (GND) of the {h.name}" if h.printed else f"pin {pin} (GND) of the {h.name}"
 
     def unused(self, connector):
         """Signals of a connector that this carrier leaves cut back, VCC apart."""
@@ -206,7 +216,7 @@ def _carrier(key, raw):
     c = Carrier(
         key, raw["name"], raw["jtag_pins"], set(raw.get("resistors", [])), raw.get("resistor_value", ""), headers,
         wires, parts, raw.get("host", raw["name"]), raw.get("shell", ""), raw.get("power_off", "Power off the host."),
-        raw.get("contact", CONTACT), _hat(key, raw.get("hat")),
+        raw.get("contact", CONTACT), _hat(key, raw.get("hat")), tuple(raw.get("shell_control", ())),
     )  # fmt: skip
     _check(c)
     return c
@@ -271,6 +281,12 @@ def _check(c):
         errors.append(f"{c.key}: exactly one part has listed_mm, the cable's length as it is listed")
     if not c.shell and not c.free_ground():
         errors.append(f"{c.key}: no `shell`, and no ground pin outside every housing for a probe")
+    if c.shell_control:
+        key, pin = c.shell_control
+        if not c.shell:
+            errors.append(f"{c.key}: shell_control is set, but there is no `shell` to check against it")
+        elif key not in c.headers or c.headers[key].pins.get(pin, {}).get("name") != "GND":
+            errors.append(f"{c.key}: shell_control {key} pin {pin} is not a GND pin of the header")
     for hk, h in c.headers.items():
         for pin in h.grounds:
             if pin in h.pins and h.pins[pin]["name"] != "GND":
