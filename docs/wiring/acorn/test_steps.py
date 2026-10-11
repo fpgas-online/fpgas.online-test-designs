@@ -1141,3 +1141,12 @@ def test_a_housing_pages_check_names_the_wire_with_the_resistor_as_read_in_ohms_
             )
             assert f"(step {meter + 1})" in check
             assert not re.search(r"\d\s*%|between \d+ and \d+ Ω", check)  # wiring.toml gives no tolerance
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_fitting_says_why_the_housings_come_off_before_the_plugs_go_in(key):
+    c = wiring.CARRIERS[key]
+    why = "They come off because the plugs go into the card in your hand, before the card goes in the slot."
+    assert why in steps.fit_actions(c)[1]
+    assert why in " ".join(steps.guide(c)[steps.guide_name(c, "fit")].split())
+    assert why in " ".join(words(steps.fit(c, 1)))  # the picture prints the action as the page does
