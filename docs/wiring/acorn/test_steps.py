@@ -957,3 +957,23 @@ def test_the_blade_shell_is_probed_against_a_ground_pin_of_the_extension_port_be
     assert control in bench and "If it does not beep, that shell is not ground" in bench
     assert bench.index(control) < bench.index("Then fit the P1 housing")  # before any housing is on a header
     assert pi.shell_control == () and "Before you fit a housing" not in steps.guide(pi)[steps.guide_name(pi, "bench")]
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_a_housing_pages_check_names_the_wire_with_the_resistor_as_read_in_ohms_not_by_the_buzzer(key):
+    c = wiring.CARRIERS[key]
+    meter = steps.meter_check_step(c)
+    for connector, (part, _) in steps.GUIDE.items():
+        page = " ".join(steps.guide(c)[steps.guide_name(c, f"{part}-2")].split())
+        check = page.split("## Check")[1].split("## If it fails")[0]
+        n = steps.resistor_wire(c, connector)
+        if n is None:
+            assert "Each wire beeps from its contact on the plug" in check and "except" not in check
+        else:
+            assert f"Each wire except wire {n} beeps from its contact on the plug" in check
+            assert (
+                f"Wire {n} reads close to {c.resistor_value} in ohms, and shows over-range to every other cavity"
+                in check
+            )
+            assert f"(step {meter + 1})" in check
+            assert not re.search(r"\d\s*%|between \d+ and \d+ Ω", check)  # wiring.toml gives no tolerance

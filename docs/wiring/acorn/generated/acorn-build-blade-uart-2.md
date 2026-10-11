@@ -51,7 +51,7 @@ Last, take contacts 4, 5 and 6 of the plug, counted from contact 1: they are the
 
 ## Check
 
-Each wire beeps from its contact on the plug to the terminal in its own cavity (steps 3 and 4). Every other cavity stays silent for that contact.
+Each wire except wire 2 beeps from its contact on the plug to the terminal in its own cavity (steps 3 and 4). Wire 2 reads close to 470 Ω in ohms, and shows over-range to every other cavity (step 4). Every other cavity stays silent for the other contacts.
 
 ## If it fails
 

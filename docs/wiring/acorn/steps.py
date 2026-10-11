@@ -1709,6 +1709,22 @@ def cut_at(lines, start):
     return lines[: at[0]], renumbered(lines[at[0] :])
 
 
+def housing_check(c, connector, meter):
+    """What a filled housing's Check section says: every wire beeps to its own cavity, except the wire with the series
+    resistor, which is read in ohms. `meter` is the number of the meter check's first step."""
+    n = resistor_wire(c, connector)
+    if n is None:
+        return (
+            f"Each wire beeps from its contact on the plug to the terminal in its own cavity (steps {meter} and "
+            f"{meter + 1}). Every other cavity stays silent for that contact."
+        )
+    return (
+        f"Each wire except wire {n} beeps from its contact on the plug to the terminal in its own cavity (steps "
+        f"{meter} and {meter + 1}). Wire {n} reads close to {c.resistor_value} in ohms, and shows over-range to "
+        f"every other cavity (step {meter + 1}). Every other cavity stays silent for the other contacts."
+    )
+
+
 def guide(c):
     """{file name: page body} of the building guide for one carrier. Each page is complete in itself.
 
@@ -1804,8 +1820,7 @@ def guide(c):
                 ],
             ),
             fill,
-            f"Each wire beeps from its contact on the plug to the terminal in its own cavity (steps {meter} and "
-            f"{meter + 1}). Every other cavity stays silent for that contact.",
+            housing_check(c, connector, meter),
             "A terminal is in the wrong cavity: a Dupont housing holds each terminal by a small plastic tab over its "
             "latch, in the window. Lift that tab a little with a pin and pull the wire gently: the terminal comes "
             "out, and can be pushed into the right cavity.",
