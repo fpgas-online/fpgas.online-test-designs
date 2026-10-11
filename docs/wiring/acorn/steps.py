@@ -1332,6 +1332,18 @@ def resistor_reason(c, sig):
     )
 
 
+def shell_control(c):
+    """Before the first housing goes on: the shell is probed against a ground pin the housings will cover, so that a
+    shell that is not ground is found. A paragraph with its blank line, or "" where a header pin is the reference."""
+    if not c.shell_control:
+        return ""
+    return (
+        f"Before you fit a housing, put one meter probe on {c.reference} and the other on {c.control}: it must beep. "
+        "The bench check below relies on this. If it does not beep, that shell is not ground: try the shell of "
+        f"another USB socket, and if none beeps, stop and tell {c.contact}.\n\n"
+    )
+
+
 def procedure_parts(c, restart=False):
     """Building both cables for one carrier, as parts: {"head", one per connector, "fit", "tail": lines}.
 
@@ -1567,7 +1579,7 @@ def procedure_parts(c, restart=False):
                 f"{BENCH_START} {power_off_when(c, f'the {c.name} is on')}\n\n"
                 f"{hat_para}"
                 "The Acorn stays out of its slot; if it is fitted, take it out. "
-                f"{card_out(c)}\n\nThen fit {fits[i]}."
+                f"{card_out(c)}\n\n{shell_control(c)}Then fit {fits[i]}."
                 if i == 0
                 else f"Fit {fits[i]}."
             )

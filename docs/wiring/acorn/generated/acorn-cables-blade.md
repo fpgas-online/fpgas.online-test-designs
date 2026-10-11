@@ -218,6 +218,8 @@ Last, take contacts 4, 5 and 6 of the plug, counted from contact 1: they are the
 
 The Acorn stays out of its slot; if it is fitted, take it out. Take its screw out first: an M2x2.5 screw with an M2 nylon washer, which takes a PH1 driver ([the Compute Blade's assembly guide](https://github.com/uptime-lab/compute-blade/blob/main/docs/docs/blade/getting-started/assembly.mdx)).
 
+Before you fit a housing, put one meter probe on the metal shell of the USB socket next to the SD card on the Compute Blade and the other on the pin printed 5 (GND) of the Extension Port: it must beep. The bench check below relies on this. If it does not beep, that shell is not ground: try the shell of another USB socket, and if none beeps, stop and tell the site operator.
+
 Then fit the P1 housing on the Extension Port with its marked corner on the pin printed 1 beside the header. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
 
 ![Which wire goes in which cavity, P1 cable](acorn-cable-blade-p1.png){.only-light}
@@ -228,7 +230,7 @@ Then fit the P1 housing on the Extension Port with its marked corner on the pin 
 ![Which wire goes in which cavity, P2 cable](acorn-cable-blade-p2.png){.only-light}
 ![Which wire goes in which cavity, P2 cable](acorn-cable-blade-p2-dark.png){.only-dark}
 
-**24.** The Acorn is not in its slot and the plugs are free. Put one meter probe on contact 1 (GND) of a plug. Put the other on the metal shell of a USB socket on the Compute Blade: it must beep. Do the same for the other plug.
+**24.** The Acorn is not in its slot and the plugs are free. Put one meter probe on contact 1 (GND) of a plug. Put the other on the metal shell of the USB socket next to the SD card on the Compute Blade: it must beep. Do the same for the other plug.
 
 Then contact 6 of each plug (VCC, the wire you cut back): against the shell and against every other contact it must be silent. Contact 1's beep shows only that contact 1 and the shell are joined. Turned round, the P1 housing's GND wire would sit on IO3 and the P2 housing's GND wire would sit on TX, not a ground pin. Do not rely on the beep for which way round a housing is: look at each marked corner.
 

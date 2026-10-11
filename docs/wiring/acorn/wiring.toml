@@ -132,6 +132,16 @@ claim = "The Compute Blade's Extension Port and UART header (which pin is which)
 source = "read off Uptime Lab's board photo and their GPIO table; no Compute Blade has been wired this way by us yet"
 
 [[sources]]
+carrier = "blade"
+claim = "That the pin printed 5 of the Extension Port is ground (it is pin 9 of the Raspberry Pi pinout)"
+source = "the table of this file's Extension Port header: Uptime Lab's GPIO guide says the port carries pins 1 to 10 of the Raspberry Pi GPIO pinout, in which pins 6 and 9 are ground, and the printed numbers 1 to 5 down the left column and 6 to 10 down the right were read off their board photo. Not verified by us on a blade: the guide has the reader probe the shell against this pin before the housings go on"
+
+[[sources]]
+carrier = "blade"
+claim = "That the metal shell of the USB socket next to the SD card on the Compute Blade is ground"
+source = "not verified by us: no document we have read says so. The guide has the reader check it against the Extension Port's ground pin before the housings go on"
+
+[[sources]]
 claim = "The Molex cable (part 0369200601: six circuits, a plug at each end, all six wires black, contacts 1.2 mm apart)"
 source = "not verified by us for this guide: from the part's description and the cables in use at welland"
 
@@ -343,7 +353,10 @@ GND1 = ["gpio", 25]
 [carriers.blade]
 name = "Compute Blade"
 host = "blade"
-shell = "the metal shell of a USB socket on the Compute Blade"
+shell = "the metal shell of the USB socket next to the SD card on the Compute Blade"
+# A ground pin that a housing will cover: before the housings go on, the bench check probes it against the shell, so a shell
+# that is not ground is found. [header, pin], numbered as printed.
+shell_control = ["ext", 5]
 power_off = "Ask the site operator, then power off the Compute Blade: unplug its PoE cable, and a USB-C cable if one is plugged in."
 # The only Compute Blades this guide is written for are at ps1: what the guide cannot settle goes to that site's
 # operator. The Raspberry Pi 5 guide is public and keeps the general wording.

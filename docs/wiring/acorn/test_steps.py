@@ -892,9 +892,13 @@ def test_the_pi_5_bench_check_probes_a_ground_pin_no_housing_covers_and_the_blad
     assert "USB" not in prose and "shell" not in prose
     picture = " ".join(words(steps.shell_check(pi)))
     assert "Touch pin 14 of the 40-pin header" in picture and "header pin 14 (GND)" in picture and "USB" not in picture
-    assert blade.shell == "the metal shell of a USB socket on the Compute Blade" and blade.free_ground() is None
-    assert "Put the other on the metal shell of a USB socket on the Compute Blade: it must beep." in " ".join(
-        steps.guide(blade)[steps.guide_name(blade, "bench")].split()
+    assert (
+        blade.shell == "the metal shell of the USB socket next to the SD card on the Compute Blade"
+        and blade.free_ground() is None
+    )
+    assert (
+        "Put the other on the metal shell of the USB socket next to the SD card on the Compute Blade: it must beep."
+        in " ".join(steps.guide(blade)[steps.guide_name(blade, "bench")].split())
     )
     assert any("Raspberry Pi's pinout" in s["source"] and s.get("carrier") == "pi5" for s in wiring.SOURCES)
     assert all(wiring.CARRIERS["pi5"].headers["gpio"].pins[p]["name"] == "GND" for p in (6, 9, 20, 25))
@@ -934,3 +938,22 @@ def test_the_wire_cut_back_is_found_by_its_place_and_checked_against_every_termi
     assert "A silent contact 6 shows only that 3.3 V is not joined to ground or to another wire." in bench
     assert f"is checked in step {steps.meter_check_step(c) + 1} of the housing pages." in bench
     assert "means the 3.3 V wire was not the one cut back" not in bench
+
+
+def test_the_blade_shell_is_probed_against_a_ground_pin_of_the_extension_port_before_a_housing_goes_on():
+    blade, pi = wiring.CARRIERS["blade"], wiring.CARRIERS["pi5"]
+    key, pin = blade.shell_control
+    # the printed number is read in the header's own table: printed 5 is Raspberry Pi pin 9, a ground; not pin 5 (GPIO3)
+    assert (key, pin) == ("ext", 5) and blade.headers[key].printed and blade.headers[key].pins[pin]["name"] == "GND"
+    assert blade.headers[key].pins[pin]["rpi"] == 9 and blade.headers[key].pins[3]["rpi"] == 5
+    assert blade.control == "the pin printed 5 (GND) of the Extension Port"
+    assert any("pin printed 5 of the Extension Port is ground" in s["claim"] for s in wiring.SOURCES)
+    assert any("USB socket next to the SD card" in s["claim"] and "not verified" in s["source"] for s in wiring.SOURCES)
+    bench = " ".join(steps.guide(blade)[steps.guide_name(blade, "bench")].split())
+    control = (
+        f"Before you fit a housing, put one meter probe on {blade.reference} and the other on {blade.control}: it must "
+        "beep."
+    )
+    assert control in bench and "If it does not beep, that shell is not ground" in bench
+    assert bench.index(control) < bench.index("Then fit the P1 housing")  # before any housing is on a header
+    assert pi.shell_control == () and "Before you fit a housing" not in steps.guide(pi)[steps.guide_name(pi, "bench")]
