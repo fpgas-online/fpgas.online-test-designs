@@ -179,8 +179,11 @@ def test_a_stopped_reading_of_the_fomus_header_lets_go_of_every_line_the_reset_l
     assert [rest for what, _, *rest in said if what == "released"] == [[]] * 8  # nothing driven any more
 
 
-SAYS_WHAT_IT_LEFT = PUTS_BACK.replace("    sys.exit(2)", """    print("Not put back: GPIO11 could not be set to ip")
-    sys.exit(2)""")
+SAYS_WHAT_IT_LEFT = PUTS_BACK.replace(
+    "    sys.exit(2)",
+    """    print("Not put back: GPIO11 could not be set to ip")
+    sys.exit(2)""",
+)
 
 
 def test_what_a_stopped_script_could_not_put_back_is_in_the_report(tmp_path, monkeypatch):
