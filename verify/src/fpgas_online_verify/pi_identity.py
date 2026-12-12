@@ -121,11 +121,12 @@ def run_apart(argv, timeout):
     most, then raises Problem: a child stuck in the kernel (mithro/rpi-hwid #91) never holds up the boot check.
     A command that cannot be started is a Problem too."""
     try:
-        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                             errors="replace")  # fmt: skip
     except OSError as e:
         raise Problem("error", f"{argv[0]} could not be run: {e.strerror or e}") from None
     try:
-        out, err = p.communicate(timeout=timeout)
+        out, err = core.finish(p, argv, timeout)
     except subprocess.TimeoutExpired:
         how = "it was killed"
         try:
@@ -138,10 +139,6 @@ def run_apart(argv, timeout):
         for pipe in (p.stdout, p.stderr):
             pipe.close()
         raise Problem("error", f"{' '.join(argv)} did not finish within {timeout} s; {how}") from None
-    except BaseException:  # the check is being stopped
-        with core.uninterrupted():
-            core.end(p, argv)
-        raise
     return p.returncode, out, err
 
 

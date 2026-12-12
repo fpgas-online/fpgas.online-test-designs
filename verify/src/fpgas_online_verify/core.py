@@ -6,6 +6,7 @@ Stdlib only: the Pi hosts boot a tmpfs root with no LiteX.
 import contextlib
 import errno
 import fcntl
+import math
 import os
 import pathlib
 import re
@@ -45,27 +46,42 @@ class Terminated(SystemExit):
     """SIGTERM arrived (sigterm_exits). Not an Exception, so nothing that reports a crash takes it for one."""
 
 
-# uninterrupted() blocks entered, whether a SIGTERM came inside them, whether one has stopped the check, and what could
-# not be put back since: a fault that nobody is left to report but the one who reports the stop (stop_faults).
-_stop = {"held": 0, "waiting": False, "stopped": False, "faults": []}
+# -- being stopped (SIGTERM) ----------------------------------------------------------------------------------
+#
+# The signal only leaves a note. The check acts on it where that is safe (stop_if_asked): while it waits for a
+# program, which it ends first, and before it starts a test. An exception raised by the signal itself could land
+# between any two lines: after a program was started and before anyone knew of it, or just before a pin was put back.
+
+# asked: a SIGTERM came. stopped: Terminated has been raised for it. held: uninterrupted() blocks entered. faults: what
+# could not be put back since, which nobody is left to report but the one who reports the stop (stop_faults).
+_stop = {"scope": False, "asked": False, "stopped": False, "held": 0, "faults": []}
+STOP_POLL = 0.2  # how soon a note is seen while a program is waited for
+END_REAP = 5  # how long a killed program may take to be gone (one stuck in the kernel never is)
 
 
-def _terminated(signum, frame):
-    """Leave through every finally, so pins, locks, services and the PCI COMMAND register are put back. A second
-    SIGTERM is ignored meanwhile, so it cannot cut the putting back short."""
-    if _stop["held"]:
-        _stop["waiting"] = True
+def _asked(signum, frame):
+    _stop["asked"] = True
+
+
+def stop_if_asked(again=False):
+    """Raise Terminated if SIGTERM came, to leave through every finally, so pins, locks, services and the PCI COMMAND
+    register are put back. Once only: the putting back may run programs. `again`: also when it was raised before,
+    for a place that only a check that goes on can reach (an error in the putting back took Terminated's place)."""
+    if _stop["held"] or not _stop["asked"] or (_stop["stopped"] and not again):
         return
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
     _stop["stopped"] = True
-    raise Terminated(128 + signum)
+    raise Terminated(128 + signal.SIGTERM)
 
 
 def keep_if_stopped(faults):
     """Keep the faults of a putting back for the report of the stopped check; returns them as they are."""
-    if _stop["stopped"] or _stop["waiting"]:
+    if _stop["asked"]:
         _stop["faults"] += [f for f in faults if f not in _stop["faults"]]
     return faults
+
+
+def stop_asked():
+    return _stop["asked"]
 
 
 def stop_faults():
@@ -74,15 +90,12 @@ def stop_faults():
 
 @contextlib.contextmanager
 def uninterrupted():
-    """For putting something back, or sending the result: a SIGTERM (under sigterm_exits) counts when it is done."""
+    """For putting something back, or sending the result: the programs run in it are waited for, stop or not."""
     _stop["held"] += 1
     try:
         yield
     finally:
         _stop["held"] -= 1
-        if _stop["waiting"] and not _stop["held"]:
-            _stop["waiting"] = False
-            _terminated(signal.SIGTERM, None)
 
 
 def again_if_stopped(call):
@@ -94,17 +107,29 @@ def again_if_stopped(call):
 
 @contextlib.contextmanager
 def sigterm_exits():
-    """Make SIGTERM raise Terminated (exit status 143) for the duration; the previous handler is put back after."""
+    """A SIGTERM for the duration ends in Terminated (exit status 143), raised by stop_if_asked or, at the latest, on
+    leaving; the previous handler is put back after. Within another such scope it is that one."""
+    if _stop["scope"]:
+        yield
+        return
+    _stop.update(asked=False, stopped=False, held=0, faults=[])
     try:
-        previous = signal.signal(signal.SIGTERM, _terminated)
+        previous = signal.signal(signal.SIGTERM, _asked)
     except ValueError:  # not the main thread: signals are not ours to handle
         yield
         return
-    _stop.update(waiting=False, stopped=False, faults=[])
+    _stop["scope"], crash = True, None
     try:
         yield
+    except Exception as e:
+        crash = e
     finally:
+        _stop["scope"] = False
         signal.signal(signal.SIGTERM, previous)
+    if _stop["asked"]:
+        raise Terminated(128 + signal.SIGTERM) from crash
+    if crash:
+        raise crash
 
 
 def worst(results, default="pass"):
@@ -134,35 +159,50 @@ def stop_grace(argv):
 
 def end(child, argv):
     """End a child that still runs, because the check is being stopped, and wait until it has: SIGTERM, its grace,
-    then SIGKILL. It must not drive anything once the check starts to put things back."""
-    child.terminate()  # nothing when it has ended
+    then SIGKILL. It must not drive anything once the check starts to put things back. Raises nothing: what the child
+    did wrong must not take the stop's place."""
     try:
+        child.terminate()  # nothing when it has ended
         child.communicate(timeout=stop_grace(argv))  # its output is read on, or a full pipe would hold it up
-    except subprocess.TimeoutExpired:
-        child.kill()
-        child.wait()
+    except Exception:
+        with contextlib.suppress(Exception):
+            child.kill()
+            child.wait(END_REAP)
+
+
+def finish(child, argv, timeout=None):
+    """child.communicate(), but the check can be stopped meanwhile (stop_if_asked): the child is ended first."""
+    deadline = None if timeout is None else time.monotonic() + timeout
+    while True:
+        try:
+            stop_if_asked()
+            left = STOP_POLL if deadline is None else min(STOP_POLL, deadline - time.monotonic())
+            return child.communicate(timeout=max(0, left))
+        except subprocess.TimeoutExpired as e:
+            if deadline is not None and time.monotonic() >= deadline:
+                raise subprocess.TimeoutExpired(argv, timeout, output=e.output) from None
+        except BaseException:  # the stop, or Ctrl-C
+            end(child, argv)
+            raise
 
 
 def run(argv, timeout, **kw):
     """Run argv, returning (returncode, combined output). A missing program or a timeout is a Problem."""
     argv = [str(a) for a in argv]
+    stop_if_asked()
     try:
-        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", **kw)
     except FileNotFoundError:
         raise Problem("error", f"{argv[0]} is not installed") from None
     with p:
         try:
-            out, err = p.communicate(timeout=timeout)
+            out, err = finish(p, argv, timeout)
         except subprocess.TimeoutExpired as e:
             p.kill()
             out = e.stdout or b""
             out = out.decode(errors="replace") if isinstance(out, bytes) else out
             why = f"{pathlib.Path(argv[0]).name} did not finish within {timeout} s: {out[-500:]}"
             raise Problem("fail", why) from None
-        except BaseException:  # the check is being stopped
-            with uninterrupted():
-                end(p, argv)
-            raise
     return p.returncode, out + err
 
 
@@ -368,10 +408,7 @@ def hold_lock(path, what, timeout=None, poll=0.2, clock=time.monotonic, sleep=ti
         except BlockingIOError:
             limit = "" if timeout is None else f" (at most {timeout:g} s)"
             print(f"waiting for another user of the {what} to finish{limit}...", file=sys.stderr)
-            if timeout is None:
-                fcntl.flock(f, fcntl.LOCK_EX)
-            else:
-                _wait_for_lock(f, what, timeout, poll, clock, sleep)
+            _wait_for_lock(f, what, math.inf if timeout is None else timeout, poll, clock, sleep)
         yield
 
 
@@ -385,6 +422,7 @@ def _wait_for_lock(f, what, timeout, poll, clock, sleep):
             left = deadline - clock()
             if left <= 0:
                 raise Busy(what, timeout) from None
+            stop_if_asked()
             sleep(min(poll, left))
 
 

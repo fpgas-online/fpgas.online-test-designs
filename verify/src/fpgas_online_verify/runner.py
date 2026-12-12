@@ -20,6 +20,7 @@ import functools
 import json
 import os
 import pathlib
+import signal
 import sys
 import tempfile
 
@@ -35,7 +36,9 @@ from .core import (
     pi_model,
     publish,
     sigterm_exits,
+    stop_asked,
     stop_faults,
+    stop_if_asked,
     uninterrupted,
     usb_devices,
     worst,
@@ -545,6 +548,7 @@ def _following(event, during):
 
     def follow(stage, details):
         if stage == "fpga-test-started":
+            stop_if_asked(again=True)
             during[:] = [f"in the {details.get('board', 'board')}'s {details['test']} test"]
         elif stage == "fpga-test-finished":
             during.clear()
@@ -607,14 +611,15 @@ def _run(options, prog):
                           "boards": [], "reason": unreadable.reason}  # fmt: skip
             else:
                 report = verify(options)
-        except Exception as e:  # whatever went wrong, the site still hears a result, and the report says why
+            stop_if_asked(again=True)
+        except (Exception, Terminated) as e:  # whatever went wrong, the site still hears a result, and why
+            why = f"fpgas-verify crashed: {type(e).__name__}: {e}"
+            if stop_asked():  # an error then is the putting back's, or the stopped program's
+                stopped_by = 128 + signal.SIGTERM
+                why = "; ".join([", ".join([STOPPED, *during]), *stop_faults()])
             report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
-                      "reason": f"fpgas-verify crashed: {type(e).__name__}: {e}"}  # fmt: skip
-        except Terminated as e:
-            stopped_by = e.code
-            report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
-                      "reason": "; ".join([", ".join([STOPPED, *during]), *stop_faults()])}  # fmt: skip
-        # The result is there: a stop that comes now counts once it has been written and sent.
+                      "reason": why}  # fmt: skip
+        # The result is there: it is written and sent, even if a stop comes now.
         with uninterrupted():
             report["publish"] = published
             try:

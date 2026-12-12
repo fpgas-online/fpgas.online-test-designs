@@ -36,7 +36,17 @@ from typing import ClassVar
 
 from . import bitstreams, checks, dna, host_tests, idcode, identity
 from .board import Board
-from .core import Problem, again_if_stopped, host_facts, run, tail, uninterrupted, usb_matching, worst
+from .core import (
+    Problem,
+    again_if_stopped,
+    host_facts,
+    run,
+    stop_if_asked,
+    tail,
+    uninterrupted,
+    usb_matching,
+    worst,
+)
 
 PROGRAM_TIMEOUT = 300
 TEST_TIMEOUT = 300
@@ -195,6 +205,7 @@ class TestBoard(Board):
                 if rc != 0:
                     held["stopped"] = [u for u in held["stopped"] if u != unit]
                     held["failed"].append(f"{unit} would not stop: {' '.join(tail(text, 2))}")
+            stop_if_asked()
             yield held
         finally:
             if later is not None:

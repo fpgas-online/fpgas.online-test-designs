@@ -38,6 +38,7 @@ from ..core import (
     keep_if_stopped,
     pin_states,
     run,
+    stop_if_asked,
     tail,
     uninterrupted,
     usb_devices,
@@ -166,6 +167,7 @@ def new_foboot(before):
             return round(_clock() - start, 1), new[0][0]
         if _clock() - start >= FOBOOT_WAIT:
             return None
+        stop_if_asked()
         _sleep(0.5)
 
 

@@ -153,6 +153,7 @@ def test_the_report_of_a_stopped_check_names_the_test_it_was_running(tmp_path, m
     def verify(options, *_a, **_k):
         options["event"]("fpga-test-started", {"board": "netv2", "test": "ddr"})
         os.kill(os.getpid(), signal.SIGTERM)
+        core.stop_if_asked()
 
     monkeypatch.setattr(runner, "verify", verify)
     out = tmp_path / "r.json"
@@ -212,6 +213,7 @@ def _header(driven):
 def test_a_stopped_load_over_the_fomus_header_says_which_line_it_left_driven(monkeypatch, tmp_path):
     def load(self, test, variant, host, images, manifest, runner=None):
         os.kill(os.getpid(), signal.SIGTERM)
+        core.stop_if_asked()
 
     monkeypatch.setattr(testbench.TestBoard, "run_test", load)
     said = _stopped_in(
@@ -224,7 +226,118 @@ def test_a_stopped_reading_of_the_fomus_header_says_which_line_it_left_driven(mo
     def run(argv, timeout):
         if argv[0] == sys.executable:
             os.kill(os.getpid(), signal.SIGTERM)
+            core.stop_if_asked()
         return _header(27)(argv, timeout)
 
     said = _stopped_in(monkeypatch, tmp_path, lambda: fomu.read_header({"model": "Raspberry Pi 3 Model B Plus"}, run))
     assert "GPIO27 was left op" in said
+
+
+NOT_TEXT = """
+import os, pathlib, signal, sys, time
+def stop(*_):
+    os.write(1, bytes([0xff, 0xfe]))
+    sys.exit(2)
+signal.signal(signal.SIGTERM, stop)
+os.write(1, bytes([0xff, 0xfe]))
+pathlib.Path(sys.argv[1], "up").touch()
+time.sleep(30)
+"""
+
+
+@pytest.mark.parametrize("call", [core.run, pi_identity.run_apart])
+def test_a_program_that_prints_what_is_not_text_does_not_lose_the_stop(tmp_path, call):
+    _stop_when_up(tmp_path)
+    with pytest.raises(core.Terminated), core.sigterm_exits():
+        try:
+            call([sys.executable, "-c", NOT_TEXT, str(tmp_path)], 20)
+        except Exception as e:  # what the check does with a crash in one test
+            raise AssertionError("the stop became a crash") from e
+
+
+def test_a_stop_hidden_by_a_failing_clean_up_still_stops_the_check(monkeypatch, tmp_path):
+    """One test's clean-up fails after the stop; that is reported as a crash of that test, and the next one starts."""
+    ran = []
+
+    def verify(options):
+        for test in ("ddr", "flash"):
+            options["event"]("fpga-test-started", {"board": "netv2", "test": test})
+            ran.append(test)
+            try:
+                try:
+                    os.kill(os.getpid(), signal.SIGTERM)
+                    core.stop_if_asked()
+                finally:
+                    raise OSError("the clean-up failed")
+            except Exception:
+                pass
+        return {"result": "pass", "checked_at": "now", "boards": []}
+
+    monkeypatch.setattr(runner, "verify", verify)
+    assert runner.run({"no_publish": True, "report": str(tmp_path / "r.json")}) == 143
+    report = json.loads((tmp_path / "r.json").read_text())
+    assert ran == ["ddr"] and report["result"] == "error" and runner.STOPPED in report["reason"]
+
+
+def test_a_second_stop_in_a_nested_scope_does_not_cut_the_outer_putting_back_short():
+    """fpgas-acorn-debug identify: the debug command's scope, and identify's inside it."""
+    put_back = []
+    with pytest.raises(core.Terminated), core.sigterm_exits():
+        try:
+            with core.sigterm_exits():
+                os.kill(os.getpid(), signal.SIGTERM)
+                core.stop_if_asked()
+        finally:
+            os.kill(os.getpid(), signal.SIGTERM)
+            core.run(["true"], 5)
+            put_back.append(True)
+    assert put_back == [True]
+
+
+def test_a_check_that_waits_for_another_user_of_the_board_can_be_stopped(tmp_path):
+    lock = tmp_path / "lock"
+    with core.hold_lock(lock, "board"):
+        threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
+        with pytest.raises(core.Terminated), core.sigterm_exits(), core.hold_lock(lock, "board"):
+            raise AssertionError("two users at once")
+
+
+def test_a_load_by_hand_is_ended_and_its_output_kept(tmp_path, capsys):
+    _stop_when_up(tmp_path)
+    said = []
+    script = "print('loading', flush=True)\n" + PUTS_BACK
+    with pytest.raises(core.Terminated), core.sigterm_exits():
+        debug._live_load([sys.executable, "-c", script, str(tmp_path)], said)
+    assert (tmp_path / "restored").exists() and "".join(said) == "loading\n" == capsys.readouterr().out
+
+
+def test_wherever_the_stop_lands_no_program_is_left_and_the_pin_is_put_back(monkeypatch):
+    """At many moments around a program's start and end: the gaps between two lines of Python included."""
+    monkeypatch.setattr(core, "TOOL_GRACE", 0.5)
+    for i in range(150):
+        started, driven = [], []
+        popen = subprocess.Popen
+
+        class Kept(popen):
+            def __init__(self, *a, **k):
+                super().__init__(*a, **k)
+                started.append(self)  # noqa: B023
+
+        monkeypatch.setattr(core.subprocess, "Popen", Kept)
+        stop = threading.Timer(i * 0.00005, os.kill, (os.getpid(), signal.SIGTERM))
+        try:
+            with core.sigterm_exits():
+                stop.start()
+                driven.append(4)
+                try:
+                    core.run(["sleep", "0.004"], 5)
+                finally:
+                    with core.uninterrupted():
+                        driven.clear()
+                        stop.join()
+        except core.Terminated:
+            pass
+        else:
+            raise AssertionError(f"the stop was lost at {i}")
+        assert not driven and all(p.poll() is not None for p in started), i
+        monkeypatch.setattr(core.subprocess, "Popen", popen)

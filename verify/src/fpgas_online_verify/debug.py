@@ -13,12 +13,25 @@ identification (a PMOD HAT) and Ethernet (a USB Ethernet adapter).
     sudo fpgas-acorn-debug identify               # who the Acorn is: fpgas-acorn-verify --identify
 """
 
+import codecs
 import contextlib
 import json
+import os
+import select
 import subprocess
 
 from . import bitstreams, identify, runner
-from .core import Problem, end, hold_lock, pci_devices, sigterm_exits, uninterrupted, usb_devices
+from .core import (
+    STOP_POLL,
+    Problem,
+    end,
+    finish,
+    hold_lock,
+    pci_devices,
+    sigterm_exits,
+    stop_if_asked,
+    usb_devices,
+)
 from .core import run as run_command
 from .testbench import TestBoard
 
@@ -31,10 +44,8 @@ def _live(argv):
     except FileNotFoundError:
         print(f"{argv[0]} is not installed", flush=True)
         return 127
-    try:
-        return p.wait()
-    finally:
-        _ended(p, argv)
+    finish(p, argv)
+    return p.returncode
 
 
 def _load(board, argv):
@@ -57,24 +68,25 @@ def _load(board, argv):
 def _live_load(argv, said):
     """Run the load, its output shown as it comes and kept in `said`. Its exit status, 127 if not installed."""
     try:
-        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     except FileNotFoundError:
         print(f"{argv[0]} is not installed", flush=True)
         return 127
-    try:
-        for line in p.stdout:
-            print(line, end="", flush=True)
-            said.append(line)
-        return p.wait()
-    finally:
-        _ended(p, argv)
-
-
-def _ended(p, argv):
-    """Interrupted: the program does not run on while the pins are put back and the board's services started again."""
-    if p.poll() is None:
-        with uninterrupted():
+    text = codecs.getincrementaldecoder("utf-8")("replace")
+    while True:
+        try:
+            stop_if_asked()
+            if not select.select([p.stdout], [], [], STOP_POLL)[0]:
+                continue
+            part = os.read(p.stdout.fileno(), 65536)
+        except BaseException:  # the program does not run on while the pins are put back and the services started
             end(p, argv)
+            raise
+        said.append(text.decode(part, final=not part))
+        print(said[-1], end="", flush=True)
+        if not part:
+            finish(p, argv)
+            return p.returncode
 
 
 def _find(board, host):

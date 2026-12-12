@@ -11,6 +11,7 @@ import os
 import pathlib
 import signal
 import struct
+import subprocess
 import sys
 from unittest import mock
 
@@ -387,17 +388,11 @@ def test_a_load_by_hand_puts_the_jtag_lines_back_too(monkeypatch, capsys):
     monkeypatch.setattr(debug, "run_command", run)
     seen = []
 
-    class Load:
-        def __init__(self, argv, **_kw):
+    class Load(subprocess.Popen):
+        def __init__(self, argv, **kw):
             run(argv, None)
             seen.append(set(run.driven))
-            self.stdout = iter(["ok\n"])
-
-        def wait(self):
-            return 0
-
-        def poll(self):
-            return 0
+            super().__init__(["echo", "ok"], **kw)
 
     monkeypatch.setattr(debug.subprocess, "Popen", Load)
     assert debug._load(NETV2, ["openocd", "-c", "x"]) == 0
@@ -1869,6 +1864,7 @@ def test_a_debug_command_stopped_by_sigterm_leaves_through_every_finally(monkeyp
     def slow(board, host, args):
         try:
             os.kill(os.getpid(), signal.SIGTERM)
+            core.stop_if_asked()
             raise AssertionError("SIGTERM did not stop the command")
         finally:
             done.append("put back")

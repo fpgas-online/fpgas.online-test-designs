@@ -21,7 +21,7 @@ import subprocess
 import sys
 
 import pytest
-from fpgas_online_verify import cli, debug, identify, identity, label
+from fpgas_online_verify import cli, core, debug, identify, identity, label
 from fpgas_online_verify.boards.acorn import BOARD as ACORN
 from fpgas_online_verify.core import Problem
 
@@ -167,6 +167,7 @@ def test_a_sigterm_during_the_read_exits_143_with_everything_put_back(tmp_path, 
         def identify(self, host, found, options):
             try:
                 os.kill(os.getpid(), signal.SIGTERM)  # rpi-hwid gave up on a slow --identify
+                core.stop_if_asked()
                 raise AssertionError("SIGTERM did not stop the read")
             finally:
                 os.kill(os.getpid(), signal.SIGTERM)  # a second one does not cut the putting back short

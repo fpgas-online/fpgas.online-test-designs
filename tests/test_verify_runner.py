@@ -695,6 +695,7 @@ class Stopped(Fake):
         self.put_back = False
         try:
             os.kill(os.getpid(), signal.SIGTERM)
+            core.stop_if_asked()
             raise AssertionError("SIGTERM did not stop the check")
         finally:
             os.kill(os.getpid(), signal.SIGTERM)  # a second one does not cut the putting back short
