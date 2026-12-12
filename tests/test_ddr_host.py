@@ -8,6 +8,9 @@ aliasing is the NeTV2's from before #91: a design built for 1 GiB on a board wit
 import json
 import pathlib
 import sys
+import types
+
+import pytest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "designs" / "_host"))
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "designs" / "ddr-memory" / "host"))
@@ -408,3 +411,18 @@ def test_the_speeds_are_read_in_whatever_unit_the_bios_prints():
 def test_an_old_log_that_ends_with_a_prompt_does_not_stand_in_for_a_silent_board():
     found = run(FakeBios(silent=True, stale=lines("Memtest OK") + PROMPT))
     assert found["result"] == "fail" and "no BIOS prompt" in found["reason"]
+
+
+@pytest.mark.parametrize("flush", ["flush_cpu_dcache", "flush_l2_cache"])
+def test_a_bios_that_cannot_flush_a_cache_fails(flush):
+    """The words would come back from the cache, and the test pass whatever the DRAM is."""
+    found = run(FakeDdrBios("netv2", replies={flush: lines("Command not found")}))
+    assert found["result"] == "fail" and f"the BIOS has no `{flush}`" in found["reason"]
+
+
+def test_a_port_that_takes_nothing_ends_the_test(monkeypatch):
+    """pyserial waits for ever to write unless it is told not to."""
+    opened = {}
+    monkeypatch.setitem(sys.modules, "serial", types.SimpleNamespace(Serial=lambda *a, **kw: opened.update(kw)))
+    bios_console.open_port("/dev/ttyAMA0", 115200)
+    assert 0 < opened["write_timeout"] <= 30

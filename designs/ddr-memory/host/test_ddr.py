@@ -184,8 +184,9 @@ def address_test(ask, base, size):
     words = {base + offset: ADDRESS_WORD + index for index, offset in enumerate(offsets)}
     for addr, word in words.items():
         ask(f"mem_write {addr:#x} {word:#x}")
-    ask("flush_cpu_dcache")
-    ask("flush_l2_cache")
+    for flush in ("flush_cpu_dcache", "flush_l2_cache"):
+        if any("Command not found" in line for line in ask(flush)):
+            return 0, [f"the BIOS has no `{flush}`, so its cache and not the DRAM could answer"]
     written_to = {word: addr for addr, word in words.items()}
     faults = []
     for addr, word in words.items():

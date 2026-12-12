@@ -177,6 +177,8 @@ class FakeDdrBios(FakeBios):
 
     def reply(self, command):
         words = command.split()
+        if words[0] in self.replies:
+            return self.replies[words[0]]
         if words[0] == "mem_write":
             self.dcache[int(words[1], 16)] = self.l2[int(words[1], 16)] = int(words[2], 16)
             return b""
