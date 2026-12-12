@@ -1143,14 +1143,31 @@ def test_the_blade_shell_is_probed_against_a_ground_pin_of_the_extension_port_be
 
 def test_a_silent_contact_1_names_the_turned_housing_first_where_that_takes_its_ground_away():
     blade, pi = wiring.CARRIERS["blade"], wiring.CARRIERS["pi5"]
-    said = steps.silent_ground(blade)
+    said = steps.silent_ground(blade, 4)
+    assert "If it was turned, turn it and do step 4 again." in said
     assert said.index("is turned round") < said.index("ground wire is open")
     # on the Pi 5 the turned P1 and P2 housings are judged each by the wiring
     off = [
         k for k, conn in wiring.CONNECTORS.items()
         if steps.turned(pi, steps.housing(pi, k))[conn["pins"][0]] != "GND"
     ]  # fmt: skip
-    assert ("is turned round" in steps.silent_ground(pi)) == bool(off)
+    assert ("is turned round" in steps.silent_ground(pi, 4)) == bool(off)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_a_housing_pages_if_it_fails_sends_nobody_back_to_a_check_that_cannot_be_done_any_more(key):
+    c = wiring.CARRIERS[key]
+    for connector, (part, _) in steps.GUIDE.items():
+        prepare, fill = (steps.guide(c)[steps.guide_name(c, f"{part}-{n}")] for n in (1, 2))
+        fails = fill.split("## If it fails")[1]
+        assert "wire 1 check" not in fails
+        cut = steps.numbered(prepare.splitlines(), steps.BEFORE_CUT)
+        assert f"cut it back as in step {cut} of " in fails
+        n = steps.resistor_wire(c, connector)
+        other = f" other than wire {n}" if n else ""
+        assert f"A wire{other} beeps in no cavity: " in fails  # a good resistor wire beeps in none
+        but = f" except wire {n}" if n else ""
+        assert f"{steps.CHECK_CAVITY} For each wire{but}: read the number" in fill
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))

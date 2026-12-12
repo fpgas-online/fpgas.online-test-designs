@@ -100,7 +100,7 @@ If a run is longer, stop before you cut: this guide uses each half at the length
 
 **6.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
 
-Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn by [the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf), which is the Acorn's board: it must never reach the host. Leave wires 1 to 5 at full length.
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn by [the schematic of the NiteFury](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf), which is the same board as the Acorn: it must never reach the host. Leave wires 1 to 5 at full length.
 
 ![The P1 cable: its wires prepared](acorn-cable-blade-p1-prepare.png){.only-light}
 ![The P1 cable: its wires prepared](acorn-cable-blade-p1-prepare-dark.png){.only-dark}
@@ -170,7 +170,7 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 
 **15.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wires 4, 5 and 6 are the wires at the end of the plug farthest from wire 1. They carry flags 4, 5 and 6: if not, cut nothing and do the meter check again.
 
-Cut wires 4, 5 and 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over each cut end, with the hot air kept off the plug. These wires go in no cavity. The flags go with the offcuts: the stubs are the only wires at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn by [the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf), which is the Acorn's board: it must never reach the host. Leave wires 1, 2 and 3 at full length.
+Cut wires 4, 5 and 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over each cut end, with the hot air kept off the plug. These wires go in no cavity. The flags go with the offcuts: the stubs are the only wires at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn by [the schematic of the NiteFury](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf), which is the same board as the Acorn: it must never reach the host. Leave wires 1, 2 and 3 at full length.
 
 ![The P2 cable: its wires prepared](acorn-cable-blade-p2-prepare.png){.only-light}
 ![The P2 cable: its wires prepared](acorn-cable-blade-p2-prepare-dark.png){.only-dark}
@@ -209,7 +209,7 @@ Turned round, the housing puts 5 V on the K2 wire. That is above the most AMD's 
 ![A meter between the plug and the housing](acorn-cable-check-blade-p2.png){.only-light}
 ![A meter between the plug and the housing](acorn-cable-check-blade-p2-dark.png){.only-dark}
 
-**21.** Then check each wire against its cavity. For each wire: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
+**21.** Then check each wire against its cavity. For each wire except wire 3: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
 
 Then, with the meter still on continuity, take contacts 4, 5 and 6 of the plug, counted from contact 1: they are the wires you cut back. Put one probe on each and the other on every terminal in the housing in turn: it must stay silent each time.
 

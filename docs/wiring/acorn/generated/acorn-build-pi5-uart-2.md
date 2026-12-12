@@ -53,7 +53,7 @@ Each wire beeps from its contact on the plug to the terminal in its own cavity (
 
 ## If it fails
 
-A contact of a wire you cut back beeps: do not fit this housing. That wire was not cut back, or the flags are on the wrong wires: 3.3 V from the card could reach the host. Do the wire 1 check again: step 3 of [How to prepare the UART cable's wires (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/uart-wires.html).
+A contact of a wire you cut back beeps: do not fit this housing. Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing and look at the plug. If the wire farthest from flag 1 is still long, cut it back as in step 4 of [How to prepare the UART cable's wires (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/uart-wires.html). In any other case this half is spoiled, above all if the short wire is at flag 1's end: make the cable again.
 
 A wire beeps in no cavity: touch its contact again, then crimp its terminal again.
 

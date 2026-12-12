@@ -151,26 +151,30 @@ def turned_harms(c, plan):
     return any(label_of(s) != "GND" for sigs in turned_rails(c, plan).values() for s in sigs)
 
 
-def silent_ground(c):
+def silent_ground(c, check):
     """What a contact 1 that stays silent in the bench check can mean: the housing turned round first, where that puts
-    its GND wire on a pin that is not ground, then the wire itself."""
+    its GND wire on a pin that is not ground, then the wire itself. `check`: the step of the bench check."""
     off = [k for k, conn in wiring.CONNECTORS.items() if turned(c, housing(c, k))[conn["pins"][0]] != "GND"]
     wire = "the cable's ground wire is open or in the wrong cavity. "
     if not off:
         return f"A contact 1 that does not beep means {wire}"
     which = "a housing" if len(off) == len(wiring.CONNECTORS) else f"the {' or '.join(off)} housing"
     return (
-        f"A contact 1 that does not beep can mean that {which} is turned round: look at its marked corner first. With "
-        f"the corner in its place, {wire}"
+        f"A contact 1 that does not beep can mean that {which} is turned round: look at its marked corner first. If "
+        f"it was turned, turn it and do step {check} again. With the corner in its place, {wire}"
     )
 
 
-def flag_wrong(c, connector, one):
-    """What a beep on a cut-back wire means, for the housing page's "If it fails". `one`: the wire 1 check's step."""
+def flag_wrong(c, connector, cut):
+    """What a beep on a cut-back wire means, for the housing page's "If it fails". `cut`: the step that cuts it back.
+    The check of wire 1 cannot be done again here: the last wire is a covered stub, the others are in the housing."""
     part, _ = GUIDE[connector]
     return (
-        "That wire was not cut back, or the flags are on the wrong wires: 3.3 V from the card could reach the host. "
-        f"Do the wire 1 check again: step {one} of {pages.link(c.key, f'{part}-1')}."
+        "Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of "
+        "a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing "
+        "and look at the plug. If the wire farthest from flag 1 is still long, cut it back as in step "
+        f"{cut} of {pages.link(c.key, f'{part}-1')}. In any other case this half is spoiled, above all if the short "
+        "wire is at flag 1's end: make the cable again."
     )
 
 
@@ -1331,6 +1335,12 @@ def resistor_reads(c):
     return f"{math.floor((ohms - off) / 10) * 10} to {math.ceil((ohms + off) / 10) * 10} Ω"
 
 
+def except_resistor(c, connector):
+    """ " except wire 3" where a wire of this cable has the series resistor in it, which the buzzer does not show."""
+    n = resistor_wire(c, connector)
+    return f" except wire {n}" if n else ""
+
+
 def through_resistor(c, connector):
     """What the meter shows on a wire that has the series resistor in it: said where every wire "must beep"."""
     n = resistor_wire(c, connector)
@@ -1543,7 +1553,7 @@ def procedure_parts(c, restart=False):
         )
         one = len(cut_n) == 1
         step(
-            f"Before you cut, count along the plug from wire 1, the wire the meter check found. "
+            f"{BEFORE_CUT} from wire 1, the wire the meter check found. "
             f"{cut_who[0].upper()}{cut_who[1:]} {'is the wire' if one else 'are the wires'} at the end of the plug "
             f"farthest from wire 1. {'It carries flag' if one else 'They carry flags'} "
             f"{number_list(cut_n).split(' ', 1)[1]}: if not, cut nothing and do the meter check again.\n\n"
@@ -1553,8 +1563,8 @@ def procedure_parts(c, restart=False):
             f"{'The wire goes' if one else 'These wires go'} in no cavity. "
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
-            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by [the NiteFury schematic]({SCHEMATIC}), which is the "
-            "Acorn's board: it must never reach the host. "
+            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by [the schematic of the NiteFury]({SCHEMATIC}), which is "
+            "the same board as the Acorn: it must never reach the host. "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )
@@ -1602,9 +1612,9 @@ def procedure_parts(c, restart=False):
             ("A meter between the plug and the housing", png(check_name(c, connector))),
         )
         step(
-            f"{CHECK_CAVITY} For each wire: read the number on its flag and find it in the picture. Put one probe on "
-            "that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other "
-            "cavity must stay silent for that contact.\n\n"
+            f"{CHECK_CAVITY} For each wire{except_resistor(c, connector)}: read the number on its flag and find it in "
+            "the picture. Put one probe on that wire's contact on the plug and the other on the terminal in "
+            "that cavity: it must beep. Every other cavity must stay silent for that contact.\n\n"
             + f"Then, with the meter still on continuity, take {number_list(cut_n).replace('wire', 'contact')} of the "
             f"plug, counted from contact 1: {'it is the wire' if one else 'they are the wires'} you cut back. Put one "
             f"probe on {'it' if one else 'each'} and the other on every terminal in the housing in turn: it must stay "
@@ -1875,6 +1885,8 @@ def guide(c):
         shape = f"{data.columns}×{(plan.last - plan.first + 1) // data.columns}"
         prepare, fill = cut_at(parts[connector], "Hold the empty")
         one = numbered(prepare, wire_one_check(connector), guide_name(c, f"{part}-1"))
+        cut = numbered(prepare, BEFORE_CUT, guide_name(c, f"{part}-1"))
+        by_ohms = resistor_wire(c, connector)  # usually silent on the buzzer: it is judged by its own reading
         out[guide_name(c, f"{part}-1")] = body(
             needs(c, connector),
             prepare,
@@ -1899,8 +1911,9 @@ def guide(c):
             ),
             fill,
             housing_check(c, connector, meter),
-            f"A contact of a wire you cut back beeps: do not fit this housing. {flag_wrong(c, connector, one)}\n\n"
-            "A wire beeps in no cavity: touch its contact again, then crimp its terminal again.\n\n"
+            f"A contact of a wire you cut back beeps: do not fit this housing. {flag_wrong(c, connector, cut)}\n\n"
+            f"A wire {f'other than wire {by_ohms} ' if by_ohms else ''}beeps in no cavity: touch its contact again, "
+            "then crimp its terminal again.\n\n"
             "A terminal is in the wrong cavity: a Dupont housing holds each terminal by a small plastic tab over its "
             "latch, in the window. Lift that tab a little with a pin and pull the wire gently: the terminal comes "
             "out, and can be pushed into the right cavity.",
@@ -1916,7 +1929,7 @@ def guide(c):
         f"Contact 1 of each plug beeps to {c.reference_short} (step {shell}). "
         f"Contact 6 of each plug is silent against {c.reference_short} "
         "and every other contact. Each housing's marked corner is on the pin its step names.",
-        f"Do not fit the cables. {silent_ground(c)}A contact 6 that beeps anywhere means that wire is joined to "
+        f"Do not fit the cables. {silent_ground(c, shell)}A contact 6 that beeps anywhere means that wire is joined to "
         "something: it was not cut back, or it "
         "sits in a housing cavity. A silent contact 6 shows only that 3.3 V is not joined to ground or to another "
         f"wire. That it is the wire you cut back is checked in step {meter + 1} of the housing pages. "
@@ -1976,6 +1989,7 @@ def assumed_check(c, connector):
 
 # The words the meter check of a finished cable starts with, on each connector's second page: how the probes go,
 # then the check of each wire against the cavity picture, the next step.
+BEFORE_CUT = "Before you cut, count along the plug"
 CHECK_EACH = "Check each wire with a meter on continuity."
 CHECK_CAVITY = "Then check each wire against its cavity."
 

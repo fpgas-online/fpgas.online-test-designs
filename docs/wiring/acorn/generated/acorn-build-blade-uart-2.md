@@ -38,7 +38,7 @@ Turned round, the housing puts 5 V on the K2 wire. That is above the most AMD's 
 ![A meter between the plug and the housing](acorn-cable-check-blade-p2.png){.only-light}
 ![A meter between the plug and the housing](acorn-cable-check-blade-p2-dark.png){.only-dark}
 
-**4.** Then check each wire against its cavity. For each wire: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
+**4.** Then check each wire against its cavity. For each wire except wire 3: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
 
 Then, with the meter still on continuity, take contacts 4, 5 and 6 of the plug, counted from contact 1: they are the wires you cut back. Put one probe on each and the other on every terminal in the housing in turn: it must stay silent each time.
 
@@ -57,9 +57,9 @@ Each wire except wire 3 beeps from its contact on the plug to the terminal in it
 
 ## If it fails
 
-A contact of a wire you cut back beeps: do not fit this housing. That wire was not cut back, or the flags are on the wrong wires: 3.3 V from the card could reach the host. Do the wire 1 check again: step 3 of [How to prepare the UART cable's wires (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-wires.html).
+A contact of a wire you cut back beeps: do not fit this housing. Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing and look at the plug. If the wire farthest from flag 1 is still long, cut it back as in step 4 of [How to prepare the UART cable's wires (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-wires.html). In any other case this half is spoiled, above all if the short wire is at flag 1's end: make the cable again.
 
-A wire beeps in no cavity: touch its contact again, then crimp its terminal again.
+A wire other than wire 3 beeps in no cavity: touch its contact again, then crimp its terminal again.
 
 A terminal is in the wrong cavity: a Dupont housing holds each terminal by a small plastic tab over its latch, in the window. Lift that tab a little with a pin and pull the wire gently: the terminal comes out, and can be pushed into the right cavity.
 
