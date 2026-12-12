@@ -8,13 +8,11 @@ any PMOD pin and decode the name to determine the cable mapping.
 Pin names are extracted from the LiteX platform's connector definitions,
 so the output matches the FPGA package ball names exactly.
 
-The four Pmods take turns with their top rows (#272). The Digilent Pmod HAT joins its JA pins 2-4 and JB pins
-2-4 on the same three Raspberry Pi GPIOs (10, 9, 11), so two Arty pins end on each of those, and two senders
-there at once collide. Which two depends on the cabling, and the fleet's differs: so every Pmod has a turn of
-its own, and no cabling puts two senders on one wire. In its turn a Pmod's top row sends for TURN_S while the
-other three top rows are high impedance, then nobody does for GAP_S. The whole row takes turns, not only pins
-2-4: the Arty's JC is measured with its pins 1 and 2 the other way round. The bottom rows have wires of their
-own on any HAT connector, and send all the time.
+The four Pmods take turns (#272). The Digilent Pmod HAT joins its JA pins 2-4 and JB pins 2-4 on the same three
+Raspberry Pi GPIOs (10, 9, 11), so two Arty pins end on each of those, and two senders there at once collide.
+Which two depends on the cabling, and the fleet's differs: so every Pmod has a turn of its own, in which its
+eight pins send for TURN_S while the other three Pmods are high impedance; then nobody drives for GAP_S. All
+eight, not only pins 2-4: a ribbon turned over puts pins 7-10 where pins 1-4 belong.
 
 No CPU, no firmware. Pure gateware.
 """
@@ -41,7 +39,6 @@ CONNECTORS = ["pmoda", "pmodb", "pmodc", "pmodd"]
 BAUD_RATE = 1200
 SYS_CLK_FREQ = 100e6
 
-TOP_ROW = 4  # a Pmod's first four signals: pins 1-4
 # A turn is at least five labels ("G13\r\n" is 5 characters, 46 ms at 1200 baud with the idle bit between
 # characters). The gap is longer than a label, so the Pmod whose turn ended has finished its last label, and
 # released its pins, before the next one starts.
@@ -68,9 +65,8 @@ def build_pin_list(platform):
 
 
 def turn_of(resource_pin):
-    """Whose turn a top-row pin sends in (its Pmod's place in CONNECTORS); None for a pin that sends all the time."""
-    connector, index = resource_pin.split(":")
-    return CONNECTORS.index(connector) if int(index) < TOP_ROW else None
+    """Whose turn a pin sends in: its Pmod's place in CONNECTORS."""
+    return CONNECTORS.index(resource_pin.split(":")[0])
 
 
 def build_io_extensions(pin_list):
@@ -87,14 +83,11 @@ class PMODPinIdentifier(Module):
                                               groups=len(CONNECTORS))  # fmt: skip
         for i, (resource_pin, label) in enumerate(pin_list):
             pin = platform.request(f"pin_id_{i}")
-            group = turn_of(resource_pin)
-            if group is None:
-                self.submodules += UARTTxIdentifier(pin, label, int(SYS_CLK_FREQ), baud=BAUD_RATE)
-                continue
             # Driven only while this pin sends a label, in its Pmod's turn.
             pad = TSTriple()
             self.specials += pad.get_tristate(pin)
-            tx = UARTTxIdentifier(pad.o, label, int(SYS_CLK_FREQ), baud=BAUD_RATE, run=turns.run[group])
+            tx = UARTTxIdentifier(pad.o, label, int(SYS_CLK_FREQ), baud=BAUD_RATE,
+                                  run=turns.run[turn_of(resource_pin)])
             self.submodules += tx
             self.comb += pad.oe.eq(tx.sending)
 

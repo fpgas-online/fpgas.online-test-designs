@@ -118,7 +118,7 @@ def test_only_the_six_wires_that_share_a_pi_gpio_take_turns_and_the_two_ends_of_
     assert [labels[f"tt_bidir:{i}"].strip() for i in (1, 2, 3)] == ["4", "3", "6"]
 
 
-# -- the Arty: each Pmod's top row in its own turn (#272) -----------------------------------------------------
+# -- the Arty: each Pmod in its own turn (#272) -----------------------------------------------------------------
 
 
 def _host():
@@ -129,17 +129,18 @@ def _host():
     return module
 
 
-def test_every_arty_pmod_s_top_row_has_a_turn_no_other_pmod_has():
-    """Whichever two Pmods are cabled to HAT JA and JB, their pins on GPIO10, 9 and 11 are in different turns. The
-    whole row: Arty JC is measured with pins 1 and 2 the other way round, so its first ball lands on a pin 2."""
+def test_every_pin_of_an_arty_pmod_sends_in_the_turn_of_its_pmod():
+    """Whichever Pmods are cabled to HAT JA and JB, and either way round, the pins that meet on GPIO10, 9 and 11 are
+    in different turns: pins 7-10 too, which a ribbon turned over puts where pins 1-4 belong."""
     _platform, pins, _module = arty.design()
-    turns = {resource: arty.turn_of(resource) for resource, _label in pins}
-    assert len(turns) == 32
-    for g, connector in enumerate(("pmoda", "pmodb", "pmodc", "pmodd")):
-        assert [turns[f"{connector}:{i}"] for i in range(8)] == [g] * 4 + [None] * 4
-    assert arty.GAP_S > 5 * 11 / arty.BAUD_RATE  # longer than the longest label
+    turns = [arty.turn_of(resource) for resource, _label in pins]
+    assert [resource.split(":")[0] for resource, _label in pins] == [c for c in arty.CONNECTORS for _ in range(8)]
+    assert turns == [0] * 8 + [1] * 8 + [2] * 8 + [3] * 8
+    assert max(len(label) for _resource, label in pins) * 11 / arty.BAUD_RATE < arty.GAP_S  # no label outlasts a gap
     host = _host()
-    assert host.BOARDS["arty"]["listen_s"] >= arty.CYCLE_S + arty.TURN_S  # a whole turn of each, from any start
+    listened, listen_s = host.board_turns("arty")
+    assert listened == {gpio for port in host.PMOD_HAT_PORTS.values() for gpio in port}
+    assert listen_s >= arty.CYCLE_S + arty.TURN_S  # a whole turn of each, from any start
 
 
 def test_the_scanner_hears_both_arty_pins_on_a_shared_wire_for_every_pair_of_pmods():

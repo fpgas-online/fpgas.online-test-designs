@@ -248,8 +248,8 @@ def test_ice40_package_pin_numbers_are_valid_labels():
     assert not ident.is_valid_label("0") and not ident.is_valid_label("100")
 
 
-def test_the_arty_check_covers_all_24_wires_and_listens_to_each_top_row_for_a_whole_cycle():
-    """#272: Arty JA.2-4 and JB.2-4 end on GPIO10, 9 and 11; every top row sends in its Pmod's turn."""
+def test_the_arty_check_covers_all_24_wires_and_listens_to_each_for_a_whole_cycle():
+    """#272: Arty JA.2-4 and JB.2-4 end on GPIO10, 9 and 11; each Pmod sends in a turn of its own."""
     pins = ident.BOARDS["arty"]["pins"]
     assert len(pins) == 24 == ident.BOARDS["arty"]["wires"] == len({ball for _gpio, ball, _label in pins})
     by_gpio = {}
@@ -259,7 +259,7 @@ def test_the_arty_check_covers_all_24_wires_and_listens_to_each_top_row_for_a_wh
     assert two == {10: ["B11", "E16"], 9: ["A11", "D15"], 11: ["D12", "C15"]}
     assert ident.coverage("arty") == "All 24 signal wires of this cabling are tested."
     turns, listen_s = ident.board_turns("arty")
-    assert turns == {gpio for port in ident.PMOD_HAT_PORTS.values() for gpio in port[:4]} and listen_s == 2.0
+    assert turns == {gpio for port in ident.PMOD_HAT_PORTS.values() for gpio in port} and listen_s == 2.0
     assert ident.board_turns("tt") == ({9, 10, 11}, ident.SHARED_CAPTURE_SECONDS)
     assert ident.board_turns("acorn")[0] == set()
 
@@ -447,7 +447,9 @@ def test_the_routing_line_for_the_tt_counts_a_shared_gpio_as_each_wire_heard_alo
                16: "13", 14: "19", 15: "18", 17: "21", 4: "23", 12: "25", 5: "26", 6: "27",
                10: ("42",), 9: ("43",), 11: ("44",)}  # fmt: skip
     _ok, rows = ident.evaluate_board("tt", swapped)
-    assert ident.routing("tt", rows) == "HAT JA reads uo_out, HAT JB reads uio, HAT JC reads ui_in"
+    assert ident.routing("tt", rows) == (
+        "HAT JA reads uo_out, HAT JB reads uio, HAT JC reads ui_in "
+        "(no signal on HAT JB.2, HAT JB.3, HAT JB.4)")  # fmt: skip
 
 
 def test_the_acorn_map_has_no_routing_line():
@@ -479,6 +481,23 @@ def test_an_open_or_shorted_wire_fails_its_own_row():
     all_ok, rows = ident.evaluate_board("arty", {**_arty_good(), 14: ("U12", "V12")})
     bad = [(r["label"], r["got"]) for r in rows if not r["ok"]]
     assert not all_ok and bad == [("HAT JC.2 <- Arty JC.2", "U12+V12")]
+
+
+def test_a_name_no_wire_should_bring_to_a_shared_gpio_fails_both_its_rows():
+    """Both expected names are there, and a third: another wire is shorted to these two."""
+    for board, good, extra in (("arty", _arty_good(), "V12"), ("tt", _tt_good(), "38")):
+        assert ident.evaluate_board(board, good)[0], board
+        all_ok, rows = ident.evaluate_board(board, {**good, 10: (*good[10], extra)})
+        assert not all_ok and [r["gpio"] for r in rows if not r["ok"]] == [10, 10], board
+
+
+def test_the_shared_wires_of_an_unplugged_ribbon_are_named_as_silent():
+    """The JB ribbon is off: GPIO10, 9 and 11 still hear JA's pins, which say nothing about JB's."""
+    unplugged = {7: None, 26: None, 13: None, 3: None, 2: None, 10: ("B11",), 9: ("A11",), 11: ("D12",)}
+    _ok, rows = ident.evaluate_board("arty", {**_arty_good(), **unplugged})
+    assert ident.routing("arty", rows) == (
+        "HAT JA reads Arty JA, HAT JB reads nothing, HAT JC reads Arty JC (no signal on HAT JB.1, HAT JB.2, "
+        "HAT JB.3, HAT JB.4, HAT JB.7, HAT JB.8, HAT JB.9, HAT JB.10)")  # fmt: skip
 
 
 def test_a_discovery_scan_listens_for_the_longest_cycle_and_shows_every_name(monkeypatch, capsys):

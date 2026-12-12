@@ -39,14 +39,15 @@ class UARTTxIdentifier(Module):
     ----------
     sending : Signal(1)
         High from the first start bit of a label to the last stop bit of that label.
-    pin, label
-        As given: what it drives and what it sends (tests/test_pmod_pin_id_elaborate.py checks that every pin
-        sends its own ball's name).
+    pin, label, run
+        As given: what it drives, what it sends and when (tests/test_pmod_pin_id_elaborate.py checks that every
+        pin sends its own ball's name, in its turn).
     """
     def __init__(self, pin, label, sys_clk_freq, baud=1200, run=None):
         assert len(label) > 0, "Label must be non-empty"
         self.pin = pin
         self.label = label
+        self.run = run
         self.sending = Signal()
 
         divisor = int(sys_clk_freq // baud)

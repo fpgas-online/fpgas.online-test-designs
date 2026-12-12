@@ -91,8 +91,8 @@ BOARDS = {
     # Cable Routing"). Arty JD is not connected.
     #
     # All 24 wires are checked (#272). GPIO10/9/11 are each listed twice: they are HAT JA pins 2-4 *and* JB pins
-    # 2-4, so two wires end on each. Each Arty Pmod's top row sends in a turn of its own (pmod_pin_id_arty.py), so
-    # the GPIOs of every HAT top row are listened to for a whole cycle.
+    # 2-4, so two wires end on each. Each Arty Pmod sends in a turn of its own (pmod_pin_id_arty.py), so every
+    # GPIO is listened to for a whole cycle.
     #
     # Arty JC pins 1 and 2 read V12 and U12, the reverse of Digilent's order,
     # wherever that connector is cabled: on PS1's pi9 (HAT JC) and on all four
@@ -101,8 +101,7 @@ BOARDS = {
     "arty": {
         "description": "Arty A7 Pmod JA/JB/JC -> Digilent Pmod HAT JA/JB/JC",
         "wires": 24,
-        "turns": (8, 10, 9, 11, 7, 16, 14, 15, 17),  # the HAT's top rows
-        "listen_s": 2.0,  # a cycle is 1.6 s and a turn 0.3 s: holds a whole turn of each wherever it starts
+        "listen_s": 2.0,  # on every GPIO: a 1.6 s cycle and a 0.3 s turn, so a whole turn of each from any start
         "pins": [
             (8, "G13", "HAT JA.1 <- Arty JA.1"),
             (10, "B11", "HAT JA.2 <- Arty JA.2"),
@@ -216,15 +215,17 @@ def routing(board_name, rows):
         from_ = heard.setdefault(pin.split(".", 1)[0], {})
         # A wire that matched counts as its own label: on a GPIO two wires share, both wires' labels are heard.
         got = [r["expected"]] if r["ok"] else r["got"].split("+") if r["got"] else []
-        if not got:
-            silent.append(pin)
+        own = False  # whether any label heard there is put down to this connector
         for label in got:
             where = "garbled" if label.startswith("?") else known.get(label, label)
             hat = pin.split(".", 1)[0]
             others = [h for h in hats_at[r["gpio"]] if h != hat]
             if where not in alone.get(hat, ()) and any(where in alone.get(h, ()) for h in others):
                 continue
+            own = True
             from_[where] = from_.get(where, 0) + 1
+        if not own:
+            silent.append(pin)
     said = []
     for hat, from_ in heard.items():
         ranked = sorted(from_, key=lambda where: -from_[where])  # stable: first heard first among equals
@@ -243,8 +244,9 @@ def evaluate_board(board_name, results):
     an exact clean match — garbled and missing decodes both fail, because a
     miswired or unprogrammed board must not be reported as good. On a shared
     GPIO a wire passes when its own label is among those heard: each of the
-    two wires has its own row and its own label. On a GPIO one wire ends on, a
-    second label is another wire shorted to it, and fails.
+    two wires has its own row and its own label. More labels than
+    wires end there is another wire shorted to them, and fails every row of
+    that GPIO.
     """
     spec = BOARDS[board_name]
     listed = [gpio for gpio, _ball, _label in spec["pins"]]
@@ -253,7 +255,7 @@ def evaluate_board(board_name, results):
     for gpio, expected, label in spec["pins"]:
         got = results.get(gpio)
         if isinstance(got, tuple):
-            ok = expected in got if listed.count(gpio) > 1 else got == (expected,)
+            ok = expected in got and len(got) <= listed.count(gpio)
             got = "+".join(got)
         else:
             ok = got == expected
@@ -537,12 +539,13 @@ def identify_shared_pin(reader, capture_s=SHARED_CAPTURE_SECONDS):
 
 
 def board_turns(board_name):
-    """(the GPIOs whose wires send in turns, how long to listen there) for a board: those the map says, and every
-    GPIO two wires end on."""
+    """(the GPIOs whose wires send in turns, how long to listen there) for a board: every GPIO when the map gives a
+    `listen_s`, else those two wires end on."""
     spec = BOARDS[board_name]
     listed = [gpio for gpio, _ball, _label in spec["pins"]]
-    shared = {gpio for gpio in listed if listed.count(gpio) > 1} | set(spec.get("turns", ()))
-    return shared, spec.get("listen_s", SHARED_CAPTURE_SECONDS)
+    if "listen_s" in spec:
+        return set(listed), spec["listen_s"]
+    return {gpio for gpio in listed if listed.count(gpio) > 1}, SHARED_CAPTURE_SECONDS
 
 
 def scan_gpios(gpio_list, chip_path, shared=(), shared_s=SHARED_CAPTURE_SECONDS):

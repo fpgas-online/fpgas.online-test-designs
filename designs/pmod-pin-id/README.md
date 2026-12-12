@@ -25,10 +25,10 @@ turns, and the scanner listens for a whole cycle and expects both names:
 | Board | What takes turns | One turn | Cycle |
 |-------|------------------|----------|-------|
 | TT FPGA | `ui_in[1:3]`, then `uio[1:3]` | 0.4 s | 1.0 s |
-| Arty | the top row (pins 1-4) of each Pmod: JA, JB, JC, JD | 0.3 s | 1.6 s |
+| Arty | each Pmod, all eight pins: JA, JB, JC, JD | 0.3 s | 1.6 s |
 
-Nothing is driven for 0.1 s between turns. On the Arty all four Pmods have their own turn, so no cabling makes two FPGA
-pins drive one wire.
+Nothing is driven for 0.1 s between turns. On the Arty every Pmod has its own turn, so two FPGA pins never drive
+one wire, whichever Pmod is cabled to which HAT connector, and whichever way round the ribbon is.
 
 ## Building
 
