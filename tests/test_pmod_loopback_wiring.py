@@ -3,6 +3,7 @@ scan has measured (identify_pmod_pins.BOARDS), and no wire is driven from two en
 
 import importlib.util
 import pathlib
+import re
 import sys
 import types
 
@@ -52,3 +53,11 @@ def test_the_table_is_the_designs_pins_by_the_measured_wiring(host, board):
     assert list(zip(config["read_pins"], drives)) == [w for ball in drives for w in wires if w[1] == ball]
     # What the design drives reaches no Pi pin that the host drives, nor one that another of its inputs is on.
     assert not {gpio for gpio, ball in wires if ball in drives} & {gpio for gpio, ball in wires if ball in listens}
+
+
+def test_the_tests_page_has_the_same_arty_pins(host):
+    """Somebody cables a board by it."""
+    page = (REPO / "docs/tests/pmod-loopback.md").read_text()
+    rows = re.findall(r"^\| \d \| \d+ \| GPIO (\d+) \| \w+ \| GPIO (\d+) \|", page, re.M)
+    arty = host.BOARD_CONFIGS["arty"]
+    assert [(int(a), int(b)) for a, b in rows] == list(zip(arty["drive_pins"], arty["read_pins"]))
