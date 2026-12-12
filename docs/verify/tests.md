@@ -22,7 +22,7 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 | `ddr` | [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) | the BIOS reports DRAM calibration and `Memtest OK` |
 | `flash` | [`test_spiflash.py`](../../designs/spi-flash-id/host/test_spiflash.py) | the design reads the flash's JEDEC ID and prints `SPI_FLASH_TEST: PASS` |
 | `ethernet` | [`test_ethernet.py`](../../designs/ethernet-test/host/test_ethernet.py) | the design answers ARP and ping through the Pi's USB Ethernet adapter (192.168.1.100/24 on that adapter only) |
-| `wiring` | [`identify_pmod_pins.py`](../../designs/pmod-pin-id/host/identify_pmod_pins.py) | each Pmod HAT GPIO the test covers receives the FPGA ball name the expected cabling puts there. TT FPGA: all 24 signal wires of the three ribbons, each on its own (the six that share three Pi pins send in turns). Arty: 18 of 24 (not the six on the shared pins). The test's last lines say which. Each scanned pin gets its function back only if that function listens. A pin whose function drives (UART TX, SPI, I2C) stays an input, with a line that gives the command to set it back once the FPGA is reset. A Tiny Tapeout board on a Pi with no Pmod HAT is not given this test ([why](#what-each-board-types-check-plans)) |
+| `wiring` | [`identify_pmod_pins.py`](../../designs/pmod-pin-id/host/identify_pmod_pins.py) | each Pmod HAT GPIO the test covers receives the FPGA ball name the expected cabling puts there. TT FPGA: all 24 signal wires of the three ribbons, each on its own (the six that share three Pi pins send in turns). Arty: 18 of 24 (not the six on the shared pins). The test's last lines say which. Each scanned pin gets its function back only if that function listens. A pin whose function drives (UART TX, SPI, I2C) stays an input. A line then gives the command to set it back once the FPGA is reset. A Tiny Tapeout board on a Pi with no Pmod HAT is not given this test ([why](#what-each-board-types-check-plans)) |
 | `pmod` | [`test_pmod_loopback.py`](../../designs/pmod-loopback/host/test_pmod_loopback.py) | the loopback wiring reads back; `-debug` only |
 
 | Board | Found by | Loaded with | UART | Boot-check tests, in order | Only in `-debug` | Recorded state |
@@ -66,8 +66,8 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 
 ### What each board type's check plans
 
-The check lists every test it should run for your board before it runs the first one, so the report
-says what was not run, and why, even when the check stopped early. A check your board cannot have is listed
+The check lists every test it should run for your board before it runs the first one. So the report says what was
+not run, and why, even when the check stopped early. A check your board cannot have is listed
 with the reason. A planned check that has no boot-check test is in `not_run` with its issue, and it
 fails the board: the board is not offered until its test exists. The report fields are in [the fleet events](fleet.md#the-planned-tests-fields).
 
@@ -81,9 +81,10 @@ fails the board: the board is not offered until its test exists. The report fiel
 | TT board that did not say which it is | `sdk`, `wiring` (not run: the check stopped when the board did not say) | `jtag`: neither a TT FPGA breakout (an iCE40UP5K, loaded through the RP2350) nor a Tiny Tapeout chip has a JTAG port. `uart`: only an FPGA board has a UART test, and the board did not say whether it carries an FPGA. `flash`: neither a TT FPGA breakout nor a Tiny Tapeout chip has a configuration flash. `ddr`: the demo board has no DRAM. `ethernet`: the demo board has no Ethernet. `wiring`, only on a Pi with no Pmod HAT: the board then has no ribbons to the Pi to test ([the wiring test](tt-fpga.md#the-wiring-test)) | none |
 | Acorn | `pcie-link`, `pcie-bar0`, `rp1-pio`, `jtag`, `flash`, `ddr`, `p2-uart`, `p2-serial`, `scratch`, `p2-gpio`, `wiring` (from `jtag`, `p2-uart`, `p2-serial` and `p2-gpio`: its two cables, P1 and P2) (`power-cycle` too when switched on); none for a card the Acorn module names as another board (a PCIe Screamer, a PicoEVB) | `uart`: its UART is on the P2 cable: p2-uart tests it. `ethernet`: an Acorn is an M.2 PCIe card with no Ethernet | none |
 
-**A Tiny Tapeout demo board on a Pi with no Pmod HAT has no `wiring` line**, with an FPGA or with a chip: there are no
-ribbons to test. The report has `wiring` under `not_applicable` with that reason, and the board is judged on its other
-tests ([the wiring test](tt-fpga.md#the-wiring-test)). A `wiring` under `not_run` is another case: its reason says why.
+**A Tiny Tapeout demo board on a Pi with no Pmod HAT has no `wiring` line.** There are no ribbons to test, whether the
+board has an FPGA or a chip. The report has `wiring` under `not_applicable` with that reason. The board is judged on its
+other tests ([the wiring test](tt-fpga.md#the-wiring-test)). A `wiring` under `not_run` is another case: its reason says
+why.
 
 Every board with wires to the Pi has a `wiring` result. The Arty, TT FPGA and TT chip boards have a test that checks
 the cabling pin by pin. On the NeTV2, Fomu and Acorn every wire is already checked by a test of its own, so their

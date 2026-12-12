@@ -240,14 +240,14 @@ Group on the dashboards: `basic`.
 
 Not for:
 
-* TT FPGA Demo Board (`tt-fpga`, `tt-asic`, not said by the board): only on a Pi with no Pmod HAT. The report says `this Pi has no Pmod HAT (it has no HAT), so the board has no ribbons to the Pi to test: USB only`, and the board is judged on its other tests ([the wiring test](tt-fpga.md#the-wiring-test))
+* TT FPGA Demo Board (`tt-fpga`, `tt-asic`, not said by the board): only on a Pi with no Pmod HAT. The report says `this Pi has no Pmod HAT (it has no HAT), so the board has no ribbons to the Pi to test: USB only`. The board is judged on its other tests ([the wiring test](tt-fpga.md#the-wiring-test))
 
 When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
 | `fail`: `wiring fail: the ui_in ribbon (to HAT JA): ui_in[5] (Pmod pin 8) did not reach HAT JA pin 8…` | a demo board with a Tiny Tapeout chip whose Pmod ribbon to the Pi's Pmod HAT is not where it should be: the reason names the ribbon (`ui_in` to HAT JA, `uio` to JB, `uo_out` to JC), the signal and the pins. `none of its signals reached the Pi` is a ribbon not plugged in; `on each other's HAT ports` is two ribbons swapped; `turned round and one position over` is a ribbon plugged in the wrong way round; `is held high on the demo board` is a DIP switch that is on. Seat, move or switch as it says and run the check again. [The wiring test](tt-fpga.md#the-wiring-test) |
-| `error`: `wiring error: the wiring could not be tested: …` | the wiring test could not make its reading (the board did not answer, its SDK could not select the factory test, too little of its microcontroller's heap free (`RP2 heap too low: …`), `pinctrl` or gpiod could not read the HAT GPIOs), or did not put the Pi or the board back as they were: the reason says which. [The wiring test](tt-fpga.md#the-wiring-test) |
+| `error`: `wiring error: the wiring could not be tested: …` | the wiring test could not make its reading, or did not put the Pi or the board back as they were: the reason says which. It may be that the board did not answer, or its SDK could not select the factory test. Its microcontroller may have too little heap free (`RP2 heap too low: …`), or `pinctrl` or gpiod could not read the HAT GPIOs. [The wiring test](tt-fpga.md#the-wiring-test) |
 | `fail`: `wiring fail: N/24 pins match: HAT JA reads …, HAT JB reads …, HAT JC reads …` (TT FPGA) or `wiring fail: N/18 pins match: …` (Arty), maybe ending `(no signal on HAT JA.10, …)` | the Pmod HAT cabling differs from the board's expected map. The reason names, for each HAT connector, the Arty connector (or the TT's `ui_in`, `uio` or `uo_out`) whose pins it actually reads, and the HAT pins nothing was heard on. In the test's output, the table above that line shows each wire, what was expected on it and what was heard. The line after it says how many of the cabling's signal wires the test covers: all 24 on a TT FPGA board; 18 of 24 on an Arty, whose design cannot test the six wires on the three Pi pins two Pmods share |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).

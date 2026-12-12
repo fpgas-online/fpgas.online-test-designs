@@ -187,7 +187,7 @@ def collect():
             # what only some Pis' wiring rules out: `wiring`, for a Tiny Tapeout board whose Pi has no Pmod HAT
             for check, why in (board.unwired(NO_HAT) if isinstance(board, TestBoard) else {}).items():
                 why = (
-                    f"only on a Pi with no Pmod HAT. The report says `{why}`, and the board is judged on its other "
+                    f"only on a Pi with no Pmod HAT. The report says `{why}`. The board is judged on its other "
                     f"tests ([the wiring test]({NO_HAT_PAGE}))"
                 )
                 not_for.setdefault(check, {}).setdefault((board.title, why), []).append(variant)
