@@ -42,7 +42,7 @@ WIDTH = 78  # of the advice, which is sentences; a reason is one line however lo
 UNTESTED = re.escape(NO_TEST_YET.split("{", 1)[0])
 
 # A fault of one wire of a Tiny Tapeout board that is a line something holds, not a ribbon to move.
-HELD = r"(?:\bh[eo]lds?\b|something else drives it)"
+HELD = r"\bh[eo]lds?\b"
 # How each part of the wiring test's line after the first one starts (verdict() in designs/_host/tt_pmod_wiring.py
 # joins them with "; ", as it joins the faults of one ribbon): where the faults of the ribbon before it end.
 # tests/test_verify_conclusion.py fails when verdict() gets a part that is not known here.
@@ -115,7 +115,7 @@ ADVICE = (
      "One of the demo board's ui_in lines is held high: a DIP switch that is on ties its line to 3.3 V. Set all "
      f"the DIP switches off and run the check again: {DOCS}/tt-fpga.html#the-wiring-test"),
     (r"is held low on the demo board|is held against the pulls on the demo board|that line is held low"
-     r"|holds its line|something else drives it",
+     r"|holds its line",
      "A line of the demo board's Pmods is held by something other than the check: a short (to ground, or to "
      "another wire), or a chip output that a wrong ribbon joins to it. The check does not drive such a line. Look "
      f"at the ribbon and the pins named for a short: {DOCS}/tt-fpga.html#the-wiring-test"),
@@ -128,6 +128,14 @@ ADVICE = (
      "board could not select a project on that chip. The board's firmware is installed by whoever looks after "
      "the board (the check writes nothing to it). If that release does support the chip, the check's table "
      f"lacks it: {ISSUES}"),
+    (r"the name of \d+ different dies",
+     "Several Tiny Tapeout chips call themselves by this one name, and they are told apart by the commit in the "
+     "chip's ROM. This chip gave a commit that is not in the check's table, or none, so which SDK it needs is not "
+     f"known and no design was tried. Report the line above with the commit it names: {ISSUES}"),
+    (r"the readings were not steady",
+     "The same wire read differently from one moment to the next: most often a loose contact. Seat the three "
+     "ribbons at the demo board's Pmod connectors and at the Pi's Pmod HAT, and run the check again: "
+     f"{DOCS}/tt-fpga.html#the-wiring-test"),
     (r"is not running the Tiny Tapeout firmware",
      "The demo board's microcontroller is in its USB boot loader. Power-cycle the board; if it comes back the "
      "same, its firmware has to be installed again by whoever looks after the board."),

@@ -204,9 +204,10 @@ def tinytapeout_fields(usb_serial, runner=run):
 
 
 # Dies that share one shuttle name in their chip ROM, told apart by the ROM's commit (the first 8 hex digits of the
-# commit of the shuttle's repository the die was built from): shuttle -> {commit: the die's name}. From the
-# releases of TinyTapeout/tinytapeout-gf-0p2, tapeout-ws2512 and tapeout-ws2512-powergate: their notes and their
-# shuttle_index.json (not the second one's git tag, which points at the first one's commit). #374
+# commit of the shuttle's repository the die was built from): shuttle -> {commit: the die's name}. Both commits
+# are of TinyTapeout/tinytapeout-gf-0p2 and are read from the notes and the shuttle_index.json of its releases named
+# tapeout-ws2512 and tapeout-ws2512-powergate (not from the second one's git tag, which points at the first one's
+# commit). #374
 DIES = {"ttgf0p2": {"7416232b": "ttgf0p2", "ff701baa": "ttgf0p2-powergate"}}
 
 
@@ -421,7 +422,7 @@ class TTFPGA(TestBoard):
                **NO_PART},
     }  # fmt: skip
     abouts: ClassVar[dict] = {
-        "sdk": "the board's chip, shuttle, microcontroller and SDK release are a combination the SDK supports",
+        "sdk": "the board's chip, its die, microcontroller and SDK release are a combination the SDK supports",
         "dip-switches": "every DIP switch on ui_in is off",
         "uart": "printable text through the RP2350's bridge to the UART test design echoes back",
         "spram": "the iCE40's 128 KB of SPRAM reads back each word's address and its inverse, and each byte lane "

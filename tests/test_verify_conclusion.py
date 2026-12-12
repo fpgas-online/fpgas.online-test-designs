@@ -227,8 +227,8 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "wiring fail: the ui_in ribbon (to HAT JA): ui_in[5] (Pmod pin 8) is held against the pulls on the demo board",
         "wiring fail: the uo_out ribbon (to HAT JC): uo_out[6] … (that line is held low: a short to ground?)",
         "wiring fail: the uio ribbon (to HAT JB): uio[6] … could not be tested: something holds its line low",
-        "wiring fail: the uio ribbon (to HAT JB): uio[6] … could not be driven by the demo board: something else "
-        "drives it",
+        tt_fpga.sdk_check("tt-asic", {"chip": "asic", "shuttle": "ttgf0p2", "commit": "deadbeef"})[1],
+        "wiring fail: the readings were not steady, so the wiring is not known to be right: GPIO5 …",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",
         "openocd is not installed",
         "x does not match its manifest",
@@ -371,16 +371,6 @@ def test_a_uio_bit_sharing_a_held_ui_in_line_gets_only_the_dip_switch_advice():
     )
     says = advice_for(reason)
     assert len(says) == 1 and "DIP switches off" in says[0]
-
-
-def test_a_line_the_demo_board_cannot_drive_is_not_told_to_reseat_a_ribbon():
-    """Something else drives it: a short, or a chip output on its line. That is the held line's advice."""
-    driven = ("wiring fail: the uio ribbon (to HAT JB): uio[1] (Pmod pin 2) could not be driven by the demo board: "
-              "something else drives it")  # fmt: skip
-    says = advice_for(driven)
-    assert len(says) == 1 and "for a short" in says[0]
-    both = advice_for(driven + "; uio[4] (Pmod pin 7) did not reach HAT JB pin 7")
-    assert any("Seat it" in s for s in both) and any("for a short" in s for s in both)
 
 
 def test_the_advice_knows_how_every_part_of_the_wiring_line_starts():
