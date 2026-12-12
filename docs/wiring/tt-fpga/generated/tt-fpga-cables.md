@@ -9,12 +9,13 @@ For the person at the bench with a Tiny Tapeout demo board that has the FPGA bre
 
 **Finding the headers.** The demo board's three Pmod connectors are printed INPUT (`ui_in`), BIDIR (`uio`) and OUTPUT (`uo_out`). They are on the bottom edge, in that order from left to right, with the board held so that its "Tiny Tapeout Demoboard" text reads upright. A ribbon cable joins each header to its port on the Digilent Pmod HAT, pin 1 to pin 1: INPUT to JA, BIDIR to JB and OUTPUT to JC. No ribbon may have a wire on pins 6 and 12 (3.3 V). A USB-C cable joins the demo board to a USB port of the Raspberry Pi.
 
-**Before you plug a ribbon in.** Switch the Raspberry Pi off and unplug the demo board's USB-C cable.
+**Before you plug a ribbon in.** Shut the Raspberry Pi down and unplug its power, and its network cable if that powers it (PoE). Unplug the demo board's USB-C cable.
 
 1. Count the ribbon's wires: it needs 10. **Do not plug in a straight 12-wire ribbon.** Its wires on pins 6 and 12 join the two boards' 3.3 V supplies to each other.
-2. At each board, the ribbon goes on pins 1 to 5 and 7 to 11. The ribbon's end and the socket are both female: put a double-row strip of pin header, five pins long, between them. The two pins left free are 6 and 12, at the end marked 3V3 on the Pmod HAT.
-3. A ribbon need not have a mark for pin 1. Before it goes on, find with a meter which contact at one end beeps to which at the other. The contact on the demo board's pin 1 must be the one on the HAT's pin 1.
-4. Set all the demo board's DIP switches to off: a switch that is on pulls its `ui_in` line to 3.3 V.
+2. Set all the demo board's DIP switches to off: a switch that is on pulls its `ui_in` line to 3.3 V.
+3. A ribbon need not have a mark for pin 1. Find with a meter which contact at one end beeps to which at the other, and mark pin 1 at both ends. The contact on the demo board's pin 1 must be the one on the HAT's pin 1.
+4. Plug the ribbon in. At each board it goes on pins 1 to 5 and 7 to 11. The ribbon's end and the socket are both female: put a double-row strip of pin header, five pins long, between them. The two pins left free are 6 and 12, at the end marked 3V3 on the Pmod HAT.
+5. Before any power, look at both ends of each ribbon: the two empty holes must be 6 and 12, at the end marked 3V3 on the Pmod HAT and beside the small L on the demo board. A ribbon one position over joins 3.3 V to 3.3 V, or to ground. Then, with the meter on continuity, touch hole 6 of the demo board's header and hole 6 of the HAT's port: it must stay silent. Nobody has tried this meter check on our boards yet.
 
 **What the sockets and the ribbons are.** Nobody has checked these three lists on a board. They come from the makers' documents, from what the boards' operator told us on 7 October 2026, and from the boards' cameras.
 

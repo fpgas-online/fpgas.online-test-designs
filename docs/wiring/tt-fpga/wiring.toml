@@ -284,7 +284,7 @@ source = "that the boards' sockets are female: the two makers' statements; that 
 key = "cable-3v3"
 group = "cables"
 says = "A straight 12-wire ribbon joins the two boards' 3.3 V supplies, through pins 6 and 12. A 10-wire ribbon on pins 1 to 5 and 7 to 11 carries every signal and both grounds, and leaves the 3.3 V pins free"
-source = "it follows from the two makers' statements that pins 6 and 12 are each board's 3.3 V supply. That the cables are straight through is from `docs/hardware/rpi-hat-pmod.md`, and the measured wires are where a straight-through cable puts them"
+source = "it follows from the two makers' statements that pins 6 and 12 are each board's 3.3 V supply. That the cables are straight through follows from the measured wires, which are where a straight-through cable puts them"
 
 [[facts]]
 key = "cameras"

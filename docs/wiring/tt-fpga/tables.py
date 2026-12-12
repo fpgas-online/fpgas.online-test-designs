@@ -112,16 +112,23 @@ def before_plugging():
     if (power, ground) != ("6 and 12", "5 and 11"):
         raise SystemExit("tables.py: before_plugging() is written for 3.3 V on pins 6 and 12, ground on 5 and 11")
     return (
-        "**Before you plug a ribbon in.** Switch the Raspberry Pi off and unplug the demo board's USB-C cable.\n\n"
+        "**Before you plug a ribbon in.** Shut the Raspberry Pi down and unplug its power, and its network "
+        "cable if that powers it (PoE). Unplug the demo board's USB-C cable.\n\n"
         "1. Count the ribbon's wires: it needs 10. **Do not plug in a straight 12-wire ribbon.** Its wires on pins "
         f"{power} join the two boards' {W.pmod['power']} supplies to each other.\n"
-        "2. At each board, the ribbon goes on pins 1 to 5 and 7 to 11. The ribbon's end and the socket are both "
-        "female: put a double-row strip of pin header, five pins long, between them. The two pins left free are "
-        f"{power}, at the end marked 3V3 on the Pmod HAT.\n"
-        "3. A ribbon need not have a mark for pin 1. Before it goes on, find with a meter which contact at one end "
-        "beeps to which at the other. The contact on the demo board's pin 1 must be the one on the HAT's pin 1.\n"
-        "4. Set all the demo board's DIP switches to off: a switch that is on pulls its `ui_in` line to "
+        "2. Set all the demo board's DIP switches to off: a switch that is on pulls its `ui_in` line to "
         f"{W.pmod['power']}.\n"
+        "3. A ribbon need not have a mark for pin 1. Find with a meter which contact at one end beeps to which at the "
+        "other, and mark pin 1 at both ends. The contact on the demo board's pin 1 must be the one on the HAT's "
+        "pin 1.\n"
+        "4. Plug the ribbon in. At each board it goes on pins 1 to 5 and 7 to 11. The ribbon's end and the socket are "
+        "both female: put a double-row strip of pin header, five pins long, between them. The two pins left free are "
+        f"{power}, at the end marked 3V3 on the Pmod HAT.\n"
+        f"5. Before any power, look at both ends of each ribbon: the two empty holes must be {power}, at the "
+        "end marked 3V3 on the Pmod HAT and beside the small L on the demo board. A ribbon one "
+        f"position over joins {W.pmod['power']} to {W.pmod['power']}, or to ground. Then, with the meter on "
+        "continuity, touch hole 6 of the demo board's header and hole 6 of the HAT's port: it must stay silent. "
+        "Nobody has tried this meter check on our boards yet.\n"
     )
 
 

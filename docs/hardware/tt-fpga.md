@@ -9,7 +9,7 @@ The TinyTapeout (TT) FPGA Demo Board is a development platform that combines an 
 ### What you need
 
 - a Raspberry Pi with the Tiny Tapeout demo board on one of its USB ports
-- if the Pi has a Digilent Pmod HAT: three 10-wire ribbon cables from the demo board to the HAT. The check tests these wires. A Pi with no Pmod HAT needs none
+- if the Pi has a Digilent Pmod HAT: three 10-wire ribbon cables from the demo board to the HAT, six 2×5 strips of pin header, and a multimeter with a continuity buzzer. The check tests these wires. A Pi with no Pmod HAT needs none
 - the fpgas.online apt repository added on the Pi ([fpgas-verify: installing it, step 1](../verify/installing.md#installing))
 - a network that reaches `mith.ro`, where rpi-hwid's apt repository is, and on bookworm `deb.debian.org`
 
@@ -74,9 +74,7 @@ sudo apt install -t bookworm-backports micropython-mpremote
 sudo apt install fpgas-online-tt-fpga
 ```
 
-**5.** On a Pi with a Pmod HAT, connect the three ribbons, with the Pi off: INPUT to JA, BIDIR to JB and OUTPUT to JC, pin 1 to pin 1. [Which cable goes where](../wiring/tt-fpga/generated/tt-fpga-cables.md) has the steps: how to find pin 1, and why no ribbon may have a wire on pins 6 and 12.
-
-[![Which Pmod header of the demo board goes to which port of the Pmod HAT](../wiring/tt-fpga/generated/tt-fpga-pmod-cables.png)](../wiring/tt-fpga/generated/tt-fpga-pmod-cables.svg)
+**5.** On a Pi with a Pmod HAT, connect the three ribbons: INPUT to JA, BIDIR to JB and OUTPUT to JC, pin 1 to pin 1 ([picture](../wiring/tt-fpga/generated/tt-fpga-pmod-cables.png)). First shut the Pi down and unplug its power, and its network cable if that powers it (PoE). Unplug the demo board's USB-C cable. Then do the steps under [Which cable goes where](../wiring/tt-fpga/generated/tt-fpga-cables.md): no ribbon may have a wire on pins 6 and 12. Plug the USB-C cable and the Pi's power back in, and wait for the Pi to start.
 
 **6.** Check the board. Nothing is sent to the site: `--no-publish` makes sure.
 

@@ -185,10 +185,13 @@ def test_the_cables_page_says_what_to_do_about_the_3v3_pins_before_a_ribbon_goes
     text = FILES["tt-fpga-cables.md"]
     steps = text[text.index("**Before you plug a ribbon in.**") :].split("\n\n")[1].splitlines()
     assert text.index("**Finding the headers.**") < text.index(steps[0]) < text.index("**The demo board's sockets**")
-    assert [s[:3] for s in steps] == ["1. ", "2. ", "3. ", "4. "]
+    assert [s[:3] for s in steps] == ["1. ", "2. ", "3. ", "4. ", "5. "]
     assert "**Do not plug in a straight 12-wire ribbon.**" in steps[0]
     carried = [p for p in range(1, 13) if p not in W.pmod["power_pins"]]
-    assert carried == [1, 2, 3, 4, 5, 7, 8, 9, 10, 11] and "on pins 1 to 5 and 7 to 11" in steps[1]
+    assert carried == [1, 2, 3, 4, 5, 7, 8, 9, 10, 11] and "on pins 1 to 5 and 7 to 11" in steps[3]
+    # everything that can be wrong with a ribbon or a switch is looked at before the ribbon goes on
+    assert "DIP switches" in steps[1] and "mark pin 1" in steps[2] and steps[3].startswith("4. Plug the ribbon in.")
+    assert "Before any power" in steps[4] and "the two empty holes must be 6 and 12" in steps[4]
 
 
 def test_a_pin_table_page_points_at_the_cables_page_instead_of_repeating_the_makers_list():
