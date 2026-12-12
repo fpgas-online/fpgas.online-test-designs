@@ -692,11 +692,11 @@ class Stopped(Fake):
 
     def check(self, host, found, options):
         options["restart_later"].append("fpgas-tt.service")
-        self.put_back = False
+        self.put_back = self.went_on = False
         try:
             os.kill(os.getpid(), signal.SIGTERM)
             core.stop_if_asked()
-            raise AssertionError("SIGTERM did not stop the check")
+            self.went_on = True
         finally:
             os.kill(os.getpid(), signal.SIGTERM)  # a second one does not cut the putting back short
             self.put_back = True
@@ -712,7 +712,7 @@ def test_a_check_stopped_by_sigterm_puts_everything_back_and_says_so(opts, tmp_p
     monkeypatch.setattr(runner, "start_services", lambda units, _runner: started.extend(units) or [])
     before, out = signal.getsignal(signal.SIGTERM), tmp_path / "r.json"
     assert runner.run({**opts, "board": "arty", "report": str(out), **_fleet(tmp_path)}) == 128 + signal.SIGTERM
-    assert board.put_back and started == ["fpgas-tt.service"]
+    assert board.put_back and not board.went_on and started == ["fpgas-tt.service"]
     report = json.loads(out.read_text())
     assert report["result"] == "error" and report["reason"] == runner.STOPPED
     assert [s for s, _ in sent] == ["fpga-verifying", "fpga-verified"]  # the site is not left at "being verified"

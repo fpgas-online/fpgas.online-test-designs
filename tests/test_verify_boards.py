@@ -1875,6 +1875,7 @@ def test_a_debug_command_stopped_by_sigterm_leaves_through_every_finally(monkeyp
     before = signal.getsignal(signal.SIGTERM)
     with pytest.raises(SystemExit) as stopped:
         debug.run(ARTY, cli.argparse.Namespace(command="program", port=None))
+    assert stopped.value.__cause__ is None  # not the AssertionError
     assert stopped.value.code == 143 and done == ["put back"] and signal.getsignal(signal.SIGTERM) == before
 
 

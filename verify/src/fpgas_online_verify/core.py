@@ -124,9 +124,10 @@ def sigterm_exits():
     except Exception as e:
         crash = e
     finally:
-        _stop["scope"] = False
         signal.signal(signal.SIGTERM, previous)
-    if _stop["asked"]:
+        asked = _stop["asked"]
+        _stop.update(scope=False, asked=False, stopped=False)
+    if asked:
         raise Terminated(128 + signal.SIGTERM) from crash
     if crash:
         raise crash
@@ -177,7 +178,9 @@ def finish(child, argv, timeout=None):
         try:
             stop_if_asked()
             left = STOP_POLL if deadline is None else min(STOP_POLL, deadline - time.monotonic())
-            return child.communicate(timeout=max(0, left))
+            said = child.communicate(timeout=max(0, left))
+            stop_if_asked()  # the same stop may have killed it: what it returned then says nothing
+            return said
         except subprocess.TimeoutExpired as e:
             if deadline is not None and time.monotonic() >= deadline:
                 raise subprocess.TimeoutExpired(argv, timeout, output=e.output) from None

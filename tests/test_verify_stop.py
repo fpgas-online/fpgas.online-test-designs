@@ -2,6 +2,7 @@
 it runs, the pins and the services. With real child processes: systemd signals the check and its children at once."""
 
 import argparse
+import contextlib
 import json
 import math
 import os
@@ -39,6 +40,14 @@ time.sleep(30)
 """
 
 
+@contextlib.contextmanager
+def _stops():
+    """What is in it is stopped, and by nothing else: an error in a stopped check ends in Terminated too."""
+    with pytest.raises(core.Terminated) as stopped, core.sigterm_exits():
+        yield
+    assert stopped.value.__cause__ is None
+
+
 def _stop_when_up(tmp_path):
     def wait():
         while not (tmp_path / "up").exists():
@@ -50,7 +59,7 @@ def _stop_when_up(tmp_path):
 
 def test_a_stopped_check_lets_its_host_script_put_back_what_it_changed(tmp_path):
     _stop_when_up(tmp_path)
-    with pytest.raises(core.Terminated), core.sigterm_exits():
+    with _stops():
         core.run([sys.executable, "-c", PUTS_BACK, tmp_path], 20)
     assert (tmp_path / "restored").exists()
 
@@ -60,7 +69,7 @@ def test_a_program_that_ignores_the_stop_is_killed_and_has_ended_before_the_putt
     """OpenOCD ignores SIGTERM during a load: it must not drive the pins again after they are put back."""
     monkeypatch.setattr(core, "SCRIPT_GRACE", 0.2)
     _stop_when_up(tmp_path)
-    with pytest.raises(core.Terminated), core.sigterm_exits():
+    with _stops():
         call([sys.executable, "-c", DEAF, str(tmp_path)], 20)
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)
@@ -77,7 +86,7 @@ def test_the_fomus_loader_under_timeout_has_ended_before_a_stopped_check_goes_on
     kill_after = int(next(a for a in load if a.startswith("--kill-after=")).split("=")[1])
     assert core.stop_grace(load) > kill_after
     _stop_when_up(tmp_path)
-    with pytest.raises(core.Terminated), core.sigterm_exits():
+    with _stops():
         core.run(["timeout", "--foreground", "--kill-after=0.3", "20", sys.executable, "-c", DEAF, tmp_path], 20)
     with pytest.raises(ProcessLookupError):
         os.kill(int((tmp_path / "pid").read_text()), 0)
@@ -145,7 +154,7 @@ def test_a_service_that_was_being_stopped_when_the_stop_came_is_started_again(la
             os.kill(os.getpid(), signal.SIGTERM)
         return 0, ""
 
-    with pytest.raises(core.Terminated), core.sigterm_exits(), _Bridged().services_stopped(run, later):
+    with _stops(), _Bridged().services_stopped(run, later):
         raise AssertionError("the check went on")
     assert later == ["fpgas-tt"] if later is not None else calls == ["is-active", "stop", "start"]
 
@@ -249,7 +258,7 @@ time.sleep(30)
 @pytest.mark.parametrize("call", [core.run, pi_identity.run_apart])
 def test_a_program_that_prints_what_is_not_text_does_not_lose_the_stop(tmp_path, call):
     _stop_when_up(tmp_path)
-    with pytest.raises(core.Terminated), core.sigterm_exits():
+    with _stops():
         try:
             call([sys.executable, "-c", NOT_TEXT, str(tmp_path)], 20)
         except Exception as e:  # what the check does with a crash in one test
@@ -283,7 +292,7 @@ def test_a_stop_hidden_by_a_failing_clean_up_still_stops_the_check(monkeypatch, 
 def test_a_second_stop_in_a_nested_scope_does_not_cut_the_outer_putting_back_short():
     """fpgas-acorn-debug identify: the debug command's scope, and identify's inside it."""
     put_back = []
-    with pytest.raises(core.Terminated), core.sigterm_exits():
+    with _stops():
         try:
             with core.sigterm_exits():
                 os.kill(os.getpid(), signal.SIGTERM)
@@ -295,11 +304,19 @@ def test_a_second_stop_in_a_nested_scope_does_not_cut_the_outer_putting_back_sho
     assert put_back == [True]
 
 
+def test_a_stop_is_over_when_its_scope_is(tmp_path):
+    with _stops():
+        os.kill(os.getpid(), signal.SIGTERM)
+        core.stop_if_asked()
+    core.stop_if_asked(again=True)
+    assert core.run(["true"], 5) == (0, "") and not core.stop_asked()
+
+
 def test_a_check_that_waits_for_another_user_of_the_board_can_be_stopped(tmp_path):
     lock = tmp_path / "lock"
     with core.hold_lock(lock, "board"):
         threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGTERM)).start()
-        with pytest.raises(core.Terminated), core.sigterm_exits(), core.hold_lock(lock, "board"):
+        with _stops(), core.hold_lock(lock, "board"):
             raise AssertionError("two users at once")
 
 
@@ -307,7 +324,7 @@ def test_a_load_by_hand_is_ended_and_its_output_kept(tmp_path, capsys):
     _stop_when_up(tmp_path)
     said = []
     script = "print('loading', flush=True)\n" + PUTS_BACK
-    with pytest.raises(core.Terminated), core.sigterm_exits():
+    with _stops():
         debug._live_load([sys.executable, "-c", script, str(tmp_path)], said)
     assert (tmp_path / "restored").exists() and "".join(said) == "loading\n" == capsys.readouterr().out
 
@@ -358,9 +375,18 @@ def test_a_wait_for_the_acorns_design_can_be_stopped(wait):
         os.kill(os.getpid(), signal.SIGTERM)
         assert len(polled) < 3, "it went on waiting"
 
-    with pytest.raises(core.Terminated), core.sigterm_exits():
+    with _stops():
         if wait == "console":
             bist.console(Regs(), sleep=sleep)
         else:
             bist._run(Regs(), "dram_generator", 0, 4, 0, 30, sleep, time.monotonic)
     assert len(polled) == 1
+
+
+@pytest.mark.parametrize("call", [core.run, pi_identity.run_apart])
+def test_a_program_killed_by_the_same_stop_is_not_taken_for_one_that_failed(call):
+    """systemd signals every process of the unit: a `systemctl stop fpgas-tt` killed so is not "would not stop", after
+    which the service would be left down."""
+    with _stops():
+        call(["sh", "-c", "kill -TERM $PPID; kill -TERM $$"], 5)
+        raise AssertionError("the check went on")

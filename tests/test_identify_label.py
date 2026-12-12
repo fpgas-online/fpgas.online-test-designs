@@ -176,7 +176,7 @@ def test_a_sigterm_during_the_read_exits_143_with_everything_put_back(tmp_path, 
     arty = Killed("arty", seen=[{"variant": "a7-35", "serial": "A"}])
     with pytest.raises(SystemExit) as stopped:
         _read({"arty": arty}, tmp_path)
-    assert stopped.value.code == 128 + signal.SIGTERM
+    assert stopped.value.code == 128 + signal.SIGTERM and stopped.value.__cause__ is None
     assert put_back == [True] and locks.held == []  # the board's finally ran, then its lock was let go
     assert signal.getsignal(signal.SIGTERM) == before
     _read({"arty": Identified("arty", seen=[{"variant": "a7-35", "serial": "A"}])}, tmp_path)
