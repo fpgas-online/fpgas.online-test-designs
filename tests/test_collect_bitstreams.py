@@ -23,15 +23,20 @@ def test_every_choice_among_the_commits_runs_is_of_build_workflows():
     assert all('(.name | startswith("Build: "))' in line for line in chosen)
 
 
-def test_a_workflow_that_uploads_a_bitstream_is_named_as_a_build():
-    """Its name is how the bundle finds it."""
-    uploads = {}
-    for path in sorted(WORKFLOWS.glob("*.yml")):
-        if path.name == "collect-bitstreams.yml":
-            continue
-        for step in _steps(path):
-            is_upload = step.get("uses", "").startswith("actions/upload-artifact")
-            if is_upload and re.search(r"\.(bit|bin|uf2|dfu)\b|gateware", str(step["with"]["path"])):
-                uploads[path.name] = yaml.safe_load(path.read_text())["name"]
-    assert len(uploads) >= 9, uploads
-    assert [name for name, title in uploads.items() if not title.startswith("Build: ")] == []
+def test_a_workflow_that_uploads_anything_is_named_as_a_build():
+    """Its name is how the bundle finds it. The Acorn's driver packages are not for the bundle."""
+    uploads = {
+        yaml.safe_load(path.read_text())["name"]
+        for path in WORKFLOWS.glob("*.yml")
+        if any(step.get("uses", "").startswith("actions/upload-artifact") for step in _steps(path))
+    }
+    others = {name for name in uploads if not name.startswith("Build: ")}
+    assert others == {"Collect Bitstreams", "Acorn LitePCIe debs"} and len(uploads) > len(others)
+
+
+def test_the_wait_ends_without_a_build_only_once_lints_run_exists():
+    """Lint runs on every pull request, so its run says that GitHub has made this commit's runs."""
+    lint = yaml.safe_load((WORKFLOWS / "lint.yml").read_text())
+    trigger = lint[True]["pull_request"]  # YAML 1.1 reads the key `on` as true
+    assert lint["name"] == "Lint" and not (trigger or {}).get("paths") and not (trigger or {}).get("paths-ignore")
+    assert 'if any(.workflow_runs[]; .name == "Lint") then' in COLLECT
