@@ -40,7 +40,7 @@ Turned round, the housing puts its wires on the wrong pins. Wire 6 goes in no ca
 
 **4.** Then check each wire against its cavity. For each wire: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
 
-The P1 cavity picture is shown again below, to read each wire's cavity from.
+Last, take contact 6 of the plug, counted from contact 1: it is the wire you cut back. Put one probe on it and the other on every terminal in the housing in turn: it must stay silent each time. The P1 cavity picture is shown again below, to read each wire's cavity from.
 
 ![Which wire goes in which cavity, P1 cable](acorn-cable-pi5-p1.png){.only-light}
 ![Which wire goes in which cavity, P1 cable](acorn-cable-pi5-p1-dark.png){.only-dark}
