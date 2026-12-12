@@ -1563,8 +1563,8 @@ def procedure_parts(c, restart=False):
             f"{'The wire goes' if one else 'These wires go'} in no cavity. "
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
-            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by [the NiteFury schematic]({SCHEMATIC}); the NiteFury "
-            "is the same board as the Acorn. It must never reach the host. "
+            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic]"
+            f"({SCHEMATIC}); the NiteFury is the same board as the Acorn). "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )

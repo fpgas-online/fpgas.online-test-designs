@@ -735,6 +735,9 @@ def test_a_quoted_step_number_is_the_step_it_means(key):
     assert fit == [1, 2]
     meant = {f"{part}-2": [[n, n + 1]] for part, _ in steps.GUIDE.values()}
     meant |= {f"{steps.GUIDE[k][0]}-1": [[steps.wire_one_step(c, k)[0]]] for k in wiring.CONNECTORS}
+    for part, _ in steps.GUIDE.values():  # a housing page sends the reader to the cut-back step
+        prepare = pages[steps.guide_name(c, f"{part}-1")].splitlines()
+        meant[f"{part}-1"].append([steps.numbered(prepare, steps.BEFORE_CUT)])
     # the overview quotes the first page's one cut and its reach check; "Step N of that page" is the same page
     first = steps.guide(c)[steps.guide_name(c, "jtag-1")].splitlines()
     cut, reach = steps.numbered(first, steps.CUT_HALF), steps.numbered(first, steps.REACH)
