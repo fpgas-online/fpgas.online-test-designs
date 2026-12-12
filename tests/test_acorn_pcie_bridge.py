@@ -4,6 +4,8 @@ The kernel lines are from acorn-linden's host (a Raspberry Pi 5): the boot of 26
 not answer the first configuration read, and the re-bind of 12 December 2026, which brought it back.
 """
 
+import json
+
 import pytest
 from fpgas_online_verify import core, runner
 from fpgas_online_verify.boards.acorn import BOARD as ACORN
@@ -130,7 +132,7 @@ def test_a_bind_the_kernel_refuses_is_said(tmp_path):
 
 @pytest.mark.parametrize("model", ["Raspberry Pi Compute Module 5 Rev 1.0", "Raspberry Pi 3 Model B Plus Rev 1.3", ""])
 def test_only_a_raspberry_pi_5_is_touched(tmp_path, model):
-    """A Compute Blade's bridge is not re-bound: not tried there, and one restarted for two hours (#213)."""
+    """Not a Compute Module: on a Compute Blade a re-probe ended in two hours of restarts (#213)."""
     kernel = Kernel(tmp_path, UP)
     assert kernel.recover(model) == [] and kernel.binds == []
 
@@ -169,7 +171,7 @@ def test_the_card_is_looked_for_after_the_bridge_is_back_and_the_report_says_so(
     assert report["result"] == "pass" and report["recovery"] == [SAID]
     assert report["boards"][0]["warnings"] == [SAID]
     details = runner.details(report)
-    assert details["board0_warnings"] == SAID and "recovery" not in details
+    assert details["board0_warnings"] == SAID and "recovery0" not in details
     assert runner.summary(report).count(SAID) == 1
 
 
@@ -209,7 +211,7 @@ def test_with_another_board_found_and_no_acorn_the_fleet_is_still_told(check):
     check.pci["there"] = False
     report = check({"acorn": ACORN, "fake": Fake()})
     assert report["result"] == "pass" and [b["board"] for b in report["boards"]] == ["fake"]
-    assert runner.details(report)["recovery"] == SAID
+    assert runner.details(report)["recovery0"] == SAID
     assert runner.summary(report).count(SAID) == 1
 
 
@@ -220,7 +222,7 @@ def test_a_crash_while_recovering_is_said_and_stops_no_board(check, monkeypatch)
     monkeypatch.setattr(bridge, "recover", broken)
     report = check({"acorn": ACORN, "fake": Fake()})
     assert report["result"] == "pass"
-    assert "crashed: RuntimeError: a bug" in runner.details(report)["recovery"]
+    assert "crashed: RuntimeError: a bug" in runner.details(report)["recovery0"]
 
 
 def test_the_acorn_asks_for_the_pi_it_runs_on(monkeypatch):
@@ -228,3 +230,34 @@ def test_the_acorn_asks_for_the_pi_it_runs_on(monkeypatch):
     monkeypatch.setattr("fpgas_online_verify.boards.acorn.pi_model", lambda: PI5)
     monkeypatch.setattr(bridge, "recover", lambda model: asked.append(model) or [])
     assert ACORN.recover() == [] and asked == [PI5]
+
+
+def test_a_search_that_errors_still_tells_the_fleet_what_was_done(check, monkeypatch):
+    def find(*args):
+        raise core.Problem("error", "lspci is broken")
+
+    monkeypatch.setattr(runner, "find", find)
+    report = check()
+    assert report["result"] == "error" and runner.details(report)["recovery0"] == SAID
+    assert runner.summary(report).count(SAID) == 1
+
+
+def test_a_check_that_crashes_after_the_bind_still_says_it(check, monkeypatch, tmp_path):
+    def find(*args):
+        raise RuntimeError("a bug")
+
+    monkeypatch.setattr(runner, "find", find)
+    (tmp_path / "mode").mkdir()
+    (tmp_path / "mode" / "auto.ini").write_text("[verify]\nfpga-board = auto\n")
+    out = tmp_path / "verify.json"
+    options = {"mode_dir": tmp_path / "mode", "admin_dir": tmp_path / "admin", "state": tmp_path / "state.json",
+               "no_publish": True, "report": str(out)}  # fmt: skip
+    assert runner.run(options) == 1
+    assert json.loads(out.read_text())["recovery"] == [SAID]
+
+
+@pytest.mark.parametrize("log", [UP, OTHER, Problem("error", "dmesg is not installed"), "x" * 5000])
+def test_each_sentence_fits_an_event_value(tmp_path, log):
+    """The site keeps 300 characters of a value (checks.py)."""
+    kernel = Kernel(tmp_path, log, rc=1 if log == "x" * 5000 else 0, answers=False)
+    assert all(len(s) <= 300 for s in kernel.recover()) and kernel.recover()

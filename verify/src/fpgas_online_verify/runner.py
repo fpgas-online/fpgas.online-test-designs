@@ -254,6 +254,7 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
             revived = recovered(boards, report["mode"])
             if revived:
                 report["recovery"] = [s for said in revived.values() for s in said]
+                options.get("recovery", []).extend(report["recovery"])  # for run(), should the check crash
             usb = usb_devices() if usb is None else usb
             pci = pci_devices() if pci is None else pci
             tools = debug_tools(boards, usb)
@@ -394,8 +395,8 @@ def details(report):
     out = {"result": report["result"], "mode": report.get("mode", "-")}
     if "reason" in report:
         out["reason"] = report["reason"]
-    if unsaid(report):
-        out["recovery"] = "; ".join(unsaid(report))
+    # a field each: the site keeps 300 characters of a value (checks.fit)
+    out.update({f"recovery{i}": s for i, s in enumerate(unsaid(report))})
     for i, b in enumerate(report["boards"]):
         # three words (the site reads them so); another board's title is in the reason
         name, variant = conclusion.shown(b)
@@ -593,7 +594,8 @@ def run(options, prog="fpgas-verify"):
     # The services the checks stop are started here, after the report is written: one that reads the report
     # when it starts (the TT site's bridge) must find this run's, not the one before.
     stopped = []
-    options = {**options, "restart_later": stopped}
+    recovery = []
+    options = {**options, "restart_later": stopped, "recovery": recovery}
     to_stdout = kept_in == "-"
     try:
         try:
@@ -605,6 +607,8 @@ def run(options, prog="fpgas-verify"):
         except Exception as e:  # whatever went wrong, the site still hears a result, and the report says why
             report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
                       "reason": f"fpgas-verify crashed: {type(e).__name__}: {e}"}  # fmt: skip
+            if recovery:
+                report["recovery"] = recovery
         report["publish"] = published
         if not to_stdout:
             kept_in = write(report, kept_in)

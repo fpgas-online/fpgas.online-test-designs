@@ -10,8 +10,8 @@ log says "link down", and nothing is done or said. With no link line (the log is
 gone after some days) or no readable log, nothing is bound and the report says so. The boot check always has the line.
 
 Tried once per check, never in a loop, and always said in the report: a card that needed it did not come up as it
-should. Only on a Raspberry Pi 5, where it was measured. A Compute Blade's bridge is left alone: there a re-bind
-did not bring a lost card back, and the blade then restarted for two hours (#213).
+should. Only on a Raspberry Pi 5, where it was measured. A Compute Module's bridge is left alone, a CM5's too (so not
+core.is_pi5): on a Compute Blade a re-probe did not bring a lost card back, and it restarted for two hours (#213).
 """
 
 import pathlib
@@ -34,7 +34,7 @@ def kernel_log(run=run):
     """The kernel log's text. A log that cannot be read is a Problem, never an empty one."""
     rc, log = run(["dmesg"], 10, errors="replace")
     if rc != 0:
-        raise Problem("error", f"dmesg exited {rc}: {log.strip()[-200:]}")
+        raise Problem("error", f"dmesg exited {rc}: {log.strip()[-80:]}")
     return log
 
 
@@ -76,6 +76,6 @@ def recover(model, run=run, root=PLATFORM, bind=write_bind):
             )
         elif not links:
             why = f"cannot be read ({unread})" if unread else "no longer says why"
-            out.append(f"PCIe host bridge {name} has no driver and the kernel log {why}, so it was left alone: "
-                       "whether a card is in its slot is not known until the Pi restarts (#328)")  # fmt: skip
+            out.append(f"PCIe host bridge {name} has no driver and the kernel log {why}, so it was left alone; "
+                       "restart the Pi to look for a card there (#328)")  # fmt: skip
     return out

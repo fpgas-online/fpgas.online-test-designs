@@ -19,8 +19,8 @@ flash:
   next boot
   ([fpgas.online-test-designs issue 328: an Acorn that missed the first config read was reported missing](https://github.com/fpgas-online/fpgas.online-test-designs/issues/328)).
   * It does so only when the kernel log says the bridge's link came up. An empty slot is left alone.
-  * When the log no longer has that line, or cannot be read, it binds nothing and the report says so. Restart the Pi:
-    the check at boot always has the line.
+  * When the log no longer has that line, or cannot be read, it binds nothing and the report says so, even if the Pi
+    has another board and no Acorn. Restart the Pi: the check at boot always has the line.
   * The report says what was done: as a warning on the board, or in the reason when no board was found.
   * `--test` does it too. `--identify` and `--label` never do.
 * It runs every test it can, in the order below; a fault in one does not stop the others.
