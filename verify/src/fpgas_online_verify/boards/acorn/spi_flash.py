@@ -12,7 +12,8 @@ list until it is built with `allow_write=True`, and `write` refuses the golden
 slot (0x0) without `--i-know-this-writes-golden`. An image is checked against
 the slot before anything is erased: the golden slot wants the flavour that
 chain-loads 0x400000, the operational slot the one with the watchdog, and both
-want the IDCODE of the part that is actually there.
+want the IDCODE of the part that is actually there. `restore` puts a whole-flash
+`dump` back, golden slot and all, and needs its own flag.
 
 Measured on pi-sw2-p48 (Pi 5, PCIe BAR0, 2026-09-21): 32 MiB read in 58 s.
 
@@ -28,6 +29,7 @@ LiteX. Runs over PCIe BAR0 by default, or over the UART bridge with `--uart`.
     sudo fpgas-acorn-flash dump factory.bin
     sudo fpgas-acorn-flash verify sqrl_acorn_operational.bin 0x400000
     sudo fpgas-acorn-flash write  sqrl_acorn_operational.bin 0x400000 --idcode 0x03636093
+    sudo fpgas-acorn-flash restore factory.bin --idcode 0x03636093 --i-know-this-replaces-the-whole-flash
 """
 
 import argparse
@@ -176,6 +178,33 @@ def check_image_for_slot(addr, data, idcode, allow_golden=False):
     return info
 
 
+def check_whole_flash_dump(data, size, idcode, allow_whole=False):
+    """Refuse a file that is not a dump of this flash holding a bitstream for this FPGA at address 0, which is
+    what the FPGA loads at power-on. Whose design it is does not matter: a factory image is the usual reason."""
+    if len(data) != size:
+        raise FlashError(f"the file is {len(data)} bytes and the flash {size}: not a dump of this whole flash")
+    info = image_info(data[:SLOT_SIZE])
+    if info["idcode"] is None or (info["idcode"] ^ idcode) & IDCODE_MASK:
+        found = "none" if info["idcode"] is None else f"{info['idcode']:#010x}"
+        raise FlashError(f"the bitstream at 0x0 in the file has IDCODE {found}, not this part's {idcode:#010x}")
+    if not allow_whole:
+        raise FlashError("replacing the whole flash needs --i-know-this-replaces-the-whole-flash")
+
+
+def describe_slot(data):
+    """One line on what a slot's bytes hold."""
+    digest = f"sha256 {hashlib.sha256(data).hexdigest()}"
+    if data == b"\xff" * len(data):
+        return f"blank, {digest}"
+    try:
+        info = image_info(data)
+    except FlashError:
+        return f"no bitstream, {digest}"
+    idcode = "none" if info["idcode"] is None else f"{info['idcode']:#010x}"
+    then = f", chain-loads {info['wbstar']:#x}" if info["iprog"] and info["wbstar"] is not None else ""
+    return f"bitstream for IDCODE {idcode}{then}, {digest}"
+
+
 class Flash:
     """`bus` has `read(addr) -> int` and `write(addr, value)` for 32-bit CSRs."""
 
@@ -307,11 +336,24 @@ class Flash:
         if WREN not in self.allowed:
             raise FlashError("this Flash is read-only: build it with allow_write=True")
         check_image_for_slot(addr, data, idcode, allow_golden)
+        self._replace(addr, data, progress)
+
+    def restore(self, data, size, idcode, allow_whole=False, progress=lambda done, total: None):
+        """Write a whole-flash dump over the whole flash, and read all of it back."""
+        if WREN not in self.allowed:
+            raise FlashError("this Flash is read-only: build it with allow_write=True")
+        check_whole_flash_dump(data, size, idcode, allow_whole)
+        self._replace(0, data, progress)
+
+    def _replace(self, addr, data, progress):
+        """Erase the sectors under `data`, program it and read it back."""
         self._erase(addr, len(data))
         pos = 0
         while pos < len(data):
-            n = min(PAGE, len(data) - pos)  # both slots start on a page boundary, so pages never wrap
-            self._write_op([PP4, *(addr + pos).to_bytes(4, "big"), *data[pos : pos + n]], f"program at {addr + pos:#x}")
+            n = min(PAGE, len(data) - pos)  # `addr` is a page boundary (a slot, or 0), so pages never wrap
+            page = data[pos : pos + n]
+            if page != b"\xff" * n:  # the erase left the page reading exactly that, and checked it
+                self._write_op([PP4, *(addr + pos).to_bytes(4, "big"), *page], f"program at {addr + pos:#x}")
             pos += n
             progress(pos, len(data))
         bad = self.first_difference(addr, data)
@@ -462,8 +504,14 @@ def hold_lock(path=LOCK):
 
 
 def _progress(done, total):
-    if done == total or done % (256 * PAGE) == 0:
+    step = 256 * PAGE if total <= SLOT_SIZE else SLOT_SIZE // 4
+    if done == total or done % step == 0:
         print(f"  programmed {done}/{total} bytes", flush=True)
+
+
+def _print_slots(when, read):
+    for name, addr in (("golden", GOLDEN_ADDR), ("operational", OPERATIONAL_ADDR)):
+        print(f"{when}, {name} slot ({addr:#x}): {describe_slot(read(addr, SLOT_SIZE))}", flush=True)
 
 
 def main(argv=None):
@@ -479,22 +527,35 @@ commands:
   dump FILE         read the whole flash into FILE
   verify FILE ADDR  compare the flash at ADDR with FILE
   write FILE ADDR   write FILE at ADDR, then read it back (needs --idcode)
+  restore FILE      write a dump back over the whole flash (needs --idcode and
+                    --i-know-this-replaces-the-whole-flash)
 
 write takes a slot: {OPERATIONAL_ADDR:#x} (operational) or {GOLDEN_ADDR:#x} (golden, which also
 needs --i-know-this-writes-golden). Its --idcode is the FPGA's JTAG IDCODE:
 0x03636093 (CLE-215+) or 0x03631093 (CLE-101).
 
+restore replaces both slots and everything after them: at its next power-on
+the card starts the design in the dump. Do not cut the power while it runs. If
+it fails or is stopped, run it again before the card loses power.
+
 examples:
   sudo %(prog)s id
   sudo %(prog)s dump backup.bin
   sudo %(prog)s verify operational.bin 0x400000
-  sudo %(prog)s write operational.bin 0x400000 --idcode 0x03636093""",
+  sudo %(prog)s write operational.bin 0x400000 --idcode 0x03636093
+  sudo %(prog)s restore backup.bin --idcode 0x03636093 \\
+       --i-know-this-replaces-the-whole-flash""",
     )
     parser.add_argument("--bdf", default="0001:01:00.0", help="the SoC's PCIe address (default: %(default)s)")
     parser.add_argument("--uart", metavar="PORT", help="use the UART bridge on PORT instead of PCIe")
     sub = parser.add_subparsers(dest="command", required=True, help=argparse.SUPPRESS)
     sub.add_parser("id")
     sub.add_parser("dump").add_argument("file")
+    restore = sub.add_parser("restore")
+    restore.add_argument("file")
+    restore.add_argument("--idcode", type=lambda s: int(s, 0), required=True, help="the FPGA's JTAG IDCODE")
+    restore.add_argument("--i-know-this-replaces-the-whole-flash", action="store_true",
+                         help="allow replacing both slots and everything after them")  # fmt: skip
     for name in ("verify", "write"):
         p = sub.add_parser(name)
         p.add_argument("file")
@@ -517,7 +578,7 @@ examples:
         return 1
     with contextlib.ExitStack() as stack:
         bus = UARTBus(args.uart) if args.uart else stack.enter_context(open_bar0(args.bdf))
-        return _run(args, Flash(bus, allow_write=args.command == "write"))
+        return _run(args, Flash(bus, allow_write=args.command in ("write", "restore")))
 
 
 def _run(args, flash):
@@ -536,7 +597,14 @@ def _run(args, flash):
         else:
             with open(args.file, "rb") as f:
                 data = f.read()
-            if args.command == "write":
+            if args.command == "restore":
+                size = info["size_bytes"]
+                check_whole_flash_dump(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash)
+                _print_slots("before", flash.read)
+                flash.restore(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash, _progress)
+                _print_slots("after", flash.read)
+                print(f"restored and verified {size} bytes, sha256 {hashlib.sha256(data).hexdigest()}")
+            elif args.command == "write":
                 if not info["quad_enabled"]:
                     raise FlashError("the flash's QUAD bit is clear, and these images are built to load in x4 mode")
                 flash.write_image(args.addr, data, args.idcode, args.i_know_this_writes_golden, _progress)

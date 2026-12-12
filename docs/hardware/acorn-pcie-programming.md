@@ -442,6 +442,30 @@ purpose.
 
 A board already running one of our releases skips step 1.
 
+### Putting a card back as it was
+
+`fpgas-acorn-flash restore` writes a dump made in step 2 back over the whole flash. It replaces our golden and
+operational images, so afterwards the card starts the design it was sold with, and the fpgas.online check fails it as
+`unconverted`. Get the card's owner's word first. This has been tested against a simulated flash and has not yet been
+run on a card.
+
+The card must be running our design, from its flash or loaded over JTAG (step 1 above), and no driver may be bound to
+it. Copy the dump to the Pi, check it against the sha256 you noted when you made it, and restore it:
+
+```bash
+sha256sum factory.bin
+sudo fpgas-acorn-flash restore factory.bin --idcode 0x03636093 --i-know-this-replaces-the-whole-flash
+```
+
+`0x03636093` is a CLE-215 or CLE-215+; a CLE-101 is `0x03631093`. The command refuses a file that is not the size of
+the whole flash, or whose first bitstream is for another FPGA. It prints what each slot held before and after, reads
+the whole flash back, and ends with `RESULT: PASS`.
+
+**The card must not lose power while it runs.** If it fails or is stopped, our design is still running in the FPGA: run
+the command again. If the card has lost power half-way, load our design over JTAG (step 1) and run it again.
+
+The old design starts at the next power-on: power-cycle the Pi.
+
 ### On a Compute Blade
 
 **Do not convert a card on a Compute Blade.** What differs on a blade, for reading a card there by hand (pins from

@@ -20,6 +20,8 @@ Fault switches (`erase_fails_at`, `program_flips_at`, `p_err_at`) exist because
 a flash that always works tests none of the checking code.
 """
 
+import contextlib
+
 import pytest
 from fpgas_online_verify.boards.acorn import spi_flash as sf
 
@@ -558,3 +560,101 @@ def test_a_soc_lock_file_that_keeps_vanishing_is_an_error_not_a_spin(tmp_path, m
     with pytest.raises(sf.LockError, match="gone, then there"):
         sf.open_lock(str(tmp_path / "acorn.lock"))
     assert len(calls) == 2 * sf.LOCK_OPEN_TRIES and all(flags & os.O_NOFOLLOW for flags in calls)
+
+
+# -- restore: a whole-flash dump put back --------------------------------------------------------------------
+
+WHOLE = 0x50000  # a small flash: both sector sizes, and something after the two slots
+IDCODE = 0x03636093
+
+
+@pytest.fixture
+def small(monkeypatch):
+    monkeypatch.setattr(sf, "SLOT_SIZE", 0x20000)
+    monkeypatch.setattr(sf, "OPERATIONAL_ADDR", 0x20000)
+
+
+def factory_dump():
+    """What `dump` gives of a card as it was sold: a design of its own at 0x0 that our slot checks would refuse."""
+    dump = bytearray(b"\xff" * WHOLE)
+    dump[: len(OPERATIONAL)] = OPERATIONAL
+    dump[0x41234] = 0x42  # outside both slots
+    return bytes(dump)
+
+
+def test_restore_writes_the_dump_over_the_whole_flash(bus, chip, small):
+    chip.mem[0:WHOLE] = b"\x00" * WHOLE
+    chip.mem[WHOLE] = 0x77
+    seen = []
+    sf.Flash(bus, allow_write=True).restore(factory_dump(), WHOLE, IDCODE, True, lambda *a: seen.append(a))
+    assert chip.mem[:WHOLE] == factory_dump()
+    assert chip.mem[WHOLE] == 0x77
+    assert chip.erases == [(0x21, a) for a in range(0, PARAM_END, 0x1000)] + [
+        (0xDC, a) for a in range(PARAM_END, WHOLE, 0x10000)
+    ]
+    assert seen[-1] == (WHOLE, WHOLE)
+    assert chip.opcodes.count(0x12) == len(OPERATIONAL) // 256 + 1 + 1  # blank pages are not programmed
+
+
+@pytest.mark.parametrize(
+    ("data", "allow", "why"),
+    [
+        (factory_dump()[:-1], True, "not a dump of this whole flash"),
+        (OPERATIONAL, True, "not a dump of this whole flash"),
+        (image(idcode=0x03631093, size=WHOLE), True, "IDCODE 0x03631093, not this part's 0x03636093"),
+        (b"\xff" * WHOLE, True, "sync word"),
+        (factory_dump(), False, "--i-know-this-replaces-the-whole-flash"),
+    ],
+)
+def test_restore_refuses_before_any_erase(bus, chip, small, data, allow, why):
+    with pytest.raises(sf.FlashError, match=why):
+        sf.Flash(bus, allow_write=True).restore(data, WHOLE, IDCODE, allow)
+    assert chip.erases == []
+    assert 0x06 not in chip.opcodes
+
+
+def test_restore_on_a_read_only_flash_writes_nothing(bus, chip, small):
+    with pytest.raises(sf.FlashError, match="read-only"):
+        sf.Flash(bus).restore(factory_dump(), WHOLE, IDCODE, True)
+    assert 0x06 not in chip.opcodes
+
+
+def test_a_wrong_byte_outside_the_slots_fails_the_restore(bus, chip, small):
+    chip.program_flips_at = 0x41234
+    with pytest.raises(sf.FlashError, match="verify failed at 0x41234"):
+        sf.Flash(bus, allow_write=True).restore(factory_dump(), WHOLE, IDCODE, True)
+
+
+def _cli(monkeypatch, tmp_path, bus, *argv):
+    monkeypatch.setattr(sf, "LOCK", str(tmp_path / "lock"))
+    monkeypatch.setattr(sf, "bound_driver", lambda bdf: None)
+    monkeypatch.setattr(sf, "open_bar0", lambda bdf: contextlib.nullcontext(bus))
+    real = sf.Flash.identify
+    monkeypatch.setattr(sf.Flash, "identify", lambda self: {**real(self), "size_bytes": WHOLE})
+    return sf.main(list(argv))
+
+
+def test_the_command_dumps_and_restores_and_says_what_each_slot_held(bus, chip, small, tmp_path, monkeypatch, capsys):
+    chip.mem[0:WHOLE] = factory_dump()
+    dump = tmp_path / "factory.bin"
+    assert _cli(monkeypatch, tmp_path, bus, "dump", str(dump)) == 0
+    chip.mem[0 : len(GOLDEN)] = GOLDEN.replace(b"\x00\x40\x00\x00", b"\x00\x02\x00\x00")
+    chip.mem[0x20000 : 0x20000 + len(OPERATIONAL)] = OPERATIONAL
+    capsys.readouterr()
+    flag = "--i-know-this-replaces-the-whole-flash"
+    assert _cli(monkeypatch, tmp_path, bus, "restore", str(dump), "--idcode", "0x03636093") == 1
+    out = capsys.readouterr().out
+    assert flag in out and out.endswith("RESULT: FAIL\n") and "before" not in out
+    assert chip.erases == []
+    assert _cli(monkeypatch, tmp_path, bus, "restore", str(dump), "--idcode", "0x03636093", flag) == 0
+    out = capsys.readouterr().out
+    assert "before, golden slot (0x0): bitstream for IDCODE 0x03636093, chain-loads 0x20000, sha256" in out
+    assert "before, operational slot (0x20000): bitstream for IDCODE 0x03636093, sha256" in out
+    assert "after, golden slot (0x0): bitstream for IDCODE 0x03636093, sha256" in out
+    assert "after, operational slot (0x20000): blank, sha256" in out
+    assert out.endswith("RESULT: PASS\n")
+    assert chip.mem[:WHOLE] == factory_dump()
+
+
+def test_a_slot_that_holds_something_else_is_said_so():
+    assert sf.describe_slot(b"\x00" * 5000).startswith("no bitstream, sha256")
