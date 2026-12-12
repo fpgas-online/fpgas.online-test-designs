@@ -187,6 +187,11 @@ not know the board's chip cannot select a project on it:
 * Anything else fails the test, with what the board said: `a tt06 chip needs SDK 2.0.x on an RP2040, and the
   board runs SDK 1.2.2 on an RP2040`. A shuttle with no row fails as `no SDK release is recorded as supporting
   a tt10 chip`. The table is `SDK_SUPPORTED` in `boards/tt_fpga.py`.
+* Two different dies have the shuttle name `ttgf0p2` in their ROM: Tiny Tapeout GF 0.2, and its variant with power
+  gating and split I/O supplies. The commit in the ROM tells them apart (`DIES` in `boards/tt_fpga.py`): `7416232b`
+  is the first, `ff701baa` the variant, named `ttgf0p2-powergate` here and in the identity's `tinytapeout_die`. The
+  variant has no row in the table, since no SDK release is known to drive it, so it fails. A `ttgf0p2` chip with any
+  other commit fails too, with the commit it gave.
 * Together with the `main.py` read (the board's `main.py` is that release's own) and the SDK having started,
   a pass means: the board answers, says what it is, and what it says is a combination the SDK's releases
   support. It compares what the board said with a table; it measures nothing on the chip.
