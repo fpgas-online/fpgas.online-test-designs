@@ -79,7 +79,8 @@ class Board:
 
     def check(self, host, found, options):
         """Verify one found board: a dict with "result", maybe "reason", and the details; "state" holds the
-        facts that must not change between runs (see state.py)."""
+        facts that must not change between runs (see state.py). It can be stopped at any moment: a loop that waits
+        calls core.stop_if_asked(), and what is changed is put back in a `finally` (verify/README.md)."""
         raise NotImplementedError
 
     # -- what the check should run (checks.py) ----------------------------------------------------------------
