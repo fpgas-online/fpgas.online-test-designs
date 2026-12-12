@@ -353,7 +353,8 @@ heap" on an RP2040 and an RP2350 alike. The boot report keeps the lines just bef
   not been measured ([#383](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)).
 * A board on another shuttle may need more: its shuttle file is bigger (TT06's is about twice TT07's), so its SDK
   leaves less heap. Such a board fails loudly (`RP2 heap too low`).
-* A short between neighbouring wires is said as one, with where to look, not as which two wires.
+* A short between neighbouring wires is named by the two HAT pins that read as one. For `uio[6:7]`, which are driven
+  together, the line names the pair of pins, not which of the two.
 * "The board's files the same before and after" is every file by its hash, and `/boot.log` by its size: the
   board's own `main.py` rewrites it at every start (the identification start), so it is not hashed.
 

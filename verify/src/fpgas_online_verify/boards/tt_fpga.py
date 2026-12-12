@@ -17,15 +17,15 @@ loader (2e8a:0003) is found too, and fails as not running the Tiny Tapeout firmw
 products (a debug probe, a Pico running something else) are not Tiny Tapeout boards and are not looked at.
 
 The `sdk` test (sdk_check) loads nothing and asks the board nothing more: it judges what the board already
-said. Chip, shuttle, microcontroller and SDK release must be a combination the SDK's releases support
+said. Chip, shuttle, its die, microcontroller and SDK release must be a combination the SDK's releases support
 (SDK_SUPPORTED), since an SDK that does not know the board's chip cannot select a project on it.
 
 The `wiring` test of a board with a Tiny Tapeout chip (tt_pmod_wiring.py, a script test: no bitstream) checks
 its three Pmod ribbons to the Pi's Pmod HAT bit for bit: the board's RP2040 (TT08 and earlier) or RP2350 (TT09
 on, the demo board the FPGA breakout sits on too) drives each ui_in and uio signal
 from a command server run in RAM over its raw REPL, the Pi reads every HAT line, and the chip's own
-tt_um_factory_test (uo_out = uio_in) carries the uio walk out on uo_out. A fault is named by its ribbon and
-pin. The script then puts the board back from RAM as its SDK had it (tt_sdk_start.py only if that fails). Until this
+tt_um_factory_test (a TT03p5's tt_um_test; uo_out = uio_in) carries the uio walk out on uo_out. A fault is
+named by its ribbon and pin. The script then puts the board back from RAM as its SDK had it (tt_sdk_start.py only if that fails). Until this
 test was here such a board failed as untested (Tim, 2026-10-05: "Fail until wiring is tested and prioritize
 landing the setup which properly tests the wiring"). The FPGA board's wiring test (also `wiring`) loads a design.
 
