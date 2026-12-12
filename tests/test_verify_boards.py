@@ -2001,7 +2001,7 @@ def test_the_report_of_a_chip_board_whose_ribbon_is_wrong_reads_plainly(tmp_path
     ({"shuttle": "tt03p5", "sdk": "2.0.4"}, "tt-asic",
      "a tt03p5 chip needs SDK 1.2.x on an RP2040, and the board runs SDK 2.0.4 on an RP2040"),
     ({"shuttle": "tt10"}, "tt-asic",
-     "no SDK release is recorded as supporting a tt10 chip: add its row to SDK_SUPPORTED"),
+     "this check has no record of an SDK release that supports a tt10 chip"),
     # a TT09 chip sits on the RP2350 demo board: an RP2040 saying it carries one is not a board the SDK supports
     ({"shuttle": "tt09"}, "tt-asic",
      "a tt09 chip needs SDK 3.0.x on an RP2350 or SDK 3.1.x on an RP2350, and the board runs SDK 2.0.4 on an RP2040"),

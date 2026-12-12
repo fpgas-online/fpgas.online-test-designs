@@ -262,7 +262,7 @@ def sdk_check(variant, facts, found=None):
         return "fail", f"the board's SDK release reads {sdk!r}, which is not a release number", said
     rows = [row for row in SDK_SUPPORTED if row[0] == chip and shuttle in row[1]]
     if not rows:
-        return "fail", f"no SDK release is recorded as supporting {what}: add its row to SDK_SUPPORTED", said
+        return "fail", f"this check has no record of an SDK release that supports {what}", said
     if any(row[2] == mcu and row[3] == line for row in rows):
         return "pass", None, [*said, f"SDK {line}.x on an {mcu} supports {what}"]
     wanted = " or ".join(f"SDK {row[3]}.x on an {row[2]}" for row in rows)

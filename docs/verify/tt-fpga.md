@@ -185,8 +185,10 @@ not know the board's chip cannot select a project on it:
 | a TTGF0p3 chip | RP2350 | 3.1.x |
 
 * Anything else fails the test, with what the board said: `a tt06 chip needs SDK 2.0.x on an RP2040, and the
-  board runs SDK 1.2.2 on an RP2040`. A shuttle with no row fails as `no SDK release is recorded as supporting
-  a tt10 chip`. The table is `SDK_SUPPORTED` in `boards/tt_fpga.py`.
+  board runs SDK 1.2.2 on an RP2040`. A shuttle with no row fails as `this check has no record of an SDK release
+  that supports a tt10 chip`: the check's table is missing the shuttle, so it cannot say whether the board's SDK is
+  the right one, and nothing is known to be wrong with the board. The table is `SDK_SUPPORTED` in
+  `boards/tt_fpga.py`.
 * Together with the `main.py` read (the board's `main.py` is that release's own) and the SDK having started,
   a pass means: the board answers, says what it is, and what it says is a combination the SDK's releases
   support. It compares what the board said with a table; it measures nothing on the chip.
