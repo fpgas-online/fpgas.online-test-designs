@@ -16,6 +16,7 @@ import time
 import pytest
 from fpgas_online_verify import core, debug, pi_identity, runner, testbench
 from fpgas_online_verify.boards import fomu, netv2
+from fpgas_online_verify.boards.acorn import bist
 
 # A host test script that puts back what it changed when it is stopped, as tt_pmod_wiring.py does.
 PUTS_BACK = """
@@ -341,3 +342,25 @@ def test_wherever_the_stop_lands_no_program_is_left_and_the_pin_is_put_back(monk
             raise AssertionError(f"the stop was lost at {i}")
         assert not driven and all(p.poll() is not None for p in started), i
         monkeypatch.setattr(core.subprocess, "Popen", popen)
+
+
+@pytest.mark.parametrize("wait", ["console", "dram"])
+def test_a_wait_for_the_acorns_design_can_be_stopped(wait):
+    """No program runs then: the Pi polls registers over PCIe, for up to a minute."""
+    polled = []
+
+    class Regs(dict):
+        def __missing__(self, name):  # the console stays empty, the memory test never finishes
+            return name == "uart_xover_rxempty"
+
+    def sleep(_seconds):
+        polled.append(True)
+        os.kill(os.getpid(), signal.SIGTERM)
+        assert len(polled) < 3, "it went on waiting"
+
+    with pytest.raises(core.Terminated), core.sigterm_exits():
+        if wait == "console":
+            bist.console(Regs(), sleep=sleep)
+        else:
+            bist._run(Regs(), "dram_generator", 0, 4, 0, 30, sleep, time.monotonic)
+    assert len(polled) == 1
