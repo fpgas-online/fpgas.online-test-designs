@@ -54,13 +54,13 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | System clock         | 50 MHz (pin J19, LVCMOS33)                        |
 | DDR3 SDRAM           | 512 MB (32-bit wide, 4 byte lanes)                |
 | Ethernet             | RMII PHY, 100Base-T (independent of host network) |
-| HDMI                 | 2x HDMI In + 2x HDMI Out (TMDS_33)                |
+| HDMI                 | 2x HDMI In + 2x HDMI Out (TMDS_33). The second output is a micro (Type D) socket, the other three are Type A |
 | PCIe                 | x1 / x2 / x4                                      |
-| SD Card              | Full-size SD slot (SPI and 4-bit modes)           |
+| SD Card              | micro-SD slot (SPI and 4-bit modes)               |
 | SPI Flash            | Quad SPI                                          |
 | User LEDs            | 6 (M21, N20, L21, AA21, R19, M16)                 |
 
-Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
+Sources: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py), and for the HDMI and card sockets the maker's layout, `netv2mvp-pvt1b.PCBDOC` in [netv2-mainboard](https://github.com/AlphamaxMedia/netv2-mainboard)
 
 ## FPGA Device Variants
 
@@ -162,7 +162,7 @@ This is tracked in the openFPGALoader fork: [mithro/openFPGALoader (feature/rp1-
 | FPGA TX | E14      | GPIO15 (RXD) | Pin 10         | LVCMOS33     |
 | FPGA RX | E13      | GPIO14 (TXD) | Pin 8          | LVCMOS33     |
 
-The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On the RPi, this serial port is available as `/dev/ttyAMA0` or `/dev/serial0`.
+The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On a Pi 5, and on a Pi 3 or 4 with Bluetooth off, this serial port is `/dev/ttyAMA0`. On a Pi 3 or 4 with Bluetooth on it is `/dev/ttyS0`, and `/dev/ttyAMA0` is the Bluetooth chip's. `fpgas-verify` takes the right one by itself: `/dev/ttyS0` when `/dev/serial0` points to it.
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 

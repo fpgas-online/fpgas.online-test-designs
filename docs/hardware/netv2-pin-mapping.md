@@ -248,7 +248,7 @@ The NeTV2 has 2 HDMI inputs and 2 HDMI outputs. All use TMDS_33 IO standard.
 
 ## SD Card
 
-Full-size SD slot supporting SPI and 4-bit modes.
+micro-SD slot supporting SPI and 4-bit modes.
 
 ### SPI Mode
 

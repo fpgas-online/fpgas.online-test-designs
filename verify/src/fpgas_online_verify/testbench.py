@@ -144,10 +144,11 @@ class TestBoard(Board):
         raise NotImplementedError
 
     @contextlib.contextmanager
-    def jtag_driven(self, runner, faults):
+    def jtag_driven(self, runner, faults, reconfigures=True):
         """Held around anything over JTAG that drives the Pi's own pins (the NeTV2's), so they are put back
         afterwards; what goes wrong putting them back is added to `faults`. A board on USB drives none of the Pi's
-        pins."""
+        pins. `reconfigures`: the FPGA's design is replaced, as a load does and any access to the flash (openFPGALoader
+        loads a bridge for it); a board for which that is not safe now raises a Problem, and nothing is run."""
         yield
 
     def over_jtag(self, runner, argv, timeout, load=False):
@@ -409,7 +410,7 @@ class TestBoard(Board):
         faults, driven = [], []  # driven: what went wrong putting the Pi's JTAG pins back
         text = ""
         try:
-            with self.jtag_driven(runner, driven):
+            with self.jtag_driven(runner, driven, reconfigures=False):
                 rc, text = runner(argv, JTAG_TIMEOUT)
         except Problem as p:
             faults.append((p.result, f"the device DNA could not be read: {p.reason}"))
