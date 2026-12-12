@@ -1777,7 +1777,8 @@ def test_a_board_with_a_tiny_tapeout_chip_has_its_wiring_tested_and_passes_with_
     argv = run.calls[_index(run, WIRING)]
     assert argv[0] == sys.executable and argv[1].endswith(WIRING)
     assert argv[2:] == ["--port", "/dev/ttyACM0", "--controller", "rp2040", "--cabling", "asic", "--no-daemon",
-                        "--time-limit", str(tt_fpga.WIRING_TIME_LIMIT)]  # fmt: skip
+                        "--asic-project", "tt_um_factory_test", "--time-limit",
+                        str(tt_fpga.WIRING_TIME_LIMIT)]  # fmt: skip
     stop = run.calls.index(["systemctl", "stop", "fpgas-tt.service"])
     assert stop < run.calls.index(RPI_HWID_TT) < _index(run, WIRING)
     # one SDK start, before rpi-hwid asks the board; none after the wiring test (no second boot.log rewrite)
