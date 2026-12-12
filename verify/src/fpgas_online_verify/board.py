@@ -57,6 +57,11 @@ class Board:
     def package(self):
         return f"fpgas-online-{self.slug}-tools"
 
+    def recover(self):
+        """Before the check looks for boards: put right what hides one of this kind from the Pi, and return a
+        sentence for each thing done ([] for nothing). Only the whole check calls it, never --identify."""
+        return []
+
     def spot(self, host, usb, pci):
         """The boards of this kind visible without driving anything: from USB and PCI IDs."""
         return []

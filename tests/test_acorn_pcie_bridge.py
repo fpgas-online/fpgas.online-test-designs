@@ -1,0 +1,151 @@
+"""Tests for the Acorn's re-bind of a PCIe host bridge the kernel gave up at boot (boards/acorn/bridge.py, #328).
+
+The kernel lines are from acorn-linden's host (a Raspberry Pi 5): the boot of 26 November 2026, when the card did
+not answer the first configuration read, and the re-bind of 12 December 2026, which brought it back.
+"""
+
+import pytest
+from fpgas_online_verify import runner
+from fpgas_online_verify.boards.acorn import BOARD as ACORN
+from fpgas_online_verify.boards.acorn import bridge
+from fpgas_online_verify.core import Problem
+
+PI5 = "Raspberry Pi 5 Model B Rev 1.1"
+NAME = "1000110000.pcie"
+UP = f"[    2.101038] brcm-pcie {NAME}: link up, 2.5 GT/s PCIe x1 (!SSC)\n"
+DOWN = f"[    2.317000] brcm-pcie {NAME}: link down\n"
+OTHER = "[    2.445301] brcm-pcie 1000120000.pcie: link up, 5.0 GT/s PCIe x4 (!SSC)\n"
+
+
+class Kernel:
+    """/sys/bus/platform as the Pi 5 has it (the RP1's bridge bound), and the driver's answer to a bind."""
+
+    def __init__(self, root, log, bound=False, answers=True, error=None):
+        self.root, self.log, self.answers, self.error, self.binds = root, log, answers, error, []
+        self.driver = root / "drivers" / "brcm-pcie"
+        self.driver.mkdir(parents=True)
+        for name, has_driver in (("1000120000.pcie", True), (NAME, bound)):
+            (root / "devices" / name).mkdir(parents=True)
+            if has_driver:
+                (root / "devices" / name / "driver").symlink_to(self.driver)
+        (root / "devices" / "1f00100000.ethernet").mkdir()
+
+    def run(self, argv, timeout, **kw):
+        assert argv == ["dmesg"]
+        if isinstance(self.log, Problem):
+            raise self.log
+        return 0, self.log
+
+    def bind(self, path, name):
+        assert path == self.driver / "bind"
+        self.binds.append(name)
+        if self.error:
+            raise self.error
+        if self.answers:
+            (self.root / "devices" / name / "driver").symlink_to(self.driver)
+
+    def recover(self, model=PI5):
+        return bridge.recover(model, run=self.run, root=self.root, bind=self.bind)
+
+
+def test_a_bridge_dropped_after_its_link_came_up_is_bound_again_and_it_is_said(tmp_path):
+    kernel = Kernel(tmp_path, UP + OTHER)
+    said = kernel.recover()
+    assert kernel.binds == [NAME]
+    assert len(said) == 1 and NAME in said[0] and "bound it again" in said[0] and "#328" in said[0]
+
+
+def test_a_bridge_with_its_driver_is_left_alone(tmp_path):
+    kernel = Kernel(tmp_path, UP + OTHER, bound=True)
+    assert kernel.recover() == [] and kernel.binds == []
+
+
+def test_an_empty_slot_is_left_alone(tmp_path):
+    """The link never came up: no card is there, and nothing is said about one."""
+    kernel = Kernel(tmp_path, DOWN + OTHER)
+    assert kernel.recover() == [] and kernel.binds == []
+
+
+def test_the_last_link_line_counts(tmp_path):
+    """After a re-bind that found nothing the log has both; the card has gone since it was up."""
+    kernel = Kernel(tmp_path, UP + DOWN)
+    assert kernel.recover() == [] and kernel.binds == []
+
+
+@pytest.mark.parametrize("log", [OTHER, Problem("error", "dmesg is not installed")])
+def test_with_the_boot_log_gone_it_is_tried(tmp_path, log):
+    """The log is a ring: on a Pi up for days the boot's lines are gone (linden, 12 December 2026)."""
+    kernel = Kernel(tmp_path, log)
+    assert len(kernel.recover()) == 1 and kernel.binds == [NAME]
+
+
+def test_a_card_that_still_does_not_answer_is_said_and_tried_once(tmp_path):
+    kernel = Kernel(tmp_path, UP, answers=False)
+    said = kernel.recover()
+    assert kernel.binds == [NAME] and "still has no driver" in said[0]
+
+
+def test_a_bind_the_kernel_refuses_is_said(tmp_path):
+    kernel = Kernel(tmp_path, UP, error=OSError(19, "No such device"))
+    said = kernel.recover()
+    assert kernel.binds == [NAME] and "No such device" in said[0]
+
+
+@pytest.mark.parametrize("model", ["Raspberry Pi Compute Module 5 Rev 1.0", "Raspberry Pi 3 Model B Plus Rev 1.3", ""])
+def test_only_a_raspberry_pi_5_is_touched(tmp_path, model):
+    """A Compute Blade's bridge is not re-bound: not tried there, and one restarted for two hours (#213)."""
+    kernel = Kernel(tmp_path, UP)
+    assert kernel.recover(model) == [] and kernel.binds == []
+
+
+# -- in the check --------------------------------------------------------------------------------------------
+
+SAID = "the kernel had dropped the bridge"
+CARD = {"bdf": "0001:01:00.0", "vendor": 0x10EE, "device": 0x7021, "subsystem_vendor": 0x1E24,
+        "subsystem_device": 0x021F}  # fmt: skip
+
+
+@pytest.fixture
+def check(tmp_path, monkeypatch):
+    """A run whose card is on PCI only once recover() was called, as on the Pi."""
+    calls = []
+    pci = {"there": True}
+    monkeypatch.setattr(bridge, "recover", lambda model: calls.append(model) or [SAID])
+    monkeypatch.setattr(runner, "pci_devices", lambda: [dict(CARD)] if calls and pci["there"] else [])
+    monkeypatch.setattr(runner, "usb_devices", list)
+    monkeypatch.setattr(type(ACORN), "check", lambda *a: {"board": "acorn", "variant": "cle-215+", "result": "pass"})
+    monkeypatch.setattr(runner, "plan", lambda *a: None)
+    monkeypatch.setattr(type(ACORN), "lock", str(tmp_path / "lock"))
+    events = []
+    options = {"state": tmp_path / "state.json", "event": lambda stage, d: events.append((stage, d))}
+
+    def go(boards=None, mode="auto"):
+        return runner.verify(options, {"acorn": ACORN} if boards is None else boards, mode=(mode, "test"))
+
+    go.calls, go.pci, go.events = calls, pci, events
+    return go
+
+
+@pytest.mark.parametrize("mode", ["auto", "acorn"])
+def test_the_card_is_looked_for_after_the_bridge_is_back_and_the_report_says_so(check, mode):
+    report = check(mode=mode)
+    assert report["result"] == "pass" and report["recovered"] == [SAID]
+    assert report["boards"][0]["warnings"] == [SAID]
+    assert runner.details(report)["board0_warnings"] == SAID
+    assert runner.summary(report).count(SAID) == 1
+
+
+def test_a_card_that_stays_away_is_missing_and_the_reason_says_what_was_tried(check):
+    check.pci["there"] = False
+    report = check()
+    assert report["result"] == "missing" and report["reason"].endswith("; " + SAID)
+    assert ("fpga-no-board", {"reason": report["reason"]}) in check.events
+
+
+def test_a_host_set_up_for_another_board_is_left_alone(check):
+    class Other(type(ACORN)):
+        name = slug = "other"
+        recover = type(ACORN).__mro__[1].recover
+
+    report = check({"acorn": ACORN, "other": Other()}, mode="other")
+    assert check.calls == [] and "recovered" not in report

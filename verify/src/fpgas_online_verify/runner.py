@@ -128,6 +128,13 @@ def debug_tools(boards, usb):
     return out
 
 
+def recovered(boards, mode):
+    """{board name: what it did so that a board hidden from the Pi can be found} (Board.recover), for the board
+    the host is set up for, or with `auto` every installed one; only those that did something."""
+    chosen = [b for b in boards.values() if mode in (config.AUTO, b.name, b.slug)]
+    return {b.name: said for b in chosen if (said := b.recover())}
+
+
 def _keys(targets):
     """A state key per board found: its name, or with more than one of a kind, name@where."""
     names = [b.name for b, _, _ in targets]
@@ -226,7 +233,11 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
         # board's planned checks, and fixes never take visitor controls away).
         if options.get("read_pi"):
             report["pi"] = options["read_pi"]()
+        revived = {}
         try:
+            revived = recovered(boards, report["mode"])
+            if revived:
+                report["recovered"] = [s for said in revived.values() for s in said]
             usb = usb_devices() if usb is None else usb
             pci = pci_devices() if pci is None else pci
             tools = debug_tools(boards, usb)
@@ -242,7 +253,7 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
         # missing: no board is there, so none is wired to GPIO2/3 (bar the one the host is set up for)
         _pi_identified(report, options, event, boards, [], None if p.result == "missing" else p.reason)
         if p.result == "missing":  # a debug tool on USB is named, so it is not read as the board; nothing is recorded
-            report["reason"] = "; ".join([p.reason, *report.get("usb_debug_tools", [])])
+            report["reason"] = "; ".join([p.reason, *report.get("recovered", []), *report.get("usb_debug_tools", [])])
             event("fpga-no-board", {"reason": report["reason"]})
             report["state"] = compare_state(report, [], [], False, options.get("state", state.STATE))
         return report
@@ -289,6 +300,8 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
             board_event("fpga-board-identified", identity.details(reports[-1]["identity"]))
         if skipped:
             reports[-1]["tests_skipped"] = skipped
+        if board.name in revived:  # said even on a pass: the card did not come up by itself
+            reports[-1].setdefault("warnings", []).extend(revived[board.name])
         if not options.get("tests"):  # the whole check: what it should have run, however far it got
             try:
                 plan(board, reports[-1], found, options)
@@ -426,6 +439,8 @@ def summary(report, kept_in=None):
         pub = report["publish"]
         by = f"`{config.PUBLISH} = {'on' if pub['on'] else 'off'}` in {pub.get('configured_by')}"
         lines.append(f"  published to the fleet: {by}" if pub["on"] else f"  not published: {pub.get('why') or by}")
+    told = [report.get("reason", ""), *(w for b in report["boards"] for w in b.get("warnings", []))]
+    lines += [f"  {s}" for s in report.get("recovered", []) if not any(s in t for t in told)]
     pi = report.get("pi")
     if pi:
         if "reader_error" in pi:
