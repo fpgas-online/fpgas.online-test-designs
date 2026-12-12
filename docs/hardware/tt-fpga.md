@@ -2,7 +2,7 @@
 
 # TinyTapeout FPGA Demo Board
 
-The TinyTapeout (TT) FPGA Demo Board is a development platform that combines an FPGA breakout board (Lattice iCE40UP5K) with the TinyTapeout demo PCB (RP2040-based). It allows testing TinyTapeout designs on real FPGA hardware before silicon fabrication.
+The TinyTapeout (TT) FPGA Demo Board is a development platform that combines an FPGA breakout board (Lattice iCE40UP5K) with the TinyTapeout demo PCB (RP2350-based). It allows testing TinyTapeout designs on real FPGA hardware before silicon fabrication.
 
 ## Installing the TT FPGA Packages
 
@@ -103,8 +103,8 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | Logic cells | 5,280 LUT4s |
 | SPRAM | 128 KB (4 x 32 KB blocks) |
 | DPRAM (EBR) | 120 Kbit (15 x 8 Kbit blocks) |
-| Controller | RP2040 (dual-core Arm Cortex-M0+, on demo PCB) |
-| USB | USB-C (via RP2040) |
+| Controller | RP2350B (two Arm Cortex-M33 cores, on demo PCB) |
+| USB | USB-C (via RP2350) |
 | Display | 7-segment LED display |
 | DIP switches | Configuration switches |
 | PMOD headers | 2x standard PMOD (following Digilent spec) |
@@ -117,7 +117,7 @@ Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/), [TinyTapeou
 
 The TT FPGA Demo Board consists of two PCBs:
 
-1. **TinyTapeout Demo PCB** (bottom): Contains the RP2040 microcontroller, USB-C connector, 7-segment display, DIP switches, and PMOD headers. This PCB is designed to interface with TinyTapeout ASICs but also accepts the FPGA breakout board.
+1. **TinyTapeout Demo PCB** (bottom): Contains the RP2350 microcontroller, USB-C connector, 7-segment display, DIP switches, and PMOD headers. This PCB is designed to interface with TinyTapeout ASICs but also accepts the FPGA breakout board.
 
 2. **FPGA Breakout Board** (top): Contains the iCE40UP5K FPGA; it has no SPI flash. It plugs into the demo PCB's chip socket, presenting the same interface as a TinyTapeout ASIC.
 
@@ -134,7 +134,7 @@ The TT FPGA Demo Board consists of two PCBs:
 ┌──────────────┴───────────────┐
 │    TinyTapeout Demo PCB      │
 │                              │
-│  [USB-C] [RP2040] [7-seg]   │
+│  [USB-C] [RP2350] [7-seg]   │
 │  [DIP SW] [PMOD A] [PMOD B] │
 └──────────────────────────────┘
 ```
@@ -145,8 +145,8 @@ The FPGA implements a TinyTapeout-compatible interface with the following signal
 
 | Signal Group | Width | Direction | Description |
 |-------------|-------|-----------|-------------|
-| `ui_in[7:0]` | 8 bits | Input | User inputs (directly from DIP switches or RP2040) |
-| `uo_out[7:0]` | 8 bits | Output | User outputs (directly to 7-segment display or RP2040) |
+| `ui_in[7:0]` | 8 bits | Input | User inputs (directly from DIP switches or RP2350) |
+| `uo_out[7:0]` | 8 bits | Output | User outputs (directly to 7-segment display or RP2350) |
 | `uio[7:0]` | 8 bits | Bidirectional | User bidirectional I/O |
 | `ena` | 1 bit | Input | Enable signal |
 | `clk` | 1 bit | Input | Clock (up to ~66 MHz) |
@@ -172,7 +172,9 @@ The TT FPGA board supports UART communication through the TinyTapeout I/O pins. 
 | RX | ui_in[7] | Input |
 | TX | uo_out[0] | Output |
 
-The RP2040 on the demo PCB can act as a USB-to-UART bridge, forwarding serial data between the USB-C port and the FPGA's UART pins.
+The RP2350 on the demo PCB can act as a USB-to-UART bridge between the USB-C port and the FPGA's UART pins. For option 1
+it sends on its GPIO20 (`ui_in[3]`) and receives on its GPIO37 (`uo_out[4]`), at 115200 baud
+([`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py)).
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
 
@@ -190,7 +192,7 @@ Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
 
 ## Clock
 
-The RP2040 generates a 50 MHz clock via PWM on GPIO16 (`RP_PROJCLK`). The
+The RP2350 generates a 50 MHz clock via PWM on GPIO16 (`RP_PROJCLK`). The
 iCE40UP5K's internal PLL divides this down to a 12 MHz system clock for
 LiteX SoC designs (see `designs/_shared/tt_fpga_crg.py`).
 
@@ -299,7 +301,7 @@ to bring up the PS1 boards.
 
 ## Test Infrastructure
 
-The RP2040 provides bitstream loading, clock generation, and USB-to-UART
+The RP2350 provides bitstream loading, clock generation, and USB-to-UART
 bridging. `openFPGALoader -b tt_fpga` loads every design, and two host-side wrapper scripts handle the rest of the RP2350 interaction:
 
 | Script                                                              | Purpose                                          |
@@ -311,7 +313,7 @@ bridging. `openFPGALoader -b tt_fpga` loads every design, and two host-side wrap
 
 | Test           | Bitstream                                                                            | Wrapper                                                            | What it verifies                     |
 |----------------|--------------------------------------------------------------------------------------|--------------------------------------------------------------------|--------------------------------------|
-| UART echo      | [`uart/.../tt_fpga_platform.bin`](../../designs/uart/build/tt-fpga-yosys-nextpnr/gateware/)              | [`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py)     | Serial TX/RX via RP2040 bridge       |
+| UART echo      | [`uart/.../tt_fpga_platform.bin`](../../designs/uart/build/tt-fpga-yosys-nextpnr/gateware/)              | [`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py)     | Serial TX/RX via RP2350 bridge       |
 | PMOD loopback  | [`pmod-loopback/.../tt_fpga_platform.bin`](../../designs/pmod-loopback/build/tt-fpga-yosys-nextpnr/gateware/) | [`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py)     | GPIO inversion across wired pin pairs |
 | PMOD pin ID    | [`pmod-pin-id/.../tt_fpga_platform.bin`](../../designs/pmod-pin-id/build/tt-fpga-yosys-nextpnr/gateware/) | [`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py)     | UART TX on each GPIO pin             |
 
@@ -386,7 +388,9 @@ If a board does hang in `DemoBoard()` (the stock `ttdbv3` build does), a power c
 RP2's mass-storage bootloader path stalls on Pi 3B+ hosts, so reflashing from a Pi 3B+ needs the PICOBOOT path
 rather than MSC.
 
-### RP2040 PWM first-call bug
+<a id="rp2040-pwm-first-call-bug"></a>
+
+### RP2350 PWM first-call bug
 
 The first `PWM()` call on GPIO16 produces a stuck-HIGH output instead of
 oscillation. **Workaround:** deinit and recreate the PWM object:

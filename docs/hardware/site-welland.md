@@ -348,7 +348,7 @@ The PMOD HAT provides 3 PMOD ports (JA, JB, JC) connecting RPi GPIO pins to stan
 │    - openFPGALoader (Acorn): RPi GPIO bitbang JTAG,          │
 │      PCIe endpoint detached first                            │
 │    - openFPGALoader (Fomu): USB DFU                          │
-│    - RP2040/MicroPython (TT ASIC + FPGA Demo): /dev/ttyACM0  │
+│    - RP2040 or RP2350, MicroPython (TT): /dev/ttyACM0        │
 │                                                              │
 │ 3. RUN TEST HARNESS                                          │
 │    - Open serial port (ttyUSB1/ttyAMA0/ttyACM0)              │
