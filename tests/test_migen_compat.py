@@ -93,6 +93,25 @@ def test_the_first_of_two_targets_names_the_object(Thing):
     assert h.a is h.b and h.a.name == "a"
 
 
+def test_the_first_of_two_local_targets_names_the_object(Thing):
+    one = two = Thing()
+    assert one is two and one.name == "one"
+
+
+def test_a_call_with_keyword_arguments_is_named_and_one_around_it_names_nothing(Thing):
+    """LiteX nests bridges so (soc.py add_csr_bridge): named on one Python and not on another, the netlists differ."""
+
+    def outer(*args, **kwargs):
+        return [*args, *kwargs.values()]
+
+    h = Holder()
+    h.own = Thing(name=None)
+    h.plain = outer(Thing())
+    h.keyword = outer(Thing(), bus=Thing())
+    assert h.own.name == "own" and h.plain[0].name == "plain"
+    assert [t.name for t in h.keyword] == [None, None]
+
+
 def test_an_object_in_a_list_is_named_after_the_list(Thing):
     h = Holder()
     h.leds = [Thing(), Thing()]

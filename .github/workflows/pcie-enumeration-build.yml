@@ -52,7 +52,7 @@ jobs:
           echo "/prjxray/env/bin" >> $GITHUB_PATH
 
       - name: Install Python dependencies
-        run: uv sync --python 3.12 --extra build
+        run: uv sync --extra build
 
       - name: Patch GTP site types for bracket-form port names
         run: |
@@ -105,7 +105,7 @@ jobs:
           echo "/prjxray/env/bin" >> $GITHUB_PATH
 
       - name: Install Python dependencies
-        run: uv sync --python 3.12 --extra build
+        run: uv sync --extra build
 
       - name: Patch GTP site types for bracket-form port names
         run: |
@@ -170,7 +170,7 @@ jobs:
           echo "/prjxray/env/bin" >> $GITHUB_PATH
 
       - name: Install Python dependencies
-        run: uv sync --python 3.12 --extra build
+        run: uv sync --extra build
 
       - name: Install FASM GTP fixup wrapper
         run: |
@@ -216,7 +216,7 @@ jobs:
           echo "/prjxray/env/bin" >> $GITHUB_PATH
 
       - name: Install Python dependencies
-        run: uv sync --python 3.12 --extra build
+        run: uv sync --extra build
 
       - name: Install FASM GTP fixup wrapper
         run: |
@@ -262,7 +262,7 @@ jobs:
           echo "/prjxray/env/bin" >> $GITHUB_PATH
 
       - name: Install Python dependencies
-        run: uv sync --python 3.12 --extra build
+        run: uv sync --extra build
 
       - name: Install FASM GTP fixup wrapper
         run: |

@@ -52,7 +52,7 @@ if sys.version_info >= (3, 11):
             return None
 
         # Walk forward from the call looking for a STORE_* instruction
-        for instr in instructions[call_idx:]:
+        for n, instr in enumerate(instructions[call_idx:]):
             if instr.opname in ("STORE_NAME", "STORE_ATTR"):
                 return instr.argval
             if instr.opname == "STORE_FAST":
@@ -60,8 +60,14 @@ if sys.version_info >= (3, 11):
             if instr.opname == "STORE_DEREF":
                 return instr.argval
             # 3.13: `y = Signal(); f(y)` on one line stores y and loads f in one instruction: argval is both names.
-            if instr.opname == "STORE_FAST_LOAD_FAST":
+            # `a = b = Signal()` stores both in one: the first is the name, as before 3.13.
+            if instr.opname in ("STORE_FAST_LOAD_FAST", "STORE_FAST_STORE_FAST"):
                 return instr.argval[0]
+            # An outer call with keyword arguments ends the search: `x = outer(Signal(), bus=b)` names the signal
+            # nothing. 3.11 and 3.12 say so with KW_NAMES (not in the list below), 3.13 and newer with CALL_KW; the
+            # two must agree, or the same design gets other net names on another Python. The first one is our own call.
+            if instr.opname == "CALL_KW" and n > 0:
+                return None
             # Skip over CACHE, RESUME, PRECALL, POP_TOP, COPY,
             # CALL, CALL_KW, PUSH_NULL, LOAD_*, BUILD_*, NOP, etc.
             if instr.opname in (
