@@ -212,7 +212,7 @@ that does not say counts as wired:
 | Sqrl Acorn | yes: P2's J5 is GPIO3 | `designs/_shared/acorn_p2.py` |
 | Digilent Arty A7 | yes: the Pmod HAT's JB9/JB10 | `identify_pmod_pins.BOARDS["arty"]` |
 | TT FPGA Demo Board | yes: the Pmod HAT's JB9/JB10 | `identify_pmod_pins.BOARDS["tt"]` |
-| Fomu EVT | no | `boards/fomu.py` `HEADER_GPIOS`, CRESET, CDONE, the UART |
+| Fomu EVT | yes: DBG_1 and DBG_2 of its header | the header table in [the Fomu EVT's pin mapping](hardware/fomu-pin-mapping.md#the-pis-header) |
 | Kosagi NeTV2 | no | `boards/netv2.py` `JTAG_GPIOS`, the UART |
 
 A Pi with no board (the check's result is `missing`) is scanned, unless the host is set up for a wired board. A

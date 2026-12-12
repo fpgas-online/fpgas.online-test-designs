@@ -333,7 +333,8 @@ def test_the_board_the_host_is_set_up_for_counts_whether_found_or_not():
     have = boards()
     assert pi_identity.wired_boards(have, "arty", []) == ["Digilent Arty A7"]
     assert pi_identity.wired_boards(have, "tt-fpga", []) == ["TT FPGA Demo Board"]  # by slug too
-    assert pi_identity.wired_boards(have, "fomu", []) == []
+    assert pi_identity.wired_boards(have, "fomu", []) == ["Fomu EVT"]
+    assert pi_identity.wired_boards(have, "netv2", []) == []
     assert pi_identity.wired_boards(have, "auto", []) == []
     found = [(have["acorn"], {}, {}), (have["netv2"], {}, {})]
     assert pi_identity.wired_boards(have, "auto", found) == ["Sqrl Acorn"]
@@ -347,18 +348,32 @@ def _pin_id_map():
     return {name: {gpio for gpio, *_ in b["pins"]} for name, b in module.BOARDS.items()}
 
 
+def _fomu_header():
+    """The GPIOs the Fomu EVT's header reaches: the BCM column of docs/hardware/fomu-pin-mapping.md's table."""
+    page = pathlib.Path(__file__).resolve().parents[1] / "docs" / "hardware" / "fomu-pin-mapping.md"
+    table = page.read_text().split("| Pi pin | BCM | Net | Goes to |\n", 1)[1].split("\n\n", 1)[0]
+    return {int(line.split("|")[2].split()[0]) for line in table.splitlines()[1:]}
+
+
+def test_the_fomu_header_table_has_every_line_the_code_and_the_pin_test_use():
+    from fpgas_online_verify.boards import fomu
+
+    used = {*fomu.HEADER_GPIOS, fomu.CRESET, fomu.CDONE, 14, 15}
+    assert _fomu_header() == used | _pin_id_map()["fomu"]
+
+
 def test_each_boards_user_bus_flag_follows_its_wiring_source():
     """Board.user_bus says whether the board is wired to GPIO2/3; each is held to the source of its wiring, so a
     board rewired onto them cannot be scanned by mistake. A new board must be added here."""
     from fpgas_online_verify.board import installed as boards
-    from fpgas_online_verify.boards import fomu, netv2
+    from fpgas_online_verify.boards import netv2
 
     pins = _pin_id_map()
     wiring = {
         "acorn": pins["acorn"],  # its P2 header (acorn_p2.py): J5 is GPIO3
         "arty": pins["arty"],  # its Pmods on the Digilent Pmod HAT: JB9/JB10 are GPIO3/2
         "tt": pins["tt"],  # uio on the Pmod HAT's JB
-        "fomu": {*fomu.HEADER_GPIOS, fomu.CRESET, fomu.CDONE, 14, 15},  # the header's SPI, reset, done, UART
+        "fomu": _fomu_header(),  # the EVT's header table, from its schematic: DBG_1 and DBG_2 are GPIO2/3
         "netv2": {*netv2.JTAG_GPIOS, 14, 15},  # JTAG on the header, and the UART
     }
     have = boards()
