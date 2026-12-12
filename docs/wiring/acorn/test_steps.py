@@ -1176,3 +1176,14 @@ def test_the_cut_step_says_the_flag_goes_with_the_offcut_and_the_stub_has_none(k
         else:
             assert "The flags go with the offcuts: the stubs are the only wires at the plug without a flag." in page
         assert page.index("with the offcut") > page.index("Shrink a piece of the")
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_pages_cite_the_schematic_for_wire_6_and_not_the_wikis_legend(key):
+    # The wiki's legend has two pins of P2 the wrong way round (wiring.toml, the sources), so no step rests on it.
+    link = "[the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury)"
+    for name, body in steps.guide(wiring.CARRIERS[key]).items():
+        flat = " ".join(body.split())
+        assert "LiteX wiki's legend" not in flat, name
+        if name.endswith("-1.md"):  # each cable's first page says it in the wire 1 check and in the cut step
+            assert flat.count(link) == 2, name

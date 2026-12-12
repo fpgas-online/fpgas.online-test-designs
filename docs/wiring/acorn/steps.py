@@ -55,11 +55,14 @@ NEITHER = (
     "If neither wire beeps, strip about {strip} mm from wires 1 and {last} and try again. If still neither beeps, "
     "stop: the ground point is not confirmed."
 )
+# The NiteFury's schematic (uEVB.pdf), which the Acorn's board shares: pin 6 of both sockets is on its +3V3 net (wiring.toml, the sources).
+SCHEMATIC = "https://github.com/RHSResearchLLC/NiteFury-and-LiteFury"
 # The other result that proves nothing: the reader stops, and sends what the meter reads.
 BOTH = (
     "If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of "
     "wires 1 and {last} do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires "
-    "apart. Leave the flags on and take the plug out. Wire {last} is the card's 3.3 V by the LiteX wiki's legend. "
+    "apart. Leave the flags on and take the plug out. Wire {last} is the card's 3.3 V by "
+    "[the NiteFury schematic]({schematic}). "
     "It is expected to stay silent to ground on a card with no power. Set the meter to ohms. "
     "Write down what each of the two wires reads to the pad. Send both readings to {contact}."
 )
@@ -1483,7 +1486,7 @@ def procedure_parts(c, restart=False):
             f"If wire {len(pins)} beeps instead, stop: the numbering is reversed; take the flags off and number from "
             f"the other end. Then do items {REDO[0]} and {REDO[1]} of this step again, with the flags renumbered. "
             + NEITHER.format(strip=lengths["strip"], last=len(pins)),
-            BOTH.format(last=len(pins), contact=c.contact),
+            BOTH.format(last=len(pins), contact=c.contact, schematic=SCHEMATIC),
             "Take the plug out again.",
         ]
         step(
@@ -1509,7 +1512,7 @@ def procedure_parts(c, restart=False):
             f"{'the cut end' if one else 'each cut end'}. {'It goes' if one else 'They go'} in no cavity. "
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
-            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the "
+            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by [the NiteFury schematic]({SCHEMATIC}): it must never reach the "
             "host. "
             f"Leave {number_list(kept)} at full length.",
             prep,

@@ -93,7 +93,7 @@ source = "the order: the NiteFury schematic in RHS Research's NiteFury-and-LiteF
 
 [[sources]]
 claim = "That pin 6 (VCC) carries 3.3 V from the Acorn"
-source = "not verified by us: taken from the same legend's name for the pin. The guide cuts that wire back whatever it carries"
+source = "the same schematic (https://github.com/RHSResearchLLC/NiteFury-and-LiteFury, Hardware/uEVB.pdf, rev Z2, pages 6 and 9): pin 6 of both sockets is on the net +3V3. Not measured by us. The guide cuts that wire back whatever it carries"
 
 [[sources]]
 carrier = "pi5"
