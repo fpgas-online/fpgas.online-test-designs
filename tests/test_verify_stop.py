@@ -17,7 +17,8 @@ import time
 import pytest
 from fpgas_online_verify import core, debug, pi_identity, runner, testbench
 from fpgas_online_verify.boards import fomu, netv2
-from fpgas_online_verify.boards.acorn import bist
+from fpgas_online_verify.boards.acorn import BOARD as ACORN
+from fpgas_online_verify.boards.acorn import bist, check, spi_flash, suite
 
 # A host test script that puts back what it changed when it is stopped, as tt_pmod_wiring.py does.
 PUTS_BACK = """
@@ -125,8 +126,8 @@ def test_a_first_stop_during_the_putting_back_waits_until_it_is_done():
 
     def run(argv, timeout):
         put_back.append(argv[2])
-        if len(put_back) == 1:
-            os.kill(os.getpid(), signal.SIGTERM)
+        os.kill(os.getpid(), signal.SIGTERM)
+        core.stop_if_asked()
         return 0, ""
 
     with pytest.raises(core.Terminated) as stopped, core.sigterm_exits():
@@ -178,6 +179,7 @@ def test_a_stop_while_the_result_is_sent_does_not_lose_it(tmp_path, monkeypatch)
     def publish(stage, details, *_a, **_k):
         if stage == "fpga-verified":
             os.kill(os.getpid(), signal.SIGTERM)
+            core.stop_if_asked()
         sent.append(stage)
         return True
 
@@ -210,7 +212,7 @@ def test_a_pin_that_could_not_be_put_back_is_in_the_report_of_a_stopped_check(mo
         return 0, "".join(f"{pin}: ip    -- | lo // GPIO{pin} = input\n" for pin in netv2.JTAG_GPIOS)
 
     said = _stopped_in(monkeypatch, tmp_path, lambda: netv2.BOARD.over_jtag(run, ["openocd"], 60, load=True))
-    assert said == f"{runner.STOPPED}; could not put GPIO27 back to ip: no such pin"
+    assert said == f"{core.STOPPED}; could not put GPIO27 back to ip: no such pin"
 
 
 def _header(driven):
@@ -229,7 +231,7 @@ def test_a_stopped_load_over_the_fomus_header_says_which_line_it_left_driven(mon
     said = _stopped_in(
         monkeypatch, tmp_path, lambda: fomu.BOARD.run_test(fomu.HEADER_LOAD, "evt", {}, None, None, _header(11))
     )
-    assert said.startswith(runner.STOPPED) and "GPIO11 was left op" in said
+    assert said.startswith(core.STOPPED) and "GPIO11 was left op" in said
 
 
 def test_a_stopped_reading_of_the_fomus_header_says_which_line_it_left_driven(monkeypatch, tmp_path):
@@ -286,7 +288,7 @@ def test_a_stop_hidden_by_a_failing_clean_up_still_stops_the_check(monkeypatch, 
     monkeypatch.setattr(runner, "verify", verify)
     assert runner.run({"no_publish": True, "report": str(tmp_path / "r.json")}) == 143
     report = json.loads((tmp_path / "r.json").read_text())
-    assert ran == ["ddr"] and report["result"] == "error" and runner.STOPPED in report["reason"]
+    assert ran == ["ddr"] and report["result"] == "error" and core.STOPPED in report["reason"]
 
 
 def test_a_second_stop_in_a_nested_scope_does_not_cut_the_outer_putting_back_short():
@@ -396,3 +398,202 @@ def test_a_caller_may_say_itself_what_becomes_of_bytes_that_are_not_text():
     assert core.run(["printf", r"\377"], 5) == (0, "\ufffd")
     assert core.run(["printf", r"\377"], 5, errors="replace") == (0, "\ufffd")
     assert core.run(["printf", r"\377"], 5, errors="backslashreplace") == (0, r"\xff")
+
+
+def test_an_error_in_a_stopped_scope_shows_as_the_cause():
+    """What _stops() relies on."""
+    with pytest.raises(core.Terminated) as stopped, core.sigterm_exits():
+        os.kill(os.getpid(), signal.SIGTERM)
+        raise OSError("another thing")
+    assert isinstance(stopped.value.__cause__, OSError)
+
+
+def test_every_service_is_started_again_when_the_stop_comes_during_the_first_start():
+    started = []
+
+    def run(argv, timeout):
+        started.append(argv[-1])
+        os.kill(os.getpid(), signal.SIGTERM)
+        core.stop_if_asked()
+        return 0, ""
+
+    with _stops():
+        testbench.start_services(["fpgas-tt", "another"], run)
+    assert started == ["fpgas-tt", "another"]
+
+
+class _NeverDone:
+    """BAR0 of a card whose SPI master never says it is done."""
+
+    def __init__(self):
+        self.reads = 0
+
+    def write(self, addr, value):
+        pass
+
+    def read(self, addr):
+        self.reads += 1
+        return 0
+
+
+def test_a_flash_read_that_never_ends_can_be_stopped():
+    bus = _NeverDone()
+    threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGTERM)).start()
+    with _stops():
+        spi_flash.Flash(bus).transaction(b"\x9f", 3)
+
+
+def test_a_flash_read_that_never_ends_is_an_error(monkeypatch):
+    monkeypatch.setattr(spi_flash, "SHIFT_TIMEOUT", 0.05)
+    with pytest.raises(spi_flash.FlashError, match="SPI master"):
+        spi_flash.Flash(_NeverDone()).transaction(b"\x9f", 3)
+
+
+@pytest.mark.parametrize("error", [BrokenPipeError, KeyboardInterrupt])
+def test_a_load_by_hand_whose_output_cannot_be_shown_is_ended(monkeypatch, error):
+    """`fpgas-netv2-debug program ddr | head -1`: the loader must not drive the pins while they are put back."""
+    children, popen = [], subprocess.Popen
+
+    class Kept(popen):
+        def __init__(self, *a, **k):
+            super().__init__(*a, **k)
+            children.append(self)
+
+    def show(*_a, **_k):
+        raise error
+
+    monkeypatch.setattr(debug.subprocess, "Popen", Kept)
+    monkeypatch.setattr("builtins.print", show)
+    with pytest.raises(error):
+        debug._live_load(["sh", "-c", "echo loading; exec sleep 20"], [])
+    monkeypatch.undo()
+    assert children[0].poll() is not None
+
+
+def test_a_load_by_hand_is_judged_by_the_same_lines_as_the_boot_checks():
+    said = []
+    debug._live_load(["printf", r"Load SRAM: 100%%\rir: 1 isc_done 1 isc_ena 0 init 1 done 1\r\n"], said)
+    assert testbench.DONE_RE.search("".join(said))
+
+
+def test_a_test_by_hand_is_ended_too(tmp_path):
+    _stop_when_up(tmp_path)
+    with _stops():
+        debug._live([sys.executable, "-c", PUTS_BACK, tmp_path])
+    assert (tmp_path / "restored").exists()
+
+
+def test_a_second_interrupt_does_not_leave_the_program_running(tmp_path):
+    """Ctrl-C twice: OpenOCD takes no notice of the first for up to 5 s."""
+    child = subprocess.Popen([sys.executable, "-c", DEAF, tmp_path], stdout=subprocess.PIPE, text=True)
+    while not (tmp_path / "up").exists():
+        time.sleep(0.01)
+    threading.Timer(0.3, os.kill, (os.getpid(), signal.SIGINT)).start()
+    with pytest.raises(KeyboardInterrupt):
+        core.end(child, ["openocd"])
+    assert child.poll() is not None
+
+
+def test_foboots_wait_can_be_stopped(monkeypatch):
+    monkeypatch.setattr(fomu, "foboots", lambda: set())
+    waits = []
+
+    def sleep(_seconds):
+        waits.append(True)
+        os.kill(os.getpid(), signal.SIGTERM)
+        assert len(waits) < 3, "it went on waiting"
+
+    monkeypatch.setattr(fomu, "_sleep", sleep)
+    with _stops():
+        fomu.new_foboot(set())
+    assert len(waits) == 1
+
+
+def test_a_stopped_debug_command_says_what_it_could_not_put_back(monkeypatch, capsys):
+    def program(board, host, args):
+        os.kill(os.getpid(), signal.SIGTERM)
+        core.keep_if_stopped(["could not put GPIO27 back to ip: no such pin"])
+        raise core.Problem("error", "the board's lock is gone")
+
+    monkeypatch.setattr(debug, "commands", lambda board: {"detect": (program,)})
+    with pytest.raises(core.Terminated):
+        debug.run(netv2.BOARD, argparse.Namespace(command="detect"))
+    said = capsys.readouterr().out
+    assert "GPIO27" in said and "the board's lock is gone" in said
+
+
+def test_a_result_that_was_complete_when_the_stop_came_is_kept(monkeypatch, tmp_path):
+    def verify(options):
+        os.kill(os.getpid(), signal.SIGTERM)  # after the last test
+        return {"result": "pass", "checked_at": "now", "boards": []}
+
+    monkeypatch.setattr(runner, "verify", verify)
+    assert runner.run({"no_publish": True, "report": str(tmp_path / "r.json")}) == 143
+    assert json.loads((tmp_path / "r.json").read_text())["result"] == "pass"
+
+
+def test_a_stop_hidden_in_the_last_test_is_still_reported(monkeypatch, tmp_path):
+    def verify(options):
+        os.kill(os.getpid(), signal.SIGTERM)
+        with contextlib.suppress(core.Terminated):  # something takes its place
+            core.stop_if_asked()
+        return {"result": "pass", "checked_at": "now", "boards": []}
+
+    assert _stopped_in(monkeypatch, tmp_path, lambda: verify({})) == core.STOPPED
+
+
+def test_a_crash_before_the_stop_was_acted_on_is_in_the_report(monkeypatch, tmp_path):
+    def crash():
+        os.kill(os.getpid(), signal.SIGTERM)
+        raise RuntimeError("the real bug")
+
+    said = _stopped_in(monkeypatch, tmp_path, crash)
+    assert said.startswith(core.STOPPED) and "RuntimeError: the real bug" in said
+
+
+def test_a_driver_that_a_stopped_check_could_not_bind_again_is_in_its_report(monkeypatch, tmp_path):
+    driver = tmp_path / "drivers/litepcie"
+    driver.mkdir(parents=True)
+    (tmp_path / "0001:01:00.0").mkdir()
+    (tmp_path / "0001:01:00.0/driver").symlink_to(driver)
+
+    def body():
+        with check.driver_released({"bdf": "0001:01:00.0", "driver": "litepcie"}, {}, tmp_path):
+            (driver / "bind").mkdir()  # so writing to it fails
+            os.kill(os.getpid(), signal.SIGTERM)
+            core.stop_if_asked()
+
+    assert "could not be bound again" in _stopped_in(monkeypatch, tmp_path, body)
+
+
+def _suite_with_a_driver_unbound(options):
+    """The Acorn's checks while litepcie.ko is unbound: their events wait until it is bound again."""
+    checks = suite._Suite({"kind": "litex", "variant": "cle-215+"}, {**options, "board_key": "acorn"})
+    checks.driver, checks.wanted = {"driver": "litepcie", "unbound": True}, ["ddr", "p2-gpio"]
+    return checks
+
+
+def test_a_stop_in_the_acorns_tests_is_named_and_final_with_a_driver_unbound(monkeypatch, tmp_path):
+    ran = []
+
+    def verify(options):
+        checks = _suite_with_a_driver_unbound(options)
+
+        def ddr():
+            ran.append("ddr")
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                core.stop_if_asked()
+            finally:
+                if hidden:
+                    raise OSError("the clean-up failed")
+
+        checks.test("ddr", None, ddr)
+        checks.test("p2-gpio", None, lambda: ran.append("p2-gpio"))
+
+    monkeypatch.setattr(runner, "verify", verify)
+    for hidden in (False, True):
+        assert runner.run({"no_publish": True, "report": str(tmp_path / "r.json")}) == 143
+        said = json.loads((tmp_path / "r.json").read_text())["reason"]
+        assert said.startswith(core.STOPPED) and ("in the acorn's ddr test" in said) != hidden
+    assert ran == ["ddr", "ddr"] and ACORN.name == "acorn"

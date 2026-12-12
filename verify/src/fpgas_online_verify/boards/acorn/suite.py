@@ -47,7 +47,7 @@ import contextlib
 import time
 
 from ... import identity
-from ...core import Problem, pi_model, run, worst
+from ...core import Problem, pi_model, run, test_ends, test_starts, worst
 from . import bist, check, links
 from . import setup as setups
 
@@ -112,6 +112,7 @@ class _Suite:
         self.bus = self.csrs = None
         self.bar0 = {}  # what BAR0 gave: identifier, build, dna
         self.gate_problem = self.bar0_problem = None
+        self.key = options.get("board_key", "acorn")
         self.driver = {}  # a kernel driver unbound for the check (check.driver_released)
         self.flash_error = None  # why the flash did not identify itself
 
@@ -139,6 +140,7 @@ class _Suite:
         if why_not:
             self.not_run[name] = why_not
             return
+        test_starts(self.key, name)
         self.event("fpga-test-started", {"test": name})
         try:
             entry = fn()
@@ -147,6 +149,7 @@ class _Suite:
         except Exception as e:  # anything else is the check's own fault: say so, and go on with the rest
             entry = {"test": name, "result": "error", "reason": f"{type(e).__name__}: {e}"}
         self.report["tests"].append(entry)
+        test_ends(self.key, name)
         self.event("fpga-test-finished", {"test": name, "result": entry["result"], "reason": entry.get("reason", "")})
 
     def _needs_setup(self):

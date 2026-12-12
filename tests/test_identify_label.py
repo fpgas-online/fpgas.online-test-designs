@@ -783,6 +783,10 @@ def untouchable(monkeypatch):
     def no(*a, **k):
         raise AssertionError("nested --identify must not touch locks, boards or hardware")
 
+    # These before Board's own: what is put back on them afterwards is what they give now.
+    for name in ("check", "identify", "find", "spot", "facts"):
+        monkeypatch.setattr(ACORN, name, no, raising=False)
+        monkeypatch.setattr(ARTY, name, no, raising=False)
     for target in ("fpgas_online_verify.cli.installed", "fpgas_online_verify.identify.installed",
                    "fpgas_online_verify.identify.hold_lock", "fpgas_online_verify.runner.hold_lock",
                    "fpgas_online_verify.debug.hold_lock", "fpgas_online_verify.identify.read",
@@ -791,9 +795,6 @@ def untouchable(monkeypatch):
                    "fpgas_online_verify.board.Board.identify", "fpgas_online_verify.board.Board.check",
                    "fpgas_online_verify.board.Board.find", "fpgas_online_verify.board.Board.facts"):  # fmt: skip
         monkeypatch.setattr(target, no)
-    for name in ("check", "identify", "find", "spot", "facts"):
-        monkeypatch.setattr(ACORN, name, no, raising=False)
-        monkeypatch.setattr(ARTY, name, no, raising=False)
 
 
 @pytest.mark.parametrize(("main", "argv", "prog"), [
@@ -936,6 +937,29 @@ def test_label_deletes_the_identity_on_ctrl_c(labelling, locks):
     with pytest.raises(KeyboardInterrupt):
         label.run(labelling, runner=rpi_hwid)
     assert not rpi_hwid.seen["path"].exists()
+
+
+def test_the_next_board_is_not_read_when_a_clean_up_hid_the_stop(tmp_path, locks):
+    class Hidden(Identified):
+        def identify(self, host, found, options):
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                core.stop_if_asked()
+            finally:
+                raise OSError("the clean-up failed")
+
+    read = []
+
+    class Next(Identified):
+        def identify(self, host, found, options):
+            read.append(self.name)
+            return super().identify(host, found, options)
+
+    boards = {"arty": Hidden("arty", seen=[{"variant": "a7-35", "serial": "A"}]),
+              "fomu": Next("fomu", seen=[{"variant": "evt", "serial": "B"}])}  # fmt: skip
+    with pytest.raises(core.Terminated):
+        _read_auto(boards, tmp_path)
+    assert not read
 
 
 def test_label_deletes_the_identity_on_sigterm_and_puts_the_handler_back(labelling, locks):

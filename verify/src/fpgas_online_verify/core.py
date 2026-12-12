@@ -42,6 +42,9 @@ class Problem(Exception):
         self.result, self.reason, self.seen = result, reason, seen
 
 
+STOPPED = "the check was stopped (SIGTERM) before it finished"
+
+
 class Terminated(SystemExit):
     """SIGTERM arrived (sigterm_exits). Not an Exception, so nothing that reports a crash takes it for one."""
 
@@ -52,9 +55,10 @@ class Terminated(SystemExit):
 # program, which it ends first, and before it starts a test. An exception raised by the signal itself could land
 # between any two lines: after a program was started and before anyone knew of it, or just before a pin was put back.
 
-# asked: a SIGTERM came. stopped: Terminated has been raised for it. held: uninterrupted() blocks entered. faults: what
-# could not be put back since, which nobody is left to report but the one who reports the stop (stop_faults).
-_stop = {"scope": False, "asked": False, "stopped": False, "held": 0, "faults": []}
+# asked: a SIGTERM came. stopped: Terminated has been raised for it. held: uninterrupted() blocks entered. during: the
+# test that runs (test_starts). faults: what could not be put back since, which nobody is left to report but the one who
+# reports the stop (stop_report).
+_stop = {"scope": False, "asked": False, "stopped": False, "held": 0, "during": None, "faults": []}
 STOP_POLL = 0.2  # how soon a note is seen while a program is waited for
 END_REAP = 5  # how long a killed program may take to be gone (one stuck in the kernel never is)
 
@@ -80,12 +84,35 @@ def keep_if_stopped(faults):
     return faults
 
 
+def stop_if_hidden():
+    """Raise Terminated again if it was raised before: this place is reached only when something took its place."""
+    if _stop["stopped"]:
+        stop_if_asked(again=True)
+
+
+def test_starts(board, test):
+    """Before each test: a check that is being stopped starts none, and the report of one stopped in it names it."""
+    stop_if_asked(again=True)
+    _stop["during"] = f"in the {board}'s {test} test"
+
+
+def test_ends(board, test):
+    if _stop["during"] == f"in the {board}'s {test} test":
+        _stop["during"] = None
+
+
 def stop_asked():
     return _stop["asked"]
 
 
-def stop_faults():
-    return list(_stop["faults"])
+def stop_report(error):
+    """For who reports the stop: what the check was doing, what could not be put back, and `error`, the exception that
+    ended it, unless that is the stop itself or says the same."""
+    crash = error.__cause__ if isinstance(error, Terminated) else error
+    said = [", ".join(filter(None, [STOPPED, _stop["during"]])), *_stop["faults"]]
+    if crash is not None and not any(f in str(crash) for f in _stop["faults"]):
+        said.append(f"{type(crash).__name__}: {crash}")
+    return "; ".join(said)
 
 
 @contextlib.contextmanager
@@ -112,7 +139,7 @@ def sigterm_exits():
     if _stop["scope"]:
         yield
         return
-    _stop.update(asked=False, stopped=False, held=0, faults=[])
+    _stop.update(asked=False, stopped=False, held=0, during=None, faults=[])
     try:
         previous = signal.signal(signal.SIGTERM, _asked)
     except ValueError:  # not the main thread: signals are not ours to handle
@@ -163,12 +190,14 @@ def end(child, argv):
     then SIGKILL. It must not drive anything once the check starts to put things back. Raises nothing: what the child
     did wrong must not take the stop's place."""
     try:
-        child.terminate()  # nothing when it has ended
-        child.communicate(timeout=stop_grace(argv))  # its output is read on, or a full pipe would hold it up
-    except Exception:
         with contextlib.suppress(Exception):
-            child.kill()
-            child.wait(END_REAP)
+            child.terminate()  # nothing when it has ended
+            child.communicate(timeout=stop_grace(argv))  # its output is read on, or a full pipe would hold it up
+    finally:  # also when a second Ctrl-C ends the wait
+        with contextlib.suppress(Exception):
+            if child.poll() is None:
+                child.kill()
+                child.wait(END_REAP)
 
 
 def finish(child, argv, timeout=None):

@@ -11,7 +11,7 @@ import pathlib
 import re
 import subprocess
 
-from fpgas_online_verify import checks, conclusion, runner
+from fpgas_online_verify import checks, conclusion, core, runner
 from fpgas_online_verify.boards import tt_fpga
 from fpgas_online_verify.boards.acorn import check, links, setup, suite
 
@@ -217,7 +217,7 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "wiring fail: the uo_out ribbon (to HAT JC): uo_out[6] … (that line is held low: a short to ground?)",
         "wiring fail: the uio ribbon (to HAT JB): uio[6] … could not be tested: something holds its line low",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",
-        runner.STOPPED,
+        core.STOPPED,
         "GPIO8 was left op, not an input",
         "the JTAG pins' state could not be read, so it could not be put back: pinctrl is not installed",
         "the NeTV2's JTAG was not scanned: the state of its pins could not be read, so it could not be put back: x",

@@ -35,7 +35,7 @@ import json
 import pathlib
 
 from ... import dna
-from ...core import Problem, pci_devices
+from ...core import Problem, keep_if_stopped, pci_devices
 from . import spi_flash
 
 SYSFS_PCI = pathlib.Path("/sys/bus/pci/devices")
@@ -242,6 +242,7 @@ def driver_released(dev, note, root=SYSFS_PCI):
             note["rebound"] = True
         except OSError as e:
             note["rebind_error"] = f"the {driver} driver could not be bound again: {e}"
+            keep_if_stopped([note["rebind_error"]])
 
 
 # -- BAR0 ----------------------------------------------------------------------------------------------

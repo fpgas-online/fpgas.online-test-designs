@@ -714,7 +714,7 @@ def test_a_check_stopped_by_sigterm_puts_everything_back_and_says_so(opts, tmp_p
     assert runner.run({**opts, "board": "arty", "report": str(out), **_fleet(tmp_path)}) == 128 + signal.SIGTERM
     assert board.put_back and not board.went_on and started == ["fpgas-tt.service"]
     report = json.loads(out.read_text())
-    assert report["result"] == "error" and report["reason"] == runner.STOPPED
+    assert report["result"] == "error" and report["reason"] == core.STOPPED
     assert [s for s, _ in sent] == ["fpga-verifying", "fpga-verified"]  # the site is not left at "being verified"
     assert sent[1][1]["result"] == "error" and signal.getsignal(signal.SIGTERM) == before
 
@@ -735,7 +735,7 @@ def test_the_next_board_is_not_started_when_a_clean_up_hid_the_stop(opts, tmp_pa
     out = tmp_path / "r.json"
     monkeypatch.setattr(runner.config, "configured", lambda *_a: ("auto", "test"))
     assert runner.run({**opts, "report": str(out)}) == 143
-    assert not tt.checked and runner.STOPPED in json.loads(out.read_text())["reason"]
+    assert not tt.checked and core.STOPPED in json.loads(out.read_text())["reason"]
 
 
 def test_the_start_is_published_before_the_result(opts, tmp_path, monkeypatch):

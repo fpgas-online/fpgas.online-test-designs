@@ -43,6 +43,8 @@ import struct
 import sys
 import time
 
+from ...core import stop_if_asked
+
 CSR_BASE = 0xF0000000
 SPI_CONTROL = CSR_BASE + 0x3800  # csr_map: flash = 7
 SPI_STATUS = CSR_BASE + 0x3804
@@ -98,6 +100,9 @@ REG_CMD, REG_IDCODE, REG_WBSTAR, REG_TIMER, REG_FDRI = 0x04, 0x0C, 0x10, 0x11, 0
 CMD_IPROG = 0xF
 IDCODE_MASK = 0x0FFFFFFF  # the top nibble is the silicon revision
 HEADER_WORDS = 64
+
+
+SHIFT_TIMEOUT = 1.0  # five bytes take microseconds
 
 
 class FlashError(Exception):
@@ -193,8 +198,11 @@ class Flash:
         self.bus.write(SPI_MOSI_HI, value >> 32)
         self.bus.write(SPI_MOSI_LO, value & 0xFFFFFFFF)
         self.bus.write(SPI_CONTROL, bits << 8 | 1)
+        deadline = time.monotonic() + SHIFT_TIMEOUT
         while not self.bus.read(SPI_STATUS) & 1:
-            pass
+            stop_if_asked()
+            if time.monotonic() > deadline:
+                raise FlashError(f"the design's SPI master did not finish a transfer in {SHIFT_TIMEOUT} s")
         value = self.bus.read(SPI_MISO_HI) << 32 | self.bus.read(SPI_MISO_LO)
         return (value & ((1 << bits) - 1)).to_bytes(len(data), "big")
 

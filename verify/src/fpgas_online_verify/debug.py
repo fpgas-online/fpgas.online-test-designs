@@ -15,6 +15,7 @@ identification (a PMOD HAT) and Ethernet (a USB Ethernet adapter).
 
 import codecs
 import contextlib
+import io
 import json
 import os
 import select
@@ -24,12 +25,14 @@ from . import bitstreams, identify, runner
 from .core import (
     STOP_POLL,
     Problem,
+    Terminated,
     end,
     finish,
     hold_lock,
     pci_devices,
     sigterm_exits,
     stop_if_asked,
+    stop_report,
     usb_devices,
 )
 from .core import run as run_command
@@ -72,18 +75,19 @@ def _live_load(argv, said):
     except FileNotFoundError:
         print(f"{argv[0]} is not installed", flush=True)
         return 127
-    text = codecs.getincrementaldecoder("utf-8")("replace")
+    # Line ends as in the boot check's text, which the same patterns judge.
+    text = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder("utf-8")("replace"), translate=True)
     while True:
         try:
             stop_if_asked()
             if not select.select([p.stdout], [], [], STOP_POLL)[0]:
                 continue
             part = os.read(p.stdout.fileno(), 65536)
+            said.append(text.decode(part, final=not part))
+            print(said[-1], end="", flush=True)
         except BaseException:  # the program does not run on while the pins are put back and the services started
             end(p, argv)
             raise
-        said.append(text.decode(part, final=not part))
-        print(said[-1], end="", flush=True)
         if not part:
             finish(p, argv)
             return p.returncode
@@ -228,6 +232,9 @@ def run(board, args):
         if getattr(args, "loaded", False) and getattr(board, "by_name_note", ""):
             print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)
         return rc
+    except Terminated as stopped:
+        print(f"fpgas-{board.slug}-debug: {stop_report(stopped)}", flush=True)
+        raise
     except Problem as p:
         print(f"fpgas-{board.slug}-debug: {p.result}: {p.reason}", flush=True)
         return 1

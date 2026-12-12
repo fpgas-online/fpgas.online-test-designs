@@ -40,7 +40,6 @@ from ..core import (
     run,
     stop_if_asked,
     tail,
-    uninterrupted,
     usb_devices,
     usb_matching,
 )
@@ -87,8 +86,7 @@ def read_header(host, runner=run):
     try:
         rc, text = runner([sys.executable, host_tests.path("fomu_header_id.py")], HEADER_TIMEOUT)
     except Terminated:
-        with uninterrupted():
-            keep_if_stopped(lines_left_driven(runner))
+        keep_if_stopped(lines_left_driven(runner))
         raise
     faults = lines_left_driven(runner)
     said = [line[len(SAID) :] for line in text.splitlines() if line.startswith(SAID)]
@@ -402,8 +400,7 @@ class Fomu(TestBoard):
         try:
             entry = super().run_test(test, variant, host, images, manifest, runner)
         except Terminated:  # stopped in the load or its test: the report of that says what was left driven
-            with uninterrupted():
-                keep_if_stopped(self.left_by_load(test, runner))
+            keep_if_stopped(self.left_by_load(test, runner))
             raise
         faults = self.left_by_load(test, runner)
         if not faults:
