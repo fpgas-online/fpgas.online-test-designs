@@ -132,6 +132,15 @@ ADVICE = (
     (r"could not put GPIO\d+ back to",
      "The Pi may still drive a pin of the board's header, against the board. Put the pin back by hand with the "
      "words of the reason above (sudo pinctrl set <gpio> <those words>), then run the check again."),
+    (r"GPIO\d+ was left \w+, not an input",
+     "The Pi may still drive a line of the Fomu's header, against the iCE40 and its flash. How to free the lines by "
+     f"hand, in which order: {DOCS}/common-failures.html"),
+    (r"pins' state could not be read|state of its pins could not be read",
+     "The Pi's pins could not be read with pinctrl, so the NeTV2's JTAG was not driven and nothing is known about the "
+     "board. The reason above says why; if pinctrl is not installed: sudo apt install raspi-utils-core"),
+    (r"cannot open /dev/|the UART failed",
+     "The Pi could not use the board's serial port, so nothing is known about the board. Another program may have "
+     "the port open, or the USB cable the UART runs over may be loose."),
     (r"no BIOS prompt within",
      "The design loaded but did not answer on the serial port: check the board's UART wires to the Pi, or its USB "
      f"cable where the UART is in it. The other tests say which it is: {DOCS}/common-failures.html"),

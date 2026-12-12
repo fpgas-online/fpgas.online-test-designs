@@ -202,14 +202,29 @@ def test_a_pin_that_could_not_be_put_back_is_in_the_report_of_a_stopped_check(mo
     assert said == f"{runner.STOPPED}; could not put GPIO27 back to ip: no such pin"
 
 
+def _header(driven):
+    """pinctrl get, with one of the Fomu's header lines an output."""
+    return lambda argv, timeout: (0, "".join(
+        f"{g}: {'op dh pn' if g == driven else 'ip    --'} | hi // GPIO{g} = x\n"
+        for g in map(int, argv[2].split(","))))  # fmt: skip
+
+
 def test_a_stopped_load_over_the_fomus_header_says_which_line_it_left_driven(monkeypatch, tmp_path):
     def load(self, test, variant, host, images, manifest, runner=None):
         os.kill(os.getpid(), signal.SIGTERM)
 
-    def run(argv, timeout):
-        return 0, "".join(f"{g}: {'op dh pn' if g == 11 else 'ip    --'} | hi // GPIO{g} = x\n"
-                          for g in map(int, argv[2].split(",")))  # fmt: skip
-
     monkeypatch.setattr(testbench.TestBoard, "run_test", load)
-    said = _stopped_in(monkeypatch, tmp_path, lambda: fomu.BOARD.run_test(fomu.HEADER_LOAD, "evt", {}, None, None, run))
+    said = _stopped_in(
+        monkeypatch, tmp_path, lambda: fomu.BOARD.run_test(fomu.HEADER_LOAD, "evt", {}, None, None, _header(11))
+    )
     assert said.startswith(runner.STOPPED) and "GPIO11 was left op" in said
+
+
+def test_a_stopped_reading_of_the_fomus_header_says_which_line_it_left_driven(monkeypatch, tmp_path):
+    def run(argv, timeout):
+        if argv[0] == sys.executable:
+            os.kill(os.getpid(), signal.SIGTERM)
+        return _header(27)(argv, timeout)
+
+    said = _stopped_in(monkeypatch, tmp_path, lambda: fomu.read_header({"model": "Raspberry Pi 3 Model B Plus"}, run))
+    assert "GPIO27 was left op" in said

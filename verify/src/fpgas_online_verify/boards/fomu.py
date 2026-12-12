@@ -83,7 +83,12 @@ def read_header(host, runner=run):
     A Problem (an error) when it could not be run, or a line was left driven."""
     if not is_pi(host["model"]):
         raise Problem("error", "not a Raspberry Pi: there is no header to read the Fomu through")
-    rc, text = runner([sys.executable, host_tests.path("fomu_header_id.py")], HEADER_TIMEOUT)
+    try:
+        rc, text = runner([sys.executable, host_tests.path("fomu_header_id.py")], HEADER_TIMEOUT)
+    except Terminated:
+        with uninterrupted():
+            keep_if_stopped(lines_left_driven(runner))
+        raise
     faults = lines_left_driven(runner)
     said = [line[len(SAID) :] for line in text.splitlines() if line.startswith(SAID)]
     said_error = [line[len(SAID_ERROR) :] for line in text.splitlines() if line.startswith(SAID_ERROR)]

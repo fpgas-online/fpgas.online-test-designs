@@ -163,7 +163,7 @@ On a Raspberry Pi 5 the [fpgas.online-fpga-tools repository](https://github.com/
 | Package | Installs |
 |---------|----------|
 | `fpgas-online-fomu` | installs everything below to check a Fomu, and turns the boot check (`fpgas-verify.service`) on for it |
-| `fpgas-online-fomu-tools` | the Fomu's module of `fpgas_online_verify`, and `fpgas-fomu-verify`; with `python3-serial` and fpgas.online's openFPGALoader (`openfpgaloader-fpgasonline` or `-git`, from the build of 17 Oct 2026 on: the `fomu_evt_header` board) |
+| `fpgas-online-fomu-tools` | the Fomu's module of `fpgas_online_verify`, and `fpgas-fomu-verify`; with `python3-serial`, `python3-libgpiod` (the `header` test) and fpgas.online's openFPGALoader (`openfpgaloader-fpgasonline` or `-git`, from the build of 17 Oct 2026 on: the `fomu_evt_header` board); recommends `raspi-utils-core` (`pinctrl`, with which the Fomu is found) |
 | `fpgas-online-fomu-bitstreams` | the test bitstreams built by the same commit's CI, in `/usr/share/fpgas-online/fomu/bitstreams/` |
 | `fpgas-online-verify` | `fpgas-verify`, the unit, and the host test scripts |
 
