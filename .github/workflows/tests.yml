@@ -1,0 +1,57 @@
+# .github/workflows/tests.yml
+#
+# Every test file under pytest's testpaths (pyproject.toml), with everything a test can need installed, so a new file
+# there runs without being listed anywhere, and no test skips or is let off as an expected failure. The other
+# workflows run chosen files in narrower environments: "Collect Bitstreams" runs the fpgas-verify tests on the Pi's
+# Python 3.11 without LiteX, and "Wiring sheets" runs the tests beside the drawings under docs/. The other
+# designs/*/host/test_*.py are not unit tests but programs that run on a Pi with the board.
+name: "Tests"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A new push to a pull request cancels that pull request's older, now stale, run.
+# Anything else (main, workflow_dispatch) is grouped by commit, so it never waits
+# behind or cancels another run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  every-test:
+    name: "Every test, none skipped"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      # For the BIOS simulation (tests/test_bios_console_sim.py): Verilator, the RISC-V compiler for the BIOS, and
+      # what LiteX's simulator and its C library build need.
+      - name: Install the simulation tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y verilator gcc-riscv64-unknown-elf libevent-dev libjson-c-dev meson ninja-build
+
+      # On the Python the gateware is built with, which .python-version names.
+      - name: Install the Python environment
+        run: uv sync --locked --extra build --extra dev
+
+      - name: Run every test
+        run: |
+          set -euo pipefail
+          # rpi-hwid: the version "Collect Bitstreams" tests the identity contract with
+          uv run --no-sync --with pytest-xdist --with pyserial --with 'rpi-hwid[labels]>=0.0.post607' \
+            pytest -n auto -rsxX --durations=10 | tee "$RUNNER_TEMP/tests.log"
+          if grep -E '^(SKIPPED|XFAIL|XPASS)' "$RUNNER_TEMP/tests.log"; then
+            echo "::error::a test skipped or was expected to fail: install what it needs here, or fix it"
+            exit 1
+          fi

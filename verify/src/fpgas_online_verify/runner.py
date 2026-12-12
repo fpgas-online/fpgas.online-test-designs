@@ -156,6 +156,29 @@ def debug_tools(boards, usb):
     return out
 
 
+def recovered(boards, mode):
+    """{board name: what it did about a board hidden from the Pi} (Board.recover), for the board
+    the host is set up for, or with `auto` every installed one; only those with something to say. One that crashes
+    says that, and the search for every board goes on."""
+    out = {}
+    for b in boards.values():
+        if mode not in (config.AUTO, b.name, b.slug):
+            continue
+        try:
+            said = b.recover()
+        except Exception as e:
+            said = [f"looking for what hides the {b.title} from the Pi crashed: {type(e).__name__}: {e}"]
+        if said:
+            out[b.name] = said
+    return out
+
+
+def unsaid(report):
+    """The sentences in `recovery` that neither the reason nor a board's warnings carry already."""
+    told = [report.get("reason", ""), *(w for b in report["boards"] for w in b.get("warnings", []))]
+    return [s for s in report.get("recovery", []) if not any(s in t for t in told)]
+
+
 def _keys(targets):
     """A state key per board found: its name, or with more than one of a kind, name@where."""
     names = [b.name for b, _, _ in targets]
@@ -254,7 +277,12 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
         # board's planned checks, and fixes never take visitor controls away).
         if options.get("read_pi"):
             report["pi"] = options["read_pi"]()
+        revived = {}
         try:
+            revived = recovered(boards, report["mode"])
+            if revived:
+                report["recovery"] = [s for said in revived.values() for s in said]
+                options.get("recovery", []).extend(report["recovery"])  # for run(), should the check crash
             usb = usb_devices() if usb is None else usb
             pci = pci_devices() if pci is None else pci
             tools = debug_tools(boards, usb)
@@ -270,7 +298,7 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
         # missing: no board is there, so none is wired to GPIO2/3 (bar the one the host is set up for)
         _pi_identified(report, options, event, boards, [], None if p.result == "missing" else p.reason)
         if p.result == "missing":  # a debug tool on USB is named, so it is not read as the board; nothing is recorded
-            report["reason"] = "; ".join([p.reason, *report.get("usb_debug_tools", [])])
+            report["reason"] = "; ".join([p.reason, *report.get("recovery", []), *report.get("usb_debug_tools", [])])
             event("fpga-no-board", {"reason": report["reason"]})
             report["state"] = compare_state(report, [], [], False, options.get("state", state.STATE))
         return report
@@ -318,6 +346,8 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
             board_event("fpga-board-identified", identity.details(reports[-1]["identity"]))
         if skipped:
             reports[-1]["tests_skipped"] = skipped
+        if board.name in revived:  # said even on a pass: the card did not come up by itself
+            reports[-1].setdefault("warnings", []).extend(revived[board.name])
         if not options.get("tests"):  # the whole check: what it should have run, however far it got
             try:
                 plan(board, reports[-1], found, options)
@@ -394,6 +424,8 @@ def details(report):
     out = {"result": report["result"], "mode": report.get("mode", "-")}
     if "reason" in report:
         out["reason"] = report["reason"]
+    # a field each: the site keeps 300 characters of a value (checks.fit)
+    out.update({f"recovery{i}": s for i, s in enumerate(unsaid(report))})
     for i, b in enumerate(report["boards"]):
         # three words (the site reads them so); another board's title is in the reason
         name, variant = conclusion.shown(b)
@@ -455,6 +487,7 @@ def summary(report, kept_in=None):
         pub = report["publish"]
         by = f"`{config.PUBLISH} = {'on' if pub['on'] else 'off'}` in {pub.get('configured_by')}"
         lines.append(f"  published to the fleet: {by}" if pub["on"] else f"  not published: {pub.get('why') or by}")
+    lines += [f"  {s}" for s in unsaid(report)]
     pi = report.get("pi")
     if pi:
         if "reader_error" in pi:
@@ -593,7 +626,8 @@ def _run(options, prog):
     # The services the checks stop are started here, after the report is written: one that reads the report
     # when it starts (the TT site's bridge) must find this run's, not the one before.
     stopped = []
-    options = {**options, "restart_later": stopped}
+    recovery = []
+    options = {**options, "restart_later": stopped, "recovery": recovery}
     to_stdout, stopped_by = kept_in == "-", None
     not_started = None
     try:
@@ -616,6 +650,8 @@ def _run(options, prog):
                 stopped_by, why = 128 + signal.SIGTERM, stop_report(e)
             report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
                       "reason": why}  # fmt: skip
+            if recovery:
+                report["recovery"] = recovery
         # The result is there: it is written and sent, even if a stop comes now.
         with uninterrupted():
             report["publish"] = published

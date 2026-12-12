@@ -27,9 +27,10 @@ try:
     for svg in sorted(out.glob("*.svg")):
         png = svg.with_suffix(".png")
         width, height = chrome.render_svg(svg, png, profile)
-        sources.append(f"{hashlib.sha256(svg.read_bytes()).hexdigest()}  {svg.name}\n")
+        sources += [f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in (svg, png)]
         print(png.name, f"{width} x {height}", png.stat().st_size)
 finally:
     shutil.rmtree(profile)
-# The SVGs each PNG was rendered from: `gen.py --check` fails if a PNG is older than its SVG.
+# Each PNG and the SVG it was rendered from: `gen.py --check` fails if a PNG is older than its SVG, or is not the
+# file this render wrote.
 (out / "png-sources.sha256").write_text("".join(sources))
