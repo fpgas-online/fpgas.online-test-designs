@@ -938,6 +938,8 @@ def stale_pngs(files, out):
             bad.append(f"{png} (not the file render.py wrote; run render.py)")
     expected = {svg[:-4] + ".png" for svg in svgs}
     bad += [f"{p.name} (no drawing of that name)" for p in out.glob("*.png") if p.name not in expected]
+    unknown = sorted(recorded.keys() - expected - set(svgs))
+    bad += [f"png-sources.sha256 (lists {name}, which is no drawing; run render.py)" for name in unknown]
     return bad
 
 

@@ -61,3 +61,21 @@ def test_a_png_of_no_drawing_is_named(out):
 def test_without_the_list_every_png_is_named(out):
     (out / "png-sources.sha256").unlink()
     assert len(gen.stale_pngs(FILES, out)) == 2
+
+
+def test_a_listed_name_that_is_no_drawing_is_named(out):
+    with (out / "png-sources.sha256").open("a") as f:
+        f.write(f"{sha(b'gone')}  gone.svg\n")
+    assert gen.stale_pngs(FILES, out) == ["png-sources.sha256 (lists gone.svg, which is no drawing; run render.py)"]
+
+
+def test_gen_py_check_fails_on_a_changed_png(out, monkeypatch):
+    """The command CI runs, with the drawings stubbed (drawing them all takes a minute)."""
+    for name, text in FILES.items():
+        (out / name).write_text(text)
+    monkeypatch.setattr(gen, "build", lambda search: FILES)
+    monkeypatch.setattr(gen, "OUT", out)
+    gen.main(["--check"])
+    (out / "a.png").write_bytes(b"another picture")
+    with pytest.raises(SystemExit, match=r"a\.png \(not the file render\.py wrote"):
+        gen.main(["--check"])
