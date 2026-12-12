@@ -274,6 +274,11 @@ class TestBoard(Board):
             return {**out, "result": p.result, "reason": p.reason}
         return {**out, **self.judged(t, rc, text)}
 
+    def left_by_load(self, test, runner=run):
+        """What `test`'s load left that must not stay so, in words: nothing, except on a board loaded through the
+        Pi's own GPIO lines (the Fomu: Fomu.left_by_load). fpgas-<board>-debug fails a load that left something."""
+        return []
+
     def before_test(self, test, variant, host, report, runner=run):
         """What the board needs before `test` loads its design: None when it may go ahead, else the test's entry
         saying why it was not loaded. Nothing, except on a board whose test designs undo what the next load needs

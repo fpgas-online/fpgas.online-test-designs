@@ -51,6 +51,7 @@ USB_KERNEL_RE = re.compile(r"\busb (?:usb\d+|\d+-[\d.]+)(?:-port\d+)?:")
 FLASH_JEDEC = "ef7018"
 FLASH_PART, FLASH_BYTES = "W25Q128JV", 16 * 1024 * 1024
 HEADER_LOAD = "header-load"  # the test that loads its design over the header (#367)
+HEADER_LOAD_TIMEOUT = 120  # s; shorter than testbench.PROGRAM_TIMEOUT, which ends a load by SIGKILL
 SAID, SAID_ERROR = "fomu-header: ", "fomu-header-error: "
 _sleep, _clock = time.sleep, time.monotonic  # the wait for foboot (tests replace them)
 
@@ -364,11 +365,15 @@ class Fomu(TestBoard):
     def run_test(self, test, variant, host, images, manifest, runner=run):
         """As every board's, and after a load over the header each of its lines is checked to be an input again."""
         entry = super().run_test(test, variant, host, images, manifest, runner)
-        faults = lines_left_driven(runner) if test == HEADER_LOAD else []
+        faults = self.left_by_load(test, runner)
         if not faults:
             return entry
         said = [entry["reason"]] if "reason" in entry else []
         return {**entry, "result": "error", "reason": "; ".join([*said, *faults])}
+
+    def left_by_load(self, test, runner=run):
+        """After a load over the header: which of its lines the Pi still drives (fpgas-fomu-debug asks too)."""
+        return lines_left_driven(runner) if test == HEADER_LOAD else []
 
     def reset_to_foboot(self, host, runner=None):
         """Reset the iCE40 through the header with fomu_header_id.py (the same safe reset as before the tests, every
@@ -409,7 +414,13 @@ class Fomu(TestBoard):
         return {**super().identity(found), **{k: found[k] for k in ("flash_jedec", "flash_uid") if k in found}}
 
     def program_argv(self, bitstream, host, test):
-        return ["openFPGALoader", "-b", "fomu_evt_header" if test == HEADER_LOAD else "fomu", bitstream]
+        """A load over the header is ended by SIGTERM, not by the SIGKILL of run()'s own timeout: openFPGALoader
+        gives the header's lines back on SIGTERM, and leaves them driven and the iCE40 in reset on SIGKILL (its
+        doc/vendors/lattice.rst)."""
+        if test == HEADER_LOAD:
+            return ["timeout", "--foreground", "--kill-after=30", str(HEADER_LOAD_TIMEOUT),
+                    "openFPGALoader", "-b", "fomu_evt_header", bitstream]  # fmt: skip
+        return ["openFPGALoader", "-b", "fomu", bitstream]
 
 
 BOARD = Fomu()

@@ -1035,7 +1035,7 @@ def test_the_header_load_is_the_uart_design_over_the_header_proved_by_its_echo(t
     entry = next(t for t in report["tests"] if t["test"] == "header-load")
     assert entry["result"] == "pass" and entry["bitstream"] == "uart-test-fomu/kosagi_fomu_evt.bin"
     load = next(i for i, c in enumerate(run.calls) if "fomu_evt_header" in c)
-    assert run.calls[load][3:] == [str(tmp_path / "images" / entry["bitstream"])]
+    assert run.calls[load][-1] == str(tmp_path / "images" / entry["bitstream"])
     # then the design is asked to answer, and the lines the loader drove are checked to be inputs again
     assert run.calls[load + 1][1].endswith("test_uart.py") and "fomu" in run.calls[load + 1]
     assert run.calls[load + 2] == ["pinctrl", "get", "8,9,10,11,17,24,25,27"]
@@ -1101,7 +1101,7 @@ def test_a_fomu_is_identified_by_its_flash_over_the_header_and_foboot_is_waited_
     loads = [i for i, c in enumerate(run.calls) if "openFPGALoader" in c]
     assert len(loads) == 3 and header < loads[0]
     # #367: the first load goes over the header, the others over foboot's DFU
-    assert run.calls[loads[0]][:3] == ["openFPGALoader", "-b", "fomu_evt_header"]
+    assert run.calls[loads[0]][-4:-1] == ["openFPGALoader", "-b", "fomu_evt_header"]
     assert run.calls[loads[1]][:3] == ["openFPGALoader", "-b", "fomu"]
     # #342: a test design has no USB, so the iCE40 is reset back into foboot through the header before each DFU
     # load; and (#135) the check ends with that reset again, so foboot is on USB for the next user
@@ -1725,6 +1725,28 @@ def test_a_by_name_fomu_load_says_how_to_put_foboot_back(tmp_path, monkeypatch, 
     monkeypatch.setattr(debug, "_load", lambda board, argv: debug._live(argv))
     assert debug.run(FOMU, args) == 0
     assert "fpgas-fomu-debug reset" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("left", "rc"), [([], 0), (["GPIO11 was left op, not an input"], 1)])
+def test_a_by_name_header_load_that_leaves_a_line_driven_fails(tmp_path, monkeypatch, capsys, left, rc):
+    args = _fomu_debug(monkeypatch, "test", test="header-load", extra=[])
+    args.images = _install(tmp_path, FOMU)
+    ran = []
+    monkeypatch.setattr(debug, "_live", lambda argv: ran.append(argv) or 0)
+    monkeypatch.setattr(debug, "_load", lambda board, argv: 0)
+    monkeypatch.setattr(fomu, "lines_left_driven", lambda runner: left)
+    assert debug.run(FOMU, args) == rc
+    assert any("test_uart.py" in str(a) for argv in ran for a in argv) == (not left)
+    assert all(line in capsys.readouterr().out for line in left)
+
+
+def test_a_header_load_is_stopped_by_sigterm_before_the_check_would_kill_it():
+    """openFPGALoader gives the header's lines back on SIGTERM; a SIGKILL leaves them driven and the iCE40 in reset."""
+    argv = FOMU.program_argv("x.bin", _host(FOMU), "header-load")
+    assert argv[0] == "timeout" and "--kill-after=30" in argv
+    limit = int(argv[argv.index("openFPGALoader") - 1])
+    assert limit + 30 < testbench.PROGRAM_TIMEOUT
+    assert FOMU.program_argv("x.bin", _host(FOMU), "uart")[0] == "openFPGALoader"
 
 
 def test_a_failed_by_name_fomu_load_does_not_say_the_design_runs(tmp_path, monkeypatch, capsys):
