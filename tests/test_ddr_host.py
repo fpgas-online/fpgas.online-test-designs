@@ -381,7 +381,7 @@ def test_a_fault_in_the_script_is_an_error_not_the_memory_s_failure(monkeypatch,
 def test_a_long_timeout_does_not_outlast_the_run_limit(monkeypatch, capsys):
     fake = FakeBios(silent=True)
     rc, reason, _found = _main(monkeypatch, capsys, fake, "--timeout", "9999")
-    assert rc == 1 and "no BIOS prompt within 270 s" in reason and fake.now < bios_console.SCRIPT_LIMIT_S
+    assert rc == 1 and "no BIOS prompt within 210 s" in reason and fake.now < bios_console.SCRIPT_LIMIT_S
 
 
 def test_memory_faults_found_before_the_uart_failed_are_still_a_failure():

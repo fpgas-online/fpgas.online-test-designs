@@ -60,6 +60,7 @@ BOARDS = {
 # The whole run ends within this, however many commands hang: the boot check kills a test after 300 s
 # (testbench.TEST_TIMEOUT), and a killed test says nothing. A good run takes far less.
 RUN_LIMIT_S = 270
+ATTACH_LIMIT_S = 210  # the longest --timeout: the rest of the run is for the test
 
 # How long each command is given, at most.
 COMMAND_TIMEOUT_S = {
@@ -336,7 +337,7 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
-    attach_timeout = min(args.timeout, RUN_LIMIT_S)
+    attach_timeout = min(args.timeout, ATTACH_LIMIT_S)
     return bios_console.run_script(
         "ddr", "DDR memory test", args.board, args.port, args.baud,
         lambda bios: run_ddr_test(bios, args.board, attach_timeout))  # fmt: skip
