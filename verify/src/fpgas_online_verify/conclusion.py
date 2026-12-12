@@ -146,7 +146,7 @@ ADVICE = (
     (r"the board (?:stopped answering while it was sent|stopped reading what it is sent|did not finish|"
      r"could not start the command loop [^;]*timeout)"
      r"(?!.*its SDK was started again)",
-     "The demo board's microcontroller stopped in the middle of the wiring test's set-up, and a reset over its serial "
+     "The demo board's microcontroller stopped answering during the wiring test, and a reset over its serial "
      "port did not bring it back. Power-cycle it with its Raspberry Pi. If the next check ends the same way, report "
      f"the line above: {ISSUES}"),
     (r"bytes of heap free before it\): [^;]*MemoryError|RP2 heap too low",
