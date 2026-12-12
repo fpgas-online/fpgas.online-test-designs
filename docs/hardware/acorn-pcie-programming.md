@@ -453,9 +453,10 @@ If `write` refuses with "the flash's QUAD bit is clear", stop and ask. The
 images load from flash in x4 mode, and this tool cannot set that bit. Nothing
 has been written, and the board keeps the SRAM-loaded SoC until it loses power.
 
-**4. Make the FPGA load from flash, then reboot the Pi.** Rebooting the Pi
-alone is not enough, because the FPGA keeps running the SRAM-loaded SoC. A
-JTAG reset makes it reload from flash (a PoE cycle of the port does the same):
+**4. Make the FPGA load from flash, then reboot the Pi.** Do not rely on
+the reboot alone: it restarted the card every time it was measured, but not
+whether the FPGA then loads from flash ([test-designs issue #268](https://github.com/fpgas-online/fpgas.online-test-designs/issues/268)).
+A JTAG reset makes it reload from flash (a PoE cycle of the port does the same):
 
 ```bash
 sudo flock -n /run/lock/fpgas-acorn.lock bash -s <<'JTAG' && sudo systemctl reboot || echo "Acorn busy, or openFPGALoader failed: not rebooting"
@@ -544,7 +545,8 @@ Before it erases anything, the command refuses:
   card, it says that `--idcode` was not checked;
 - a flash with a block-protect bit set or the QUAD bit clear. This tool cannot change either: stop and ask.
 
-**4. Start the old design, and check.** Cut the Pi's power and put it back: restarting the Pi is not enough. Then:
+**4. Start the old design, and check.** Cut the Pi's power and put it back. Do not only restart the Pi: whether the FPGA then
+loads from flash is not settled ([test-designs issue #268](https://github.com/fpgas-online/fpgas.online-test-designs/issues/268)). Then:
 
 ```bash
 lspci -Dnn | grep -E '1e24|10ee'
