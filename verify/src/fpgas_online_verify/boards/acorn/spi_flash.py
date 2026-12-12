@@ -203,7 +203,7 @@ def check_bitstream_whole(data, addr):
         elif kind == 2:  # a longer count, for the register the packet before it named
             count = word & 0x7FFFFFF
         else:
-            raise FlashError(f"the bitstream at {addr:#x} in the file is damaged: it breaks off at {pos:#x}")
+            raise FlashError(f"the bitstream at {addr:#x} in the file breaks off at {pos:#x}")
         pos += 4
         if writes:
             if reg == REG_CMD and data[pos : pos + 4] == CMD_DESYNC.to_bytes(4, "big"):
@@ -257,9 +257,8 @@ def half_way(parts, failed):
         lines.append(f"  {name} ({start:#x}): {state}")
     return "\n".join([
         *lines,
-        "Run the same command again now: it starts from the beginning. If it fails again,",
-        'leave the power on and read "Putting a card back as it was" in',
-        "docs/hardware/acorn-pcie-programming.md of fpgas.online-test-designs.",
+        "Run the same command again now: it starts from the beginning. If it fails again, leave the power on",
+        'and follow "If it fails again" in docs/hardware/acorn-pcie-programming.md of fpgas.online-test-designs.',
     ])  # fmt: skip
 
 
@@ -285,6 +284,7 @@ class Flash:
         self.allowed = READ_OPCODES | (WRITE_OPCODES if allow_write else set())
         self._woken = False
         self.changed = False  # whether an erase or a program was sent
+        self.restored = False  # whether restore() has written and read back every part
 
     # -- SPI ---------------------------------------------------------------------------------------
 
@@ -374,6 +374,12 @@ class Flash:
             progress(base + len(want), len(data))
         return None
 
+    def read_checked(self, addr, length):
+        """read(), and an error when the link was lost meanwhile: it then reads as blank."""
+        data = self.read(addr, length)
+        self._status()
+        return data
+
     def _status(self):
         status = self.transaction([RDSR1], 1)[0]
         if status == 0xFF:  # no status the part gives, and what every read of a lost PCIe link returns
@@ -434,11 +440,17 @@ class Flash:
             raise FlashError(f"the flash has block-protect bits set (status {status:#04x}): part of it cannot be "
                              "erased, and this tool cannot clear them")  # fmt: skip
         parts = restore_order(size)
-        for i, (name, start, end) in enumerate(parts):
-            try:
+        done = 0
+        try:
+            for name, start, end in parts:
                 self._replace(start, data[start:end], functools.partial(progress, f"{name} ({start:#x})"))
-            except Exception as e:
-                raise FlashError(f"{str(e) or type(e).__name__}\n{half_way(parts, i)}") from e
+                done += 1
+            self.restored = True
+        except Exception as e:  # a signal can come between two parts too
+            if done == len(parts) or not self.changed:  # every part is in, or none was touched: main() says which
+                self.restored = done == len(parts)
+                raise
+            raise FlashError(f"{str(e) or type(e).__name__}\n{half_way(parts, done)}") from e
 
     def _replace(self, addr, data, progress):
         """Erase the sectors under `data`, program it and read it back."""
@@ -730,8 +742,10 @@ def _run(args, flash):
                 f.write(data)
             print(f"{len(data)} bytes in {time.monotonic() - start:.0f} s, sha256 {hashlib.sha256(data).hexdigest()}")
         else:
-            with open(args.file, "rb") as f:
-                data = f.read()
+            try:
+                data = pathlib.Path(args.file).read_bytes()
+            except OSError as e:
+                raise FlashError(f"cannot read {args.file}: {e.strerror}") from e
             if args.command in ("write", "restore") and not info["quad_enabled"]:
                 raise FlashError("the flash's QUAD bit is clear, and these images are built to load in x4 mode")
             if args.command == "restore":
@@ -741,11 +755,11 @@ def _run(args, flash):
                     raise FlashError(f"{args.file} has sha256 {digest}, not {args.sha256}")
                 check_whole_flash_dump(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash)
                 _check_card_idcode(flash.bus, args.idcode)
-                _print_slots("before", flash.read)
+                _print_slots("before", flash.read_checked)
                 print("replacing the whole flash: do not cut the power", flush=True)
                 flash.restore(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash, _restore_progress)
                 print(f"restored and verified {size} bytes, sha256 {digest}", flush=True)
-                _print_slots("after", flash.read)
+                _print_slots("after", flash.read_checked)
                 print("the card starts this design the next time its power goes off and on")
             elif args.command == "write":
                 flash.write_image(args.addr, data, args.idcode, args.i_know_this_writes_golden, _progress)
@@ -761,6 +775,9 @@ def _run(args, flash):
         print(f"error: {e}")
         if args.command == "restore" and not flash.changed:
             print("nothing on the card was changed")
+        if flash.restored:
+            print("The restore itself is complete: every part was written and read back. Only the last look at the")
+            print("slots was cut short. The card starts this design the next time its power goes off and on.")
         print("RESULT: FAIL")
         return 1
     return 0

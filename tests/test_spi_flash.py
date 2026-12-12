@@ -597,6 +597,19 @@ def test_a_flash_that_stays_busy_is_an_error_and_not_an_endless_wait(bus, chip, 
         sf.Flash(bus, allow_write=True).write_image(sf.OPERATIONAL_ADDR, OPERATIONAL, idcode=0x03636093)
 
 
+def test_the_waits_are_longer_than_the_datasheets_longest_times():
+    assert sf.ERASE_TIMEOUT >= 2 * 0.65 and sf.PROGRAM_TIMEOUT >= 2 * 750e-6
+
+
+def test_a_pi_that_stalls_past_the_limit_asks_the_flash_once_more_before_it_gives_up(bus, chip, monkeypatch):
+    times = iter([0, 0])  # the deadline is set, the first look is in time and finds it busy; then the Pi stalls
+    monkeypatch.setattr(sf.time, "monotonic", lambda: next(times, 1000))
+    chip.then = {(0x21, 0): lambda: setattr(chip, "busy_polls", 1)}
+    flash = sf.Flash(bus, allow_write=True)
+    flash._write_op([0x21, 0, 0, 0, 0], "erase at 0x0", sf.ERASE_TIMEOUT)
+    assert chip.erases == [(0x21, 0)]
+
+
 # -- restore: a whole-flash dump put back --------------------------------------------------------------------
 
 WHOLE = 0x50000  # a small flash: both sector sizes, and something after the two slots
@@ -668,14 +681,15 @@ def test_the_old_golden_image_stays_until_all_else_is_written_and_read_back(bus,
         (factory_dump() + b"\xff", True, "not a dump of this whole flash"),
         (image(idcode=0x03631093, size=WHOLE), True, "IDCODE 0x03631093, not this part's 0x03636093"),
         (b"\xff" * WHOLE, True, "at 0x0 in the file: no bitstream sync word"),
-        (cut(factory_dump(), 0x2000, 0xFF), True, "bitstream at 0x0 in the file is damaged"),
-        (cut(factory_dump(), 0x2000, 0x00), True, "bitstream at 0x0 in the file is damaged"),
-        (cut(factory_dump(), len(OPERATIONAL) - 8, 0xFF), True, "damaged: it breaks off at 0x11168"),
+        (cut(factory_dump(), 0x2000, 0xFF), True, "bitstream at 0x0 in the file breaks off"),
+        (cut(factory_dump(), 0x2000, 0x00), True, "bitstream at 0x0 in the file breaks off"),
+        (cut(factory_dump(), len(OPERATIONAL) - 8, 0xFF), True, "breaks off at 0x11168"),
         (cut(two_designs(), 0x28000, 0xFF), True, "at 0x28000 in the file: no bitstream sync word"),
-        (cut(two_designs(), 0x2A000, 0xFF), True, "bitstream at 0x28000 in the file is damaged"),
+        (cut(two_designs(), 0x2A000, 0xFF), True, "bitstream at 0x28000 in the file breaks off"),
         (two_designs(image(idcode=0x03631093)), True, "at 0x28000 in the file has IDCODE 0x03631093"),
         (factory_dump(), False, "golden and operational images both.*JTAG is the only way back.*" + FLAG),
     ],
+    ids=lambda v: v if isinstance(v, str) else "",  # not the 320 KiB of the file
 )
 def test_restore_refuses_before_any_erase(bus, chip, small, data, allow, why):
     with pytest.raises(sf.FlashError, match=why):
@@ -690,7 +704,7 @@ def test_a_bitstream_in_many_packets_is_followed_to_its_end():
     packets = bytes.fromhex("20000000 30004002 11111111 22222222 30002001 00000000 20000000")
     whole = data[:84] + packets + data[84:]
     sf.check_bitstream_whole(whole, 0)
-    with pytest.raises(sf.FlashError, match="damaged"):
+    with pytest.raises(sf.FlashError, match="breaks off"):
         sf.check_bitstream_whole(whole[:-8], 0)  # the file ends before DESYNC
 
 
@@ -894,6 +908,69 @@ def test_a_link_lost_while_the_blank_end_is_read_back_is_not_a_pass(bus, chip, s
 
     with pytest.raises(sf.FlashError, match="does not answer"):
         sf.Flash(bus, allow_write=True).restore(two_designs(), WHOLE, IDCODE, True, lose)
+
+
+COMPLETE = "The restore itself is complete: every part was written and read back."
+
+
+def _when(monkeypatch, when, act):
+    """`act` while the `when` ("before" or "after") slots are read."""
+    real = sf._print_slots
+
+    def look(now, read):
+        if now == when:
+            act()
+        real(now, read)
+
+    monkeypatch.setattr(sf, "_print_slots", look)
+
+
+def test_a_link_lost_after_the_restore_is_no_pass_and_no_blank_slot(bus, restore, monkeypatch):
+    _when(monkeypatch, "after", lambda: setattr(bus, "lost", True))
+    status, out = restore()
+    assert status == 1 and "the flash does not answer (status 0xff)" in out and COMPLETE in out
+    assert "\nafter, " not in out and "INCOMPLETE" not in out and out.endswith("RESULT: FAIL\n")
+
+
+def test_a_link_lost_before_the_restore_is_no_blank_slot(bus, restore, monkeypatch):
+    _when(monkeypatch, "before", lambda: setattr(bus, "lost", True))
+    status, out = restore()
+    assert status == 1 and "\nbefore, " not in out and out.endswith("nothing on the card was changed\nRESULT: FAIL\n")
+
+
+def test_a_stop_after_the_restore_says_that_it_is_complete(chip, restore, monkeypatch):
+    _when(monkeypatch, "after", lambda: signal.raise_signal(signal.SIGTERM))
+    status, out = restore()
+    assert status == 1 and "error: stopped by SIGTERM" in out and COMPLETE in out and "INCOMPLETE" not in out
+    assert chip.mem[:WHOLE] == factory_dump()
+
+
+@pytest.mark.parametrize("part", [0, 1, 2])
+def test_a_stop_between_two_parts_says_what_state_the_card_is_in(restore, monkeypatch, part):
+    """A signal can arrive when one part is done and the next has not begun."""
+    real, calls = sf.Flash._replace, []
+
+    def stopped_first(self, *args):
+        calls.append(args)
+        if len(calls) == part + 1:
+            signal.raise_signal(signal.SIGINT)
+        return real(self, *args)
+
+    monkeypatch.setattr(sf.Flash, "_replace", stopped_first)
+    status, out = restore()
+    assert status == 1 and "error: stopped by SIGINT" in out
+    if part:
+        states = ["the dump's, checked"] * part + ["incomplete"] + ["not touched by this run"] * (2 - part)
+        names = ("after the slots (0x40000)", "operational slot (0x20000)", "golden slot (0x0)")
+        _says_the_flash_is_incomplete(out, [f"{n}: {s}" for n, s in zip(names, states, strict=True)])
+    else:
+        assert "nothing on the card was changed" in out and "INCOMPLETE" not in out
+
+
+def test_a_file_that_is_not_there_is_a_plain_failure(monkeypatch, tmp_path, bus, capsys):
+    gone = str(tmp_path / "gone.bin")
+    assert _cli(monkeypatch, tmp_path, bus, "verify", gone, "0x0") == 1
+    assert capsys.readouterr().out == f"error: cannot read {gone}: No such file or directory\nRESULT: FAIL\n"
 
 
 def test_restore_is_refused_while_litepcie_is_bound(tmp_path, monkeypatch, capsys):

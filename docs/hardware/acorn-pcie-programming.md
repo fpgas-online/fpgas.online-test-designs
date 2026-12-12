@@ -361,14 +361,11 @@ set -u
 D=0001:01:00.0
 # Our SoC must be the one answering, or the tool would poke the factory design's registers.
 [ "$(cat /sys/bus/pci/devices/$D/vendor):$(cat /sys/bus/pci/devices/$D/device)" = "0x10ee:0x7021" ] || { echo "our SoC is not running: redo step 1"; exit 1; }
-orig=$(setpci -s $D COMMAND)
-setpci -s $D COMMAND=0002:0002     # memory decode on: fpgas-acorn-flash doesn't do this, and reads all 0xff without it
 fpgas-acorn-flash id               # part, size, unique_id, quad_enabled
 fpgas-acorn-flash dump /home/pi/factory.bin &&
 fpgas-acorn-flash verify /home/pi/factory.bin 0x0
 rc=$?
 sha256sum /home/pi/factory.bin
-setpci -s $D COMMAND=$orig
 exit $rc
 FLASH
 ```
@@ -403,15 +400,11 @@ I=/usr/share/fpgas-online/acorn-pcie/images
 BACKUP_SHA256=paste-the-off-Pi-copy-sha256-here
 echo "$BACKUP_SHA256  /home/pi/factory.bin" | sha256sum -c || exit 1
 [ "$(cat /sys/bus/pci/devices/$D/vendor):$(cat /sys/bus/pci/devices/$D/device)" = "0x10ee:0x7021" ] || exit 1
-orig=$(setpci -s $D COMMAND)
-setpci -s $D COMMAND=0002:0002
 fpgas-acorn-flash write --idcode 0x03636093 $I/acorn-cle-215p-sqrl_acorn_operational.bin 0x400000 &&
 fpgas-acorn-flash write --idcode 0x03636093 --i-know-this-writes-golden $I/acorn-cle-215p-golden-sqrl_acorn_fallback.bin 0x0 &&
 fpgas-acorn-flash verify $I/acorn-cle-215p-sqrl_acorn_operational.bin 0x400000 &&
 fpgas-acorn-flash verify $I/acorn-cle-215p-golden-sqrl_acorn_fallback.bin 0x0
-rc=$?
-setpci -s $D COMMAND=$orig
-exit $rc
+exit $?
 FLASH
 ```
 
@@ -499,7 +492,8 @@ the way.
 Before it erases anything, the command refuses:
 
 - a file with another sha256, or not the size of the whole flash;
-- a file whose design at `0x0`, or the design that one jumps to, is damaged or is for another FPGA;
+- a file whose design at `0x0`, or the design that one jumps to, is cut short or is for another FPGA (a changed byte
+  inside a design is caught by the sha256 alone);
 - an `--idcode` that is not the card's. It knows the card from the name of the design running on it; if that names no
   card, it says that `--idcode` was not checked;
 - a flash with a block-protect bit set or the QUAD bit clear. This tool cannot change either: stop and ask.
@@ -528,14 +522,20 @@ ssh connection dropped.
 If it says `the flash does not answer`, or the card is gone from `lspci`, load our design over JTAG (step 1 of the
 conversion above), then run the same command again.
 
+If it says `The restore itself is complete`, it is: go on with step 4.
+
+**If it fails again**, keep the power on and put our own two images back instead: step 3 of the conversion above, without
+its `BACKUP_SHA256` lines (for a CLE-101, with that card's files and `0x03631093`). If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
+restore can wait. If they fail too, the flash itself is at fault: leave the power on and ask the card's owner.
+
 If the power was lost, what the card starts depends on how far the restore had got. It replaces the flash in this
 order, and reads each part back before it erases the next:
 
 | Being replaced when the power went | What the card starts |
 |---|---|
-| after the slots (`0x800000` on) | our operational design, as before: neither slot has been touched |
+| after the slots (`0x800000` on) | our operational design, as before: neither slot has been touched. If this run repeated one that had stopped later, see that row instead |
 | operational slot (`0x400000`) | our golden design should start: it jumps to `0x400000`, finds no whole design, and its watchdog brings the FPGA back to `0x0` ([how it works](#how-it-works)). There is no record of this being tried with an erased slot |
-| golden slot (`0x0`) | nothing: only JTAG reaches the card |
+| golden slot (`0x0`) | nothing, and only JTAG reaches the card; or, with a factory dump of a CLE-215+, perhaps already the factory design, because its first page jumps to `0x680000`. The golden slot is then still incomplete: load our design over JTAG and restore again, even if the card shows its factory ID |
 
 If `lspci` shows `10ee:7021`, our design is running: copy the dump to the Pi again and restore again. If not, load our
 design over JTAG first.
