@@ -5,9 +5,9 @@ The EVT plugs onto the Pi's 40-pin header (im-tomu/fomu-hardware, branch evt, to
 CRESET on GPIO27, its CDONE on GPIO17, and its SPI flash (a W25Q128JV) on the Pi's SPI0 pins, shared with the
 iCE40's configuration port. So:
 
-  * Finding it reads CDONE with pinctrl and drives nothing: high means an iCE40 on the header has loaded a
-    design. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not needed: a Fomu whose USB is
-    being analysed, or that runs a design with no USB, is still the Fomu.
+  * Finding it reads CDONE and the flash's /HOLD with pinctrl and drives nothing: both high means an iCE40 on
+    the header has loaded a design. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not
+    needed: a Fomu whose USB is being analysed, or that runs a design with no USB, is still the Fomu.
   * The check identifies it (port_facts, before any test): fomu_header_id.py holds the iCE40 in reset, reads
     the flash's JEDEC ID and 64-bit unique ID, puts every line back to an input and lets the iCE40 boot from
     its flash again, into foboot, as at power-up. That stops whatever design was running, so only the check
@@ -37,6 +37,7 @@ from ..testbench import TestBoard
 SPI_PRE = [["rmmod", "spidev", "spi_bcm2835"]]  # GPIO7, its DBG_6, is the Pi's SPI0 CE1
 FOBOOT = ("1209", "5bf0")
 CRESET, CDONE = 27, 17
+FLASH_HOLD = 25  # the flash's /HOLD (SPI_IO3), which reads high on the EVT
 HEADER_GPIOS = (8, 9, 10, 11, 17, 24, 25, 27)  # the lines fomu_header_id.py takes
 HEADER_TIMEOUT = 60
 FOBOOT_WAIT = 10.0  # s for foboot to appear on USB after the reset
@@ -193,14 +194,13 @@ class Fomu(TestBoard):
     title = "Fomu EVT"
     doc = "fomu-evt.md"
     usb = (FOBOOT,)
-    probes = True  # reads CDONE on the header: nothing is driven
+    probes = True
+    probe_drives = False  # it reads two lines of the header (probe)
     debug_usb: ClassVar[dict] = {("1d50", "607c"): "OpenVizsla OV3"}
     variants: ClassVar[dict] = {"evt": "evt"}
     label_fields = ("flash_uid",)  # --identify takes it from the boot report: reading it resets the FPGA
     one_per_host = True  # on the Pi's header
     user_bus = True  # DBG_1 and DBG_2 of its header are GPIO2/3 (identify_pmod_pins.BOARDS["fomu"], #392)
-    yields_to = ("netv2",)  # GPIO17 is the NeTV2's TMS and GPIO27 its TDI: a NeTV2 found by its IDCODE explains it
-    yield_reason = "GPIO17 high is the NeTV2's TMS, not a Fomu's CDONE"
     port = "/dev/serial0"
     flash_note = "not read back: every verify rewrites the user image by DFU; its IDs are read over the header"
     fact_tests: ClassVar[dict] = {
@@ -270,13 +270,32 @@ class Fomu(TestBoard):
     }
 
     def probe(self, host, runner=run):
-        """A Fomu on the header: CDONE (GPIO17) high, read with pinctrl, which drives nothing. GPIO17 is also the
-        NeTV2's TMS (and GPIO27 its TDI): on a host with both boards' packages, a NeTV2 whose TMS reads high would
-        be taken for a Fomu too, and fail its `header` test (CDONE does not fall, so its bus is never driven)."""
+        """A Fomu on the header: CDONE (GPIO17) and its flash's /HOLD (GPIO25) both high, read with pinctrl, which
+        drives nothing. CDONE alone is not enough: GPIO17 is also the NeTV2's TMS, which reads high, so a NeTV2
+        that does not answer on JTAG was taken for a Fomu (#313). GPIO25 is Pi pin 22, beyond the NeTV2's 20-pin
+        header, so there it reads the Pi's own pull-down; with the Pi's pull-up on, it says nothing.
+
+        A Fomu whose design holds /HOLD low is not found this way, nor is one with no design running."""
         if not is_pi(host["model"]):
             return []
-        cdone = pin_states(runner, (CDONE,))[CDONE]
-        if cdone[0] != "ip" or cdone[2] != "hi":
+        lines = pin_states(runner, (CDONE, FLASH_HOLD))
+        func, _, level = lines[CDONE]
+        if func != "ip" or level != "hi":
+            return []
+        func, pull, level = lines[FLASH_HOLD]
+        if func != "ip":
+            why = "is driven by the Pi"
+        elif level not in ("hi", "lo"):
+            why = "has no level pinctrl could read"
+        elif level == "lo":
+            why = "is low"
+        elif pull == "pu":
+            why = "is pulled high by the Pi itself, so it says nothing"
+        else:
+            why = None
+        if why:
+            host["not_taken"] = (f"GPIO{CDONE} is high as a Fomu's CDONE is, but GPIO{FLASH_HOLD}, its flash's "
+                                 f"/HOLD, {why}")  # fmt: skip
             return []
         return [{"variant": "evt", "cdone": "hi"}]
 

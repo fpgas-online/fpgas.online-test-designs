@@ -8,6 +8,7 @@
   --update records it; an SRAM load or a package upgrade is not a change.
 """
 
+import contextlib
 import json
 import os
 import pathlib
@@ -127,39 +128,60 @@ def test_auto_probes_only_when_nothing_is_seen(opts):
     assert [b["board"] for b in report["boards"]] == ["netv2"] and report["chosen_by"] == "auto: probed (netv2)"
 
 
-def test_a_fomu_claimed_by_cdone_alone_yields_to_a_netv2_found_on_the_same_lines(opts):
-    """Root 3 on the welland NeTV2 hosts: GPIO17 is the NeTV2's TMS, which idles high, so the Fomu's passive CDONE
-    probe claimed a Fomu there, and its check then drove CRESET (GPIO27, the NeTV2's TDI) and SPI0. A NeTV2
-    found by its JTAG IDCODE explains the high line: the Fomu is not taken, never checked, and the report says why."""
-    netv2 = Fake("netv2", probes=True, probed=[{"variant": "a7-35", "idcode": "0x0362d093"}])
-    fomu = Fake("fomu", probes=True, probed=[{"variant": "evt", "cdone": "hi"}])
-    fomu.yields_to, fomu.yield_reason = ("netv2",), "GPIO17 high is the NeTV2's TMS, not a Fomu's CDONE"
+def _fomu(**kwargs):
+    fomu = Fake("fomu", probes=True, **kwargs)
+    fomu.probe_drives = False
+    return fomu
+
+
+def test_a_board_found_by_reading_the_header_keeps_every_other_board_from_driving_it(opts):
+    """#313: the NeTV2's JTAG scan drives GPIO27, the Fomu's reset. With a Fomu found on the header it is not run."""
+    netv2, fomu = Fake("netv2", probes=True), _fomu(probed=[{"variant": "evt", "cdone": "hi"}])
     report = runner.verify(opts, _boards(netv2, fomu), usb=[], pci=[], mode=("auto", "test"))
-    assert [b["board"] for b in report["boards"]] == ["netv2"] and fomu.checked == []
-    assert "fomu not taken: GPIO17 high is the NeTV2's TMS, not a Fomu's CDONE" in report["chosen_by"]
+    assert [b["board"] for b in report["boards"]] == ["fomu"] and netv2.probe_calls == 0
+    assert report["chosen_by"] == "auto: probed (fomu)"
 
 
-def test_a_claim_that_yields_to_a_spotted_board_is_said_even_when_only_the_spotted_claim_is_left(opts):
-    acorn = Fake("acorn", seen=[{"kind": "vendor-xdma"}], weak=True, result="fail")  # weak: probing goes on
-    fomu = Fake("fomu", probes=True, probed=[{"variant": "evt", "cdone": "hi"}])
-    fomu.yields_to, fomu.yield_reason = ("acorn",), "a reason"
-    report = runner.verify(opts, _boards(acorn, fomu), usb=[], pci=[], mode=("auto", "test"))
-    assert [b["board"] for b in report["boards"]] == ["acorn"] and "fomu not taken: a reason" in report["chosen_by"]
+def test_a_fomu_in_use_keeps_the_header_from_being_driven(opts):
+    """--identify skips a board whose lock is held. That board is on the header: the NeTV2's scan would reset it."""
+    netv2, fomu = Fake("netv2", probes=True), _fomu(probed=[{"variant": "evt", "cdone": "hi"}])
+    options = {**opts, "probing": lambda board: contextlib.nullcontext(board.name != "fomu")}
+    with pytest.raises(Problem, match="none of the installed boards") as e:
+        runner.find(_boards(netv2, fomu), "auto", options, [], [])
+    assert "netv2 not looked for: the fomu is in use, on the same header" in e.value.reason
+    assert (fomu.probe_calls, netv2.probe_calls) == (0, 0)
 
 
-def test_the_fomu_yields_its_cdone_claim_to_a_netv2():
-    from fpgas_online_verify.boards import fomu
+def test_the_header_is_scanned_when_reading_it_found_no_board(opts):
+    netv2, fomu = Fake("netv2", probes=True, probed=[{"variant": "a7-35", "idcode": "0x0362d093"}]), _fomu()
+    report = runner.verify(opts, _boards(fomu, netv2), usb=[], pci=[], mode=("auto", "test"))
+    assert [b["board"] for b in report["boards"]] == ["netv2"] and (fomu.probe_calls, netv2.probe_calls) == (1, 1)
 
-    assert fomu.BOARD.yields_to == ("netv2",)
-    assert fomu.BOARD.yield_reason == "GPIO17 high is the NeTV2's TMS, not a Fomu's CDONE"
+
+def test_what_was_not_taken_is_not_said_once_the_board_that_explains_it_is_found(opts):
+    """A working NeTV2 reads just like one that does not answer, until its scan: then there is nothing to explain."""
+    netv2, fomu = Fake("netv2", probes=True, probed=[{"variant": "a7-35", "idcode": "0x0362d093"}]), _fomu()
+    fomu.probe = lambda host: host.update(not_taken="GPIO25 is low") or []
+    report = runner.verify(opts, _boards(fomu, netv2), usb=[], pci=[], mode=("auto", "test"))
+    assert report["chosen_by"] == "auto: probed (netv2)"
 
 
-def test_a_fomu_claimed_by_cdone_with_no_other_board_found_is_still_checked(opts):
-    netv2 = Fake("netv2", probes=True, probed=[])  # no NeTV2 answers on JTAG: nothing explains GPIO17 high
-    fomu = Fake("fomu", probes=True, probed=[{"variant": "evt", "cdone": "hi"}])
-    fomu.yields_to, fomu.yield_reason = ("netv2",), "GPIO17 high is the NeTV2's TMS, not a Fomu's CDONE"
-    report = runner.verify(opts, _boards(netv2, fomu), usb=[], pci=[], mode=("auto", "test"))
-    assert [b["board"] for b in report["boards"]] == ["fomu"]
+@pytest.mark.parametrize(("mode", "boards"), [(("auto", "test"), ("netv2", "fomu")), (("fomu", "test"), ("fomu",))])
+def test_a_board_that_was_nearly_claimed_is_said_when_none_is_found(opts, mode, boards):
+    """The host of a NeTV2 that is off: no board, and the report says what was seen on the header."""
+    fomu = _fomu()
+    fomu.probe = lambda host: host.update(not_taken="GPIO25 is low") or []
+    every = {"netv2": Fake("netv2", probes=True), "fomu": fomu}
+    report = runner.verify(opts, _boards(*(every[b] for b in boards)), usb=[], pci=[], mode=mode)
+    assert report["result"] == "missing" and "fomu not taken: GPIO25 is low" in report["reason"]
+    assert fomu.checked == []
+
+
+def test_only_the_fomu_is_found_without_driving_the_header():
+    from fpgas_online_verify.boards import fomu, netv2
+
+    assert (fomu.BOARD.probes, fomu.BOARD.probe_drives) == (True, False)
+    assert (netv2.BOARD.probes, netv2.BOARD.probe_drives) == (True, True)
 
 
 def test_auto_still_probes_when_every_claim_is_weak_and_keeps_the_claim(opts):

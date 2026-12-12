@@ -20,7 +20,10 @@ class Board:
     name = ""  # as written in fpga-board = ..., and in reports
     slug = ""  # in package and command names: fpgas-online-<slug>-tools, fpgas-<slug>-verify
     title = ""
-    probes = False  # True when finding it means driving something (a JTAG scan over the GPIO header)
+    probes = False  # True when finding it means using the Pi's header (a JTAG scan, or reading its lines)
+    # False for a board whose probe only reads the header's lines (the Fomu). `auto` runs those probes first, and
+    # when one finds its board, no probe that drives the header is run: its lines belong to the board found (#313).
+    probe_drives = True
     # fpgas-verify --identify (identify.py): the fields a whole identity has (any missing makes it exit 1), and
     # the prefixes of the fields only the boot check can read (they need a design loaded, or a port only the
     # check holds), which --identify takes from the boot report instead.
@@ -30,11 +33,6 @@ class Board:
     # it means powering the Pi off, which runs the boot check again. So --identify takes the boot report's fields
     # from the one board of its kind there, when the live read has no board-unique key to match on.
     one_per_host = False
-    # A board whose probe only reads a header line (the Fomu: CDONE on GPIO17) names here the boards that use the
-    # same lines (the NeTV2: GPIO17 is its TMS). In auto mode, when one of them is found as well, its probe claim
-    # is dropped: that board explains the line, and this one is never checked, so its header is never driven.
-    yields_to = ()
-    yield_reason = ""  # why, as the report says it
     # USB devices that sit beside this board as debug tools, never boards: {(vendor, product): name} (the Fomu's
     # OpenVizsla, inline on its USB). The report names each one seen, and a board not found is not blamed on it.
     debug_usb: ClassVar[dict] = {}
@@ -62,7 +60,8 @@ class Board:
         return []
 
     def probe(self, host):
-        """The boards found by actively looking (only for `probes` boards)."""
+        """The boards found by looking on the Pi's header (only for `probes` boards). One that was nearly taken for
+        this board leaves why it was not in host["not_taken"], for the report."""
         return []
 
     def weak(self, found):

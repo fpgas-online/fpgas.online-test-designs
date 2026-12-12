@@ -29,7 +29,7 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 |---|---|---|---|---|---|---|
 | Arty A7 | USB `0403:6010` | `openFPGALoader -b arty` | `/dev/ttyUSB1` | `jtag`, `uart`, `ddr`, `flash`, `ethernet`, `wiring` | `pmod` | FTDI serial, IDCODE, device DNA, flash JEDEC ID, sha256 of the flash's first 2.1 MiB |
 | NeTV2 | JTAG IDCODE over GPIO 4/17/27/22 | openocd (Pi 3/4), openFPGALoader `rp1pio` (Pi 5) | `/dev/ttyAMA0` | `jtag`, `uart`, `ddr`, `flash` (`ethernet` is planned but not run yet, which fails the board: [#341](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341)), and `wiring` derived from `jtag` and `uart` | `ethernet`, `pmod`, `pmod-pin-id` (the Pmod pin-ID scan; there is no Pmod HAT cabling on the NeTV2) | IDCODE, device DNA, flash JEDEC ID, sha256 of the flash's boot image |
-| Fomu EVT | CDONE high on the Pi's header (GPIO17), or USB `1209:5bf0` (foboot) | openFPGALoader, over the Pi's header and over DFU | `/dev/serial0` | `header`, `foboot` (both load nothing), `header-load` (over the header), `uart` and `flash` (over DFU, each after a reset back into foboot through the header), and `wiring` derived from `header` and `uart` | `pmod-pin-id`: the six DBG lines of its header | the flash's JEDEC ID and unique ID, read over the header |
+| Fomu EVT | CDONE (GPIO17) and the flash's /HOLD (GPIO25) high on the Pi's header, or USB `1209:5bf0` (foboot) | openFPGALoader, over the Pi's header and over DFU | `/dev/serial0` | `header`, `foboot` (both load nothing), `header-load` (over the header), `uart` and `flash` (over DFU, each after a reset back into foboot through the header), and `wiring` derived from `header` and `uart` | `pmod-pin-id`: the six DBG lines of its header | the flash's JEDEC ID and unique ID, read over the header |
 | TT FPGA | USB `2e8a:0005`, `2e8a:000f` (and `2e8a:0003`, the RP2's boot loader, which fails) | `openFPGALoader -b tt_fpga` (through the RP2350) | `/dev/ttyACM0` | `sdk` (loads nothing), `dip-switches`, `wiring`, `uart`, `spram`; a board with a Tiny Tapeout chip: `sdk`, then `wiring` (nothing is loaded) | `pmod` | USB serial |
 
 * The Arty and NeTV2 are left running openFPGALoader's SPI-over-JTAG bridge (used to read the flash back), the
@@ -41,8 +41,9 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
   DNA is read over the same JTAG ([the device DNA](idcode-and-dna.md#the-device-dna)): one that cannot be read, or is all zeros
   or all ones, fails the board.
 * The Fomu EVT sits on the Pi's header ([Fomu EVT wiring to a Raspberry Pi](https://docs.fpgas.online/en/latest/boards/fomu-evt/setup/wiring.html#connections-to-the-pi)). Finding it
-  reads its CDONE (GPIO17) and drives nothing: high means its iCE40 runs a design, whatever is on its USB. The
-  check then identifies it before any test
+  reads its CDONE (GPIO17) and its flash's /HOLD (GPIO25) and drives nothing: both high means its iCE40 runs a
+  design, whatever is on its USB. Then no other board is looked for on the header, because the NeTV2's JTAG scan
+  would drive the Fomu's reset. The check then identifies it before any test
   ([#200](https://github.com/fpgas-online/fpgas.online-test-designs/issues/200)): `fomu_header_id.py` holds the iCE40 in
   reset (CRESET, GPIO27), reads its flash's JEDEC ID and unique ID over the shared SPI pins with read commands
   only, sets every line back to an input, and lets the iCE40 boot from its flash, into foboot, as at power-up.
@@ -177,7 +178,7 @@ flash region.
 The EVT sits on the Pi's GPIO header ([Fomu EVT wiring to a Raspberry Pi](https://docs.fpgas.online/en/latest/boards/fomu-evt/setup/wiring.html#connections-to-the-pi)).
 
 How the check works with it:
-- **Finding it.** The check reads the iCE40's CDONE (GPIO17), which drives nothing: high means the board is there and running a design. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not needed. A Fomu whose USB is being analysed, or that runs a design with no USB, is still found.
+- **Finding it.** The check reads the iCE40's CDONE (GPIO17) and the flash's /HOLD (GPIO25), which drives nothing: both high means the board is there and running a design. CDONE alone is not enough: on a NeTV2's host GPIO17 is the JTAG TMS, which reads high too, while GPIO25 is beyond the NeTV2's 20-pin header and reads the Pi's own pull-down. A Fomu that holds /HOLD low, or that runs no design, is not found this way; on a host set up as `auto`, the NeTV2's JTAG scan then drives the Fomu's CDONE, reset and DBG_3 lines. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not needed. A Fomu whose USB is being analysed, or that runs a design with no USB, is still found.
 - **Identifying it**, before any test. The check holds the iCE40 in reset and reads the flash's JEDEC ID and 64-bit unique ID over the header with read commands only. It then sets every line back to an input and lets the iCE40 boot from its flash, into foboot, as at power-up. That stops whatever design was running, so only the check does it. The `header` test judges the reading.
 - **The board's label** is the flash's unique ID (`flash_uid`): foboot has no USB serial number.
 - **The `foboot` test** passes when foboot enumerates on USB within 10 s of the reset: a new enumeration (a new USB device number), not the foboot from before the reset, which can still be listed for a moment after it ([#347](https://github.com/fpgas-online/fpgas.online-test-designs/issues/347)).
