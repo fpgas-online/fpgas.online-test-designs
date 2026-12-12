@@ -16,7 +16,6 @@ identification (a PMOD HAT) and Ethernet (a USB Ethernet adapter).
 import contextlib
 import json
 import subprocess
-import sys
 
 from . import bitstreams, identify, runner
 from .core import Problem, hold_lock, pci_devices, usb_devices
@@ -142,10 +141,6 @@ def _program(board, host, args, bitstream, then_test):
         if not then_test:
             return _load(board, board.program_argv(bitstream, host, args.test))
         return _live([*board.test_argv(args.test, host, bitstream), *args.extra])
-    if then_test and board.tests[args.test].get("listen"):  # the test listens first: see listen.py
-        test = [*board.test_argv(args.test, host, bitstream), *args.extra]
-        return _live([sys.executable, "-m", "fpgas_online_verify.listen", host["port"], str(len(test)), *test,
-                      *board.program_argv(bitstream, host, args.test)])  # fmt: skip
     rc = _load(board, board.program_argv(bitstream, host, args.test))
     args.loaded = rc == 0  # what the board now runs, whatever its test then says (the Fomu's note, #135)
     if rc != 0 or not then_test:

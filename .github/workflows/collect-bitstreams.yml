@@ -36,6 +36,7 @@ env:
     tests/test_tt_pmod_wiring.py
     tests/test_fomu_header_id.py tests/test_ethernet_interface.py tests/test_spram.py tests/test_checks_doc.py
     tests/test_bios_console.py tests/test_ddr_host.py
+    tests/test_ice40_firmware.py tests/test_uart_host.py tests/test_spiflash_host.py tests/test_ethernet_host.py
   VERIFY_PY: >-
     verify/src packaging/debs/build_debs.py packaging/acorn-pcie/build_debs.py tests/conftest.py
     tests/test_verify_runner.py tests/test_verify_conclusion.py tests/test_verify_boards.py tests/test_debs_packaging.py
@@ -54,6 +55,9 @@ env:
     scripts/gen_checks_doc.py tests/test_checks_doc.py
     designs/_host/bios_console.py designs/ddr-memory/host/test_ddr.py
     tests/bios_fakes.py tests/test_bios_console.py tests/test_ddr_host.py
+    designs/uart/host/test_uart.py tests/rv32_fakes.py tests/test_ice40_firmware.py tests/test_uart_host.py
+    designs/spi-flash-id/host/test_spiflash.py tests/test_spiflash_host.py
+    designs/ethernet-test/host/test_ethernet.py tests/test_ethernet_host.py
 
 jobs:
   collect:

@@ -60,16 +60,13 @@ class NeTV2(TestBoard):
     jtag_loads_7_series = True  # openFPGALoader's `done` line says whether it loaded (#300)
     tests: ClassVar[dict] = {
         "uart": {"artifact": "uart-test-netv2-{v}/kosagi_netv2.bit", "script": "test_uart.py",
-                 "args": ["--port", "{port}", "--board", "netv2", "--skip-banner"], "verify": True},
-        # It finds the BIOS's prompt and asks for its tests, so what the BIOS printed at start, which the Pi's own
-        # UART drops while it is closed, is not needed (#86).
+                 "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "UART:"},
+        # The test scripts find the design's prompt and ask it for its tests, so what it printed at start, which the
+        # Pi's own UART drops while it is closed, is not needed (#86).
         "ddr": {"artifact": "ddr-test-netv2-{v}/kosagi_netv2.bit", "script": "test_ddr.py",
                 "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "DDR:"},
-        # It prints its JEDEC ID once, at start, onto the Pi's own UART, so it listens from before the load
-        # (listen.py), and its timeout covers the load too (openocd on a Pi 3 takes a minute or more).
         "flash": {"artifact": "spiflash-test-netv2-{v}/kosagi_netv2.bit", "script": "test_spiflash.py",
-                     "args": ["--port", "{port}", "--board", "netv2", "--timeout", "180"], "verify": True,
-                     "listen": True},
+                  "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "SPIFLASH:"},
         "ethernet": {"artifact": "ethernet-test-netv2-{v}/kosagi_netv2.bit", "script": "test_ethernet.py",
                      "args": ["--board", "netv2", "--uart-port", "{port}"], "says": "ETHERNET:"},
         "pmod": {"artifact": "gpio-loopback-netv2-{v}/kosagi_netv2.bit", "script": "test_pmod_loopback.py",

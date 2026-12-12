@@ -166,7 +166,7 @@ The RP2350 connects to the same FPGA pins via GPIO20/GPIO37 and can bridge UART 
 | --------- | ------------------------------------------------------- |
 | Device    | `/dev/ttyACM0` (via RP2350 USB CDC)                     |
 | Baud rate | 115200                                                  |
-| Test args | `--port /dev/ttyACM0 --board tt --skip-banner`          |
+| Test args | `--port /dev/ttyACM0 --board tt`                        |
 | Requires  | RP2350 firmware configured to bridge UART0 on GPIO20/37 |
 
 ### Access via RPi GPIO (not currently feasible)

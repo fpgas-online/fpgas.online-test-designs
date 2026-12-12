@@ -32,6 +32,7 @@ SCRIPT_LIMIT_S = 285
 WRITE_TIMEOUT_S = 5
 EXIT = {"pass": 0, "fail": 1, "error": 2}  # error: the test could not be made, which says nothing about the board
 DRAIN_S = 5.0  # a port that never goes quiet (noise, a design printing without end) is drained this long
+ECHO_TIMEOUT_S = 1.0  # how long one typed byte is given to come back
 
 
 class NoPrompt(Exception):
@@ -155,14 +156,19 @@ class BiosConsole:
                 continue
             data += chunk
             tail = strip_ansi(data[-64:].decode("utf-8", errors="replace"))
-            if tail.rstrip(" ").endswith(PROMPT):
+            # With the space that ends it ("litex> "): the space can arrive after the read that brought the
+            # ">", and one left in the port is read as the echo of the next byte typed.
+            if tail.endswith(PROMPT + " "):
                 return strip_ansi(data.decode("utf-8", errors="replace")), True
         return strip_ansi(data.decode("utf-8", errors="replace")), False
 
     def attach(self, timeout=ATTACH_TIMEOUT_S):
         """Get the BIOS to its prompt: discard what was waiting, then send newlines until a prompt answers.
 
-        A design that only echoes does not pass: the prompt has to come back, not the newline."""
+        A design that only echoes does not pass: the prompt has to come back, not the newline. Nor does old
+        output that ends with a prompt and arrives after the drain (the TT FPGA's bridge hands over what the
+        design printed at start once the port is open): a prompt only counts once a second newline, sent
+        with nothing left waiting, brings another."""
         self.stale = self._drain()
         deadline = self.clock() + timeout
         seen = ""
@@ -170,8 +176,13 @@ class BiosConsole:
             self.ser.write(b"\n")
             text, found = self._until_prompt(ATTACH_STEP_S)
             seen += text
+            if not found:
+                continue
+            self._drain()  # the prompts of earlier newlines, if the BIOS was still booting
+            self.ser.write(b"\n")
+            text, found = self._until_prompt(ATTACH_STEP_S)
+            seen += text
             if found:
-                self._drain()  # the prompts of earlier newlines, if the BIOS was still booting
                 return
         raise NoPrompt(f"no BIOS prompt within {timeout:.0f} s", seen)
 
@@ -192,6 +203,23 @@ class BiosConsole:
         if reply and reply[0] == command:
             del reply[0]
         return reply
+
+    def echo(self, data, timeout=ECHO_TIMEOUT_S):
+        """Type `data` a byte at a time, without ending the line, and read each byte's echo.
+
+        Returns (sent, got) for every byte that did not come back as itself; `got` is None when nothing came
+        back in `timeout` seconds. End the line with command("") afterwards."""
+        self.ser.timeout = READ_S
+        wrong = []
+        for byte in bytes(data):
+            self.ser.write(bytes([byte]))
+            deadline = self.clock() + timeout
+            got = b""
+            while not got and self.clock() < deadline:
+                got = self.ser.read(1)
+            if got != bytes([byte]):
+                wrong.append((byte, got[0] if got else None))
+        return wrong
 
     def ident(self):
         """The SoC's identifier (SoCCore's ident plus the build time), or None if the BIOS has none."""

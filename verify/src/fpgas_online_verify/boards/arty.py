@@ -28,11 +28,11 @@ class Arty(TestBoard):
     jtag_loads_7_series = True  # openFPGALoader's `done` line says whether it loaded (#300)
     tests: ClassVar[dict] = {
         "uart": {"artifact": "uart-test-arty/digilent_arty.bit", "script": "test_uart.py",
-                 "args": ["--port", "{port}", "--board", "arty"], "verify": True},
+                 "args": ["--port", "{port}", "--board", "arty"], "verify": True, "says": "UART:"},
         "ddr": {"artifact": "ddr-test-arty/digilent_arty.bit", "script": "test_ddr.py",
                 "args": ["--port", "{port}", "--board", "arty"], "verify": True, "says": "DDR:"},
         "flash": {"artifact": "spiflash-test-arty/digilent_arty.bit", "script": "test_spiflash.py",
-                     "args": ["--port", "{port}", "--board", "arty"], "verify": True},
+                     "args": ["--port", "{port}", "--board", "arty"], "verify": True, "says": "SPIFLASH:"},
         # The Pi's USB Ethernet adapter cabled to the Arty's RJ45 (a Pi 4's own port is on-board, not USB).
         "ethernet": {"artifact": "ethernet-test-arty-{v}/digilent_arty.bit", "script": "test_ethernet.py",
                      "args": ["--board", "arty", "--uart-port", "{port}"], "verify": True, "says": "ETHERNET:"},

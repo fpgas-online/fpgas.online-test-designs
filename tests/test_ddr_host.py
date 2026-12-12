@@ -63,7 +63,7 @@ def test_a_working_netv2_passes_on_a_run_it_asked_for():
     found = run(fake)
     assert found["result"] == "pass"
     assert found["commands"] == COMMANDS
-    assert fake.commands[:5] == ["", "ident", "mem_list", "sdram_init", "sdram_test"]
+    assert fake.commands[:6] == ["", "", "ident", "mem_list", "sdram_init", "sdram_test"]
     assert found["ident"] == "fpgas-online DDR Test SoC -- NeTV2 2026-10-01 11:00:01"
     assert found["leveling"] == {"m0": "b01 14+-14", "m1": "b01 14+-14", "m2": "b01 14+-14", "m3": "b01 14+-14"}
     assert found["bytes_tested"] == 16 * MIB

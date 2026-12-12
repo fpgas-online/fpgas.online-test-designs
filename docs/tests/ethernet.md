@@ -27,7 +27,7 @@ This means testing requires either:
 - FPGA programmed with Ethernet test bitstream (LiteX SoC with LiteEth)
 - Ethernet cable connected to the FPGA board's RJ45 jack
 - Network connectivity between host and FPGA (same subnet)
-- UART connection available for MAC address and status reporting
+- The board's UART reaches the host
 
 ## How It Works
 
@@ -41,40 +41,30 @@ The FPGA is loaded with a LiteX SoC that includes the LiteEth core, providing:
 
 Source: [LiteEth library](https://github.com/enjoy-digital/liteeth)
 
-### Step 2: Boot and MAC Address Report
+### Step 2: Is it this design?
 
-1. On boot, the LiteX BIOS firmware initializes the Ethernet PHY.
-2. The firmware reads and prints the MAC address over UART.
-3. The host script reads the UART output and records the MAC address.
+The host script gets the LiteX BIOS prompt over the UART and asks for the design's identity. It must be the Ethernet test design for this board. Nothing is done to the network before that.
 
-### Step 3: ARP Test
+### Step 3: Link
 
-1. The host sends an ARP request for the FPGA's configured IP address.
-2. The FPGA's LiteX BIOS ARP handler responds with its MAC address.
-3. The host verifies the ARP response is received.
+The script gives the Pi's free USB Ethernet adapter the address 192.168.1.100/24, then waits up to 60 s for a link. Some adapters take many seconds.
 
-### Step 4: ICMP Ping Test
+### Step 4: ARP
 
-1. The host pings the FPGA's IP address.
-2. The FPGA's LiteX BIOS responds to ICMP echo requests.
-3. The host verifies ping responses are received with acceptable latency.
+The script sends ARP requests for the FPGA's address, 192.168.1.50. Every reply must come from the BIOS's MAC address, `10:e2:d5:00:00:00`. A reply from any other means something else on the link has that address.
 
-### Step 5: TFTP Transfer Test (Optional)
+### Step 5: Ping
 
-1. The host sets up a TFTP server (or the FPGA attempts a TFTP boot).
-2. A known data file is transferred via TFTP.
-3. Data integrity is verified by comparing checksums.
-
-This step tests sustained data transfer and catches intermittent PHY/MAC issues.
+The script sends 10 pings. At least 2 must be answered: the BIOS takes one packet at a time and can miss about half of them.
 
 ## Pass/Fail Criteria
 
 | Criterion | Pass | Fail |
 |-----------|------|------|
-| MAC address | Readable, matches expected format | Not readable or garbled |
-| ARP response | FPGA responds to ARP requests | No ARP response |
-| ICMP ping | Ping succeeds with <100ms latency | No ping response or excessive loss |
-| TFTP transfer (optional) | Data transferred with correct checksum | Checksum mismatch or transfer failure |
+| Identity | The Ethernet test design for this board | No prompt, another design, or another board's |
+| Link | Up within 60 s | No link: ARP and ping are then not tried |
+| ARP | Answered by `10:e2:d5:00:00:00` | No reply, or a reply from another address |
+| Ping | At least 2 of 10 answered | Fewer |
 
 ## LiteX Ethernet Configuration
 
@@ -160,21 +150,9 @@ Source: [NeTV2 FPGA repository](https://github.com/AlphamaxMedia/netv2-fpga)
 | Speed | 10/100/1000 Mbps |
 | Status | Planned |
 
-## Host-Side Test Commands
+## Host-Side Test Script
 
-```bash
-# Read MAC address from UART output
-# (parsed from LiteX BIOS boot log)
-
-# ARP test
-arping -c 3 192.168.1.50
-
-# ICMP ping test
-ping -c 5 -W 2 192.168.1.50
-
-# TFTP transfer test (optional)
-# Start TFTP server on host, then trigger FPGA netboot via UART
-```
+[`test_ethernet.py`](../../designs/ethernet-test/host/test_ethernet.py). How to run it and what it prints: [the Ethernet design's README](../../designs/ethernet-test/README.md#testing).
 
 ## References
 

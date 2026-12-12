@@ -195,7 +195,7 @@ DESIGNS = {
             },
             "netv2": {
                 "artifact": "uart-test-netv2/kosagi_netv2.bit",
-                "test_args": "--port /dev/ttyAMA0 --board netv2 --skip-banner",
+                "test_args": "--port /dev/ttyAMA0 --board netv2",
                 "pre_test": (
                     "sudo systemctl stop 'serial-getty@*' 2>&1;"
                     " test -x /home/pi/n/bin/node"
@@ -209,7 +209,7 @@ DESIGNS = {
             },
             "fomu": {
                 "artifact": "uart-test-fomu/kosagi_fomu_evt.bin",
-                "test_args": "--port /dev/serial0 --board fomu --skip-banner",
+                "test_args": "--port /dev/serial0 --board fomu",
                 "pre_test": (
                     "systemctl mask serial-getty@ttyAMA0 2>&1;"
                     " systemctl stop serial-getty@ttyAMA0 2>&1;"
@@ -220,11 +220,11 @@ DESIGNS = {
             },
             "tt": {
                 "artifact": "uart-test-tt-fpga/tt_fpga_platform.bin",
-                "test_args": "--port /dev/ttyACM0 --board tt --skip-banner",
+                "test_args": "--port /dev/ttyACM0 --board tt",
             },
             "acorn": {
                 "artifact": "uart-test-acorn-cle-215plus/sqrl_acorn.bit",
-                "test_args": "--port /dev/ttyAMA0 --board acorn --skip-banner",
+                "test_args": "--port /dev/ttyAMA0 --board acorn",
                 "pre_test": "systemctl stop serial-getty@ttyAMA0 2>&1; true",
             },
         },

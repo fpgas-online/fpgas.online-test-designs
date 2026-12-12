@@ -41,13 +41,12 @@ Source: [Project README](../../README.md)
 
 ## Test Result Reporting
 
-All FPGA test designs communicate results over UART at 115200 baud (the LiteX default). The host-side test harness script:
+The UART, DDR, SPI flash and Ethernet designs answer over UART at 115200 baud (the LiteX default). The host-side test harness script:
 
 1. Opens the serial port connected to the FPGA (device path depends on board — see individual test specs).
-2. Waits for the FPGA to boot and emit its identification string.
-3. Sends test commands and reads responses.
-4. Parses UART output for known pass/fail markers (e.g., JEDEC ID values for SPI flash, echo correctness for UART tests).
-5. Aggregates results and reports overall pass/fail status.
+2. Gets the design's `litex> ` prompt and checks its identity: the right test design, for this board.
+3. Asks the design to make its test now, and judges the reply. What the design printed as it started is not used: it may be gone, or old.
+4. Ends with `RESULT_JSON {...}`, and on a failure with one line before it that says why.
 
 For tests that do not use UART as the primary interface (e.g., PCIe enumeration), the host script directly inspects the host OS state (e.g., `lspci` output).
 

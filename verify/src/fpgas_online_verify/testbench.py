@@ -22,7 +22,6 @@ programmer and its tests; `tests` maps a test to:
   verify        True if the boot check runs it; the others need extra wiring (fpgas-<board>-debug runs them)
   pre           commands to run first (each may fail)
   runner        "tt-bridge": the script runs through the TT board's RP2350, which also loads the design
-  listen        True if the script must have the UART open before the design starts (listen.py)
   says          a prefix: when the script fails, its last line starting with it is the reason (else "the test
                 exited N"), and an exit of 2 under it is an error (it could not read), not a fail
 """
@@ -55,8 +54,6 @@ JEDEC_RE = re.compile(r"JEDEC ID: 0x([0-9A-Fa-f]{2}) 0x([0-9A-Fa-f]{2}) 0x([0-9A
 
 # openFPGALoader's last line after loading a 7-series FPGA over JTAG: "ir: 1 isc_done 1 isc_ena 0 init 1 done 1".
 DONE_RE = re.compile(r"^ir: [0-9a-f]+ isc_done [01] isc_ena [01] init [01] done ([01])\s*$", re.M)
-# listen.py's line when the programmer exited non-zero.
-LISTEN_LOAD_FAILED = re.compile(r"^loading the design failed \(exit (\d+)\)$", re.M)
 
 
 class TestBoard(Board):
@@ -244,32 +241,16 @@ class TestBoard(Board):
             for step in self.pre_steps(test, host):
                 with contextlib.suppress(Problem):
                     runner(step, 30)
-            if t.get("listen"):  # the test must be listening before the design starts: listen.py
-                test_argv = self.test_argv(test, host, bitstream)
+            if t.get("runner") != "tt-bridge":  # the bridge loads the design itself
                 program = self.program_argv(bitstream, host, test)
-                argv = [sys.executable, "-m", "fpgas_online_verify.listen", host["port"], str(len(test_argv)),
-                        *test_argv, *program]  # fmt: skip
-                rc, text = runner(argv, PROGRAM_TIMEOUT + TEST_TIMEOUT + 60)  # more than listen.py allows itself
-                # listen.py says a programmer that exited non-zero in its own words; otherwise the load is judged
-                # by its output, which listen.py passes on (the test may pass on stale output: the load says first)
-                failed = LISTEN_LOAD_FAILED.search(text)
-                if failed:
-                    return {**out, "result": "fail", "reason": f"loading it failed (exit {failed[1]})",
+                rc, text = runner(program, PROGRAM_TIMEOUT)
+                if rc != 0:
+                    return {**out, "result": "fail", "reason": f"loading it failed (exit {rc})",
                             "output": tail(text)}  # fmt: skip
                 why = self.load_failure(program, text)
                 if why:
                     return {**out, "result": "fail", "reason": f"loading it failed: {why}", "output": tail(text)}
-            else:
-                if t.get("runner") != "tt-bridge":  # the bridge loads the design itself
-                    program = self.program_argv(bitstream, host, test)
-                    rc, text = runner(program, PROGRAM_TIMEOUT)
-                    if rc != 0:
-                        return {**out, "result": "fail", "reason": f"loading it failed (exit {rc})",
-                                "output": tail(text)}  # fmt: skip
-                    why = self.load_failure(program, text)
-                    if why:
-                        return {**out, "result": "fail", "reason": f"loading it failed: {why}", "output": tail(text)}
-                rc, text = runner(self.test_argv(test, host, bitstream), TEST_TIMEOUT)
+            rc, text = runner(self.test_argv(test, host, bitstream), TEST_TIMEOUT)
         except Problem as p:
             return {**out, "result": p.result, "reason": p.reason}
         return {**out, **self.judged(t, rc, text)}
