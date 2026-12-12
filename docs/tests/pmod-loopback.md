@@ -12,7 +12,6 @@ No CPU, no UART, no firmware required on the FPGA.
 |-------|-----------|-----------|--------|
 | [Digilent Arty A7](../hardware/arty-a7.md) | PMOD A (input) / PMOD B (output) | 4-bit (of 8) | Active |
 | [Kosagi NeTV2](../hardware/netv2.md) | Serial pins E13 (input) / E14 (output) | 1-bit | Active |
-| [Fomu EVT](../hardware/fomu-evt.md) | Half-PMOD A (input) / Half-PMOD B (output) | 4-bit | Cannot pass on the EVT ([#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)) |
 | [TT FPGA Demo Board](../hardware/tt-fpga.md) | ui_in (input) / uo_out (output) | 8-bit | Active |
 | [Sqrl Acorn CLE-215+](../hardware/acorn.md) | Serial pins K2 (output) / J2 (input) | 1-bit | Active |
 
@@ -43,7 +42,6 @@ output_pins = ~input_pins
 
 - **Arty A7**: 8-bit inversion from PMOD A to PMOD B
 - **NeTV2**: 1-bit inversion from serial RX pin (E13) to serial TX pin (E14)
-- **Fomu EVT**: 4-bit inversion from half-PMOD A to half-PMOD B
 
 No clock domain, CRG, CPU, or bus infrastructure is needed.
 
@@ -61,13 +59,13 @@ No clock domain, CRG, CPU, or bus infrastructure is needed.
 
 Patterns are adapted to the pin width:
 
-| Pattern Type | 8-bit (Arty) | 4-bit (Fomu) | 1-bit (NeTV2) |
-|-------------|--------------|---------------|---------------|
-| All zeros | 0x00 | 0x0 | 0 |
-| All ones | 0xFF | 0xF | 1 |
-| Walking 1 | 0x01..0x80 | 0x1..0x8 | (same as all-ones) |
-| Walking 0 | 0xFE..0x7F | 0xE..0x7 | (same as all-zeros) |
-| Alternating | 0xAA, 0x55 | 0xA, 0x5 | N/A |
+| Pattern Type | 8-bit (Arty) | 1-bit (NeTV2) |
+|-------------|--------------|---------------|
+| All zeros | 0x00 | 0 |
+| All ones | 0xFF | 1 |
+| Walking 1 | 0x01..0x80 | (same as all-ones) |
+| Walking 0 | 0xFE..0x7F | (same as all-zeros) |
+| Alternating | 0xAA, 0x55 | N/A |
 
 ## Pass/Fail Criteria
 
@@ -86,7 +84,7 @@ Patterns are adapted to the pin width:
 | Firmware | None |
 | Toolchain (Arty) | openXC7 (yosys + nextpnr-xilinx) |
 | Toolchain (NeTV2) | openXC7 (yosys + nextpnr-xilinx) |
-| Toolchain (Fomu) | icestorm (yosys + nextpnr-ice40) |
+| Toolchain (TT FPGA) | icestorm (yosys + nextpnr-ice40) |
 
 ## Host-Side Test Script
 
@@ -105,7 +103,6 @@ No `pyserial` or UART communication is needed.
 # Build gateware
 make gateware-arty
 make gateware-netv2
-make gateware-fomu
 
 # Program FPGA
 make program-arty
@@ -113,7 +110,6 @@ make program-arty
 # Run test
 uv run python host/test_pmod_loopback.py --board arty
 uv run python host/test_pmod_loopback.py --board netv2
-uv run python host/test_pmod_loopback.py --board fomu
 ```
 
 ## Pin Mapping Reference
@@ -147,12 +143,7 @@ by the current cable setup.
 
 ### Fomu EVT
 
-| Connector | FPGA Pins | Direction |
-|-----------|-----------|-----------|
-| pmoda_n | 28, 27, 26, 23 | Input (RPi drives) |
-| pmodb_n | 48, 47, 46, 45 | Output (RPi reads) |
-
-On the Fomu EVT, which sits on the Pi's header, these tests cannot pass as they are: their designs use `pmoda_n` and `pmodb_n` (iCE40 pins 23, 26-28 and 45-48), which reach no header pin, and their Pi side is the PMOD HAT's. The iCE40 user pins that reach the Pi are the six `dbg` pins (GPIO 2, 3, 4, 18, 22, 7), the UART (GPIO 14, 15), and the SPI pins it shares with its flash (GPIO 8-11, 24, 25; usable only once the iCE40 has loaded a design, and not while the Pi reads the flash) ([the EVT's header](../hardware/fomu-pin-mapping.md#the-pis-header); [#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
+The Fomu EVT has no loopback: its Pmod pads reach no pin of the Pi's header. `fpgas-fomu-debug test pmod-pin-id` tests the lines of its header instead ([the EVT's header](../hardware/fomu-pin-mapping.md#the-pis-header)).
 
 ### Standard PMOD Pinout (12-pin)
 
