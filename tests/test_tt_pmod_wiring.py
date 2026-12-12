@@ -1134,6 +1134,21 @@ def test_every_hat_gpio_is_set_back_to_its_function_and_pull(monkeypatch):
     assert ["14", "a0", "pn"] in pinctrl.sets
 
 
+@pytest.mark.parametrize("found", [("a0", "pn", "hi"), ("ip", "pu", "hi")], ids=["first test", "a second one"])
+def test_on_a_pi_3_the_console_transmit_pin_gets_its_pull_and_no_other_is_said(monkeypatch, tmp_path, found):
+    monkeypatch.setattr(ttw.known_pulls, "__defaults__", (fake_device_tree(tmp_path / "dt"),))
+    pinctrl = Pinctrl({**BEFORE, 14: found}, unreadable_pull=True)
+    env, _calls = _env(monkeypatch, pinctrl, free_console_tx=True)
+    logged = []
+    env.log = logged.append
+    env.enter()
+    pinctrl.state[14] = ("ip", "pu", "hi")
+    assert env.leave() == []
+    assert [s for s in pinctrl.sets if s[0] == "14"] == [["14", "ip", "pu"]]
+    (said,) = [line for line in logged if line.startswith("PULLS: ")]
+    assert "GPIO14" not in said and "GPIO15 pu" in said
+
+
 def test_a_chip_boards_console_transmit_pin_is_left_an_input(monkeypatch):
     """#186: the Pi's TXD0 and the chip's uo_out[1] are both outputs on the line of HAT JC pin 2."""
     pinctrl = Pinctrl(BEFORE)

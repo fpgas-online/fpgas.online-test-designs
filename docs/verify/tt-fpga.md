@@ -288,8 +288,8 @@ How it tests:
 * One line is not set back: GPIO14, the transmit pin of the Pi's header UART, stays an input, and a `CONSOLE:` line
   says so. It is HAT JC2, the line of the chip's `uo_out[1]`, which the chip drives all the time, so as a UART pin it
   would be a second output on that wire
-  ([#186](https://github.com/fpgas-online/fpgas.online-test-designs/issues/186)). Nothing on the Pi uses that UART:
-  the Pi's own console is not on it. From the Pi's start until this test the two do drive the same wire.
+  ([#186](https://github.com/fpgas-online/fpgas.online-test-designs/issues/186)). Nothing in fpgas.online's
+  Pi root uses that UART on a chip board's Pi: the Pi's own console is not on it. From the Pi's start until this test the two do drive the same wire.
 * **Afterwards the board is put back from its memory**, with no reset: the SDK's mode, the project it had
   enabled (enabled again and reset; none, if none was), and its project clock, as the command server read them before the test.
   The SDK's own one-line description of the board (`<DemoBoard in ASIC_RP_CONTROL, auto-clocking @ 10 tt07

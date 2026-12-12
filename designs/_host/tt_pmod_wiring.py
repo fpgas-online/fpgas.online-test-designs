@@ -1685,8 +1685,10 @@ class PiEnvironment:
         self.assumed_pulls = known_pulls(sorted(g for g, (_f, pull, _level) in saved.items() if pull == "--"))
         self.saved_pins = {g: (f, self.assumed_pulls[g][0] if g in self.assumed_pulls else pull, level)
                            for g, (f, pull, level) in saved.items()}  # fmt: skip
-        if self.free_console_tx and self.saved_pins[self.CONSOLE_TX][0] != "ip":
+        # Again after a test earlier in this boot: an input already, with a pull a Pi 3 cannot read.
+        if self.free_console_tx and (saved[self.CONSOLE_TX][0] != "ip" or self.CONSOLE_TX in self.assumed_pulls):
             self.saved_pins[self.CONSOLE_TX] = ("ip", "pu", "--")  # pulled up: a UART line at rest
+            self.assumed_pulls.pop(self.CONSOLE_TX, None)
             self.log("CONSOLE: GPIO14 (the Pi's UART transmit pin, HAT JC pin 2) is left an input after the test: the "
                      "chip's uo_out[1] drives that line")  # fmt: skip
         if self.manage_daemon:
