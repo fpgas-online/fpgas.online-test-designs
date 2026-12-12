@@ -14,8 +14,8 @@ other board's by packaging/debs/build_debs.py, which uses this module for the pi
 Nothing is trusted on the way: the manifest must hash to release.toml's manifest_sha256, and every asset to
 its manifest entry.
 
-    uv run --python 3.12 packaging/acorn-pcie/build_debs.py --out dist/          # from the pinned release
-    uv run --python 3.12 packaging/acorn-pcie/build_debs.py --out dist/ --from-dir tmp/acorn-pcie-release
+    uv run packaging/acorn-pcie/build_debs.py --out dist/          # from the pinned release
+    uv run packaging/acorn-pcie/build_debs.py --out dist/ --from-dir tmp/acorn-pcie-release
 """
 
 import argparse

@@ -20,7 +20,7 @@ Everything but the Acorn's bitstreams is versioned by the repository (`X.Y.postN
 board's packages depend on exactly each other's version. Every test bitstream must be in the bundle: a
 missing one fails the build rather than ship a board that cannot be checked.
 
-    uv run --python 3.12 packaging/debs/build_debs.py --bitstreams bitstreams/ --out dist/
+    uv run packaging/debs/build_debs.py --bitstreams bitstreams/ --out dist/
 """
 
 import argparse

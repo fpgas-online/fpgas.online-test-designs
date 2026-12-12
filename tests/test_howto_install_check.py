@@ -397,3 +397,22 @@ def test_it_refuses_to_run_outside_a_container(monkeypatch):
     monkeypatch.setattr("sys.argv", ["howto_install_check.py", "rpios32"])
     with pytest.raises(SystemExit, match="refusing to run outside a container"):
         check.main()
+
+
+@pytest.mark.parametrize("loader,said", [
+    ("openfpgaloader-fpgasonline", None),
+    ("openfpgaloader-fpgasonline-git", "repository is added, but fpgas-online-tt-fpga gets another"),
+    ("openfpgaloader", "gets Debian's openFPGALoader, which has no tt_fpga board"),
+    (None, "brings no openFPGALoader"),
+])  # fmt: skip
+def test_the_tt_fpga_packages_must_bring_an_openfpgaloader_that_can_load_it(monkeypatch, loader, said):
+    """#369: the TT FPGA is loaded with `openFPGALoader -b tt_fpga`, which only fpgas.online's builds have."""
+    # the page adds the fpgas.online-fpga-tools repository, whose release build is the one to get
+    monkeypatch.setattr(check, "page_sources", lambda: ["deb https://fpgas.online/fpgas.online-fpga-tools x main"])
+    failures = []
+    got = ["fpgas-online-tt-fpga-tools", *([loader] if loader else [])]
+    check.judge("tt-fpga", "fpgas-online-tt-fpga", "page.md", got, set(), ["tt-fpga", "arty"], failures)
+    assert [f for f in failures if "openFPGALoader" in f] == ([] if said is None else failures) and len(failures) == (
+        said is not None
+    )
+    assert said is None or said in failures[0]
