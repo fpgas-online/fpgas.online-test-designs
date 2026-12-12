@@ -405,7 +405,6 @@ When it fails:
 | `header-load fail: no BIOS prompt within 30 s: …`, or `header-load fail: echo: …` (Fomu) | the iCE40 took the design (CDONE rose), but its text did not come back whole over the UART. Suspect the header's UART lines (GPIO14 and GPIO15); the `uart` test then fails the same way |
 | `header-load fail: the design on the UART is '…', not the …` (Fomu) | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
 | `header-load error: cannot open /dev/serial0: …`, `header-load error: the UART failed …` (Fomu) | the Pi could not use its serial port, or it went away during the test, so nothing is known about the Fomu. Something else may have the port open |
-| `header-load error: … GPIO<n> was left op, not an input` (Fomu) | after the load the Pi still drives a line of the header, against the iCE40 and its flash. When the load or its test failed too, that reason comes first. The check's next reset normally gives the lines back. To do it by hand, free the bus before the reset line, in this order: `sudo pinctrl set 8,9,10,11,25 ip`, then `sudo pinctrl set 27 ip`. Then `pinctrl get 17` must say `hi` (CDONE: the iCE40 has booted). If it stays `lo`, the Fomu needs a power cycle of the Pi, by the site operator |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
