@@ -41,6 +41,13 @@ WIDTH = 78  # of the advice, which is sentences; a reason is one line however lo
 # What a planned test with no boot-check test yet says (checks.NO_TEST_YET), up to its issue's number.
 UNTESTED = re.escape(NO_TEST_YET.split("{", 1)[0])
 
+# A fault of one wire of a Tiny Tapeout board that is a line something holds, not a ribbon to move.
+HELD = r"(?:\bh[eo]lds?\b|something else drives it)"
+# How each part of the wiring test's line after the first one starts (verdict() in designs/_host/tt_pmod_wiring.py
+# joins them with "; ", as it joins the faults of one ribbon): where the faults of the ribbon before it end.
+# tests/test_verify_conclusion.py fails when verdict() gets a part that is not known here.
+NEXT_PART = r"(?:the |and some |these |uio and |uo_out was|uio\[\d\] \(Pmod pin \d+\)(?:,| and uo_out))"
+
 # (what a reason says, what to do about it). Every entry whose pattern is found in any reason of the report is
 # listed once, in this order.
 ADVICE = (
@@ -91,11 +98,9 @@ ADVICE = (
      "loaded into it. The reason above says what stopped the read; if rpi-hwid is not installed, install it: "
      "sudo apt install python3-rpi-hwid, whose source is https://github.com/mithro/rpi-hwid How the check asks the "
      f"board: {DOCS}/tt-fpga.html#which-tiny-tapeout-board-it-is"),
-    # A ribbon with a fault that is not a held line ("held", "holds its line"), anywhere among its named faults;
-    # the faults of one ribbon are joined by "; ", and the lookaheads stop at the next part of the line.
-    (r"the u\w+ ribbon \(to HAT J[ABC]\): (?:[^;]*\bh[eo]lds?\b[^;]*; (?!the )(?!and )(?!these )(?!uio and )"
-     r"(?!uo_out was)(?!uio\[\d\] \(Pmod pin \d+\),)(?!uio\[\d\] \(Pmod pin \d+\) and uo_out))*"
-     r"(?![^;]*\bh[eo]lds?\b)(?!and \d+ more)"
+    # A ribbon with a fault that is not a held line, anywhere among its named faults ("and 1 more" names none).
+    (rf"the u\w+ ribbon \(to HAT J[ABC]\): (?:[^;]*{HELD}[^;]*; (?!and \d+ more)(?!{NEXT_PART}))*"
+     rf"(?![^;]*{HELD})"
      r"|ribbons are on each other's HAT ports"
      r"|turned round and one position over",
      "A ribbon cable between the demo board's Pmod connectors and the Pi's Pmod HAT is not where it should be. "
@@ -110,7 +115,7 @@ ADVICE = (
      "One of the demo board's ui_in lines is held high: a DIP switch that is on ties its line to 3.3 V. Set all "
      f"the DIP switches off and run the check again: {DOCS}/tt-fpga.html#the-wiring-test"),
     (r"is held low on the demo board|is held against the pulls on the demo board|that line is held low"
-     r"|holds its line",
+     r"|holds its line|something else drives it",
      "A line of the demo board's Pmods is held by something other than the check: a short (to ground, or to "
      "another wire), or a chip output that a wrong ribbon joins to it. The check does not drive such a line. Look "
      f"at the ribbon and the pins named for a short: {DOCS}/tt-fpga.html#the-wiring-test"),
