@@ -168,6 +168,9 @@ def checked(read, board_result="pass", spotted=True, rescan=None, user_bus=False
         def facts(self, port):
             return {}
 
+        def recover(self):
+            return []
+
         def spot(self, host, usb, pci):
             return [{"usb": "1-1", "variant": "v"}] if spotted else []
 

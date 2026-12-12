@@ -15,7 +15,8 @@ spi_flash.py (fpgas-acorn-flash) is the operator's tool for the same flash, and 
 """
 
 from ...board import Board
-from . import check, suite
+from ...core import pi_model
+from . import bridge, check, suite
 
 
 class Acorn(Board):
@@ -27,6 +28,9 @@ class Acorn(Board):
     opt_in = ((suite.POWER_CYCLE, "power-cycle-check = on"),)  # not run, or selectable, without the setting
     label_fields = ("dna", "idcode", "flash", "flash_jedec", "flash_uid", "identifier")
     user_bus = True  # its P2 header's J5 is on GPIO3 (acorn_p2.py, identify_pmod_pins.BOARDS["acorn"])
+
+    def recover(self):
+        return bridge.recover(pi_model())
 
     def spot(self, host, usb, pci):
         return [d for d in map(check.describe, pci) if d]
