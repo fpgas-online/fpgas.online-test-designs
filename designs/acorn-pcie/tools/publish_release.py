@@ -41,7 +41,6 @@ the manifest says so either way.
 
 import argparse
 import hashlib
-import importlib.util
 import json
 import os
 import pathlib
@@ -51,11 +50,9 @@ import sys
 
 _HERE = pathlib.Path(__file__).resolve()
 _REPO = _HERE.parents[3]
-_spec = importlib.util.spec_from_file_location(
-    "spi_flash", _REPO / "verify" / "src" / "fpgas_online_verify" / "boards" / "acorn" / "spi_flash.py"
-)
-spi_flash = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(spi_flash)
+sys.path.insert(0, str(_REPO / "verify" / "src"))  # this checkout's, not an installed one
+
+from fpgas_online_verify.boards.acorn import spi_flash  # noqa: E402  -- after sys.path
 
 TAG_PREFIX = "vivado-bitstreams-acorn-pcie"
 SCHEMA_VERSION = 1

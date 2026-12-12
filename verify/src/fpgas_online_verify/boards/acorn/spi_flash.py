@@ -201,7 +201,8 @@ class Flash:
         deadline = time.monotonic() + SHIFT_TIMEOUT
         while not self.bus.read(SPI_STATUS) & 1:
             stop_if_asked()
-            if time.monotonic() > deadline:
+            # Looked at again: the process may have been held up since the last look.
+            if time.monotonic() > deadline and not self.bus.read(SPI_STATUS) & 1:
                 raise FlashError(f"the design's SPI master did not finish a transfer in {SHIFT_TIMEOUT} s")
         value = self.bus.read(SPI_MISO_HI) << 32 | self.bus.read(SPI_MISO_LO)
         return (value & ((1 << bits) - 1)).to_bytes(len(data), "big")
