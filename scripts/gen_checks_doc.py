@@ -31,12 +31,16 @@ FAILURES = REPO / "docs" / "verify" / "common-failures.md"
 TEST_MESSAGE = re.compile(r"`([a-z0-9-]+) (?:fail|error): ")
 ANY_CHECK = (
     "The messages any check can give (a design that would not load, a test that did not finish, a tool or package "
-    "missing, a planned test that has no boot-check test yet) are in "
+    "missing, a planned check that has no boot-check test) are in "
     "[common failures](common-failures.md#common-failures)."
 )
 ISSUE = "https://github.com/fpgas-online/fpgas.online-test-designs/issues/{}"
 # Acorn's power-cycle test runs only when the check is asked for it (power_cycle_check in fpgas-verify.toml).
 ASKED = {"power_cycle_check": True}
+
+# How a board is found on a Pi with no HAT (boards/tt_fpga.py: spot, unwired), and the page that says what follows.
+NO_HAT = {"pi_hat": ""}
+NO_HAT_PAGE = "tt-fpga.md#the-wiring-test"
 
 
 BOARD_VARIANTS = {}  # board title -> its variants, as collect() found them
@@ -123,8 +127,8 @@ def runs(board, variant, test, untested, derived, only_when_asked):
     if test in untested:
         issue = f"[#{untested[test]}]({ISSUE.format(untested[test])})"
         if checks.UNTESTED_FAILS:
-            return f"not run yet ({issue}): until it is, the board fails its check with this test as not run"
-        return f"not run yet ({issue}): the board can still pass"
+            return f"nothing: it has no boot-check test ({issue}), and the board fails its check with this test as not run"
+        return f"nothing: it has no boot-check test ({issue}); the board can still pass"
     if test in derived:
         sources = ", ".join(f"[`{s}`](#{s})" for s in derived[test][0])
         return f"derived from {sources}"
@@ -180,6 +184,13 @@ def collect():
                     rows[test].append((key, [variant]))
             for check, why in board.not_applicable(variant).items():
                 not_for.setdefault(check, {}).setdefault((board.title, why), []).append(variant)
+            # what only some Pis' wiring rules out: `wiring`, for a Tiny Tapeout board whose Pi has no Pmod HAT
+            for check, why in (board.unwired(NO_HAT) if isinstance(board, TestBoard) else {}).items():
+                why = (
+                    f"only on a Pi with no Pmod HAT. The report says `{why}`, and the board is judged on its other "
+                    f"tests ([the wiring test]({NO_HAT_PAGE}))"
+                )
+                not_for.setdefault(check, {}).setdefault((board.title, why), []).append(variant)
     order = list(dict.fromkeys(order))
     # a check some board is not for and no board plans still has its section: its "Not for" lines
     return rows, not_for, order + [c for c in not_for if c not in order]
@@ -207,12 +218,15 @@ def failure_rows(checks_on_page):
     return out, header
 
 
+NOT_SAID = "not said by the board"
+
+
 def variants_text(board_variants, variants):
-    """The variants a row is for: "every" for a board that plans the same for all, "not yet known" for a board whose
-    check has not settled its variant."""
+    """The variants a row is for: "every" for a board that plans the same for all, NOT_SAID for a board that did
+    not say its variant."""
     if variants == [None]:
-        return "every" if board_variants == [None] else "not yet known"
-    return ", ".join(f"`{v}`" if v else "not yet known" for v in variants)
+        return "every" if board_variants == [None] else NOT_SAID
+    return ", ".join(f"`{v}`" if v else NOT_SAID for v in variants)
 
 
 def page():
