@@ -13,7 +13,7 @@ import re
 import subprocess
 
 from fpgas_online_verify import checks, conclusion, core, runner
-from fpgas_online_verify.boards import tt_fpga
+from fpgas_online_verify.boards import netv2, tt_fpga
 from fpgas_online_verify.boards.acorn import check, links, setup, suite
 
 DATA = pathlib.Path(__file__).parent / "data"
@@ -208,6 +208,7 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
     reasons = [
         *(check.not_ours({"kind": kind, "ids": "", "subsystem": ""}) for kind in ("sqrl-factory", "vendor-xdma")),
         suite.GOLDEN,
+        netv2.ON_PCIE.format("0001:01:00.0 (10ee:7011)"),
         "this host (x) is not an Acorn setup in wiring.toml: y",
         "the FPGA has not restarted since an earlier boot's check",
         GPIOD,

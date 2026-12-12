@@ -55,6 +55,10 @@ ADVICE = (
      "Nothing was found wrong with the board for this: the check plans a test it does not have, and a board "
      "fails until each of its tests exists, so it is not offered. The reason names the issue that adds the test; "
      f"once that test is in the boot check, the board's next check runs it: {ISSUES}"),
+    (r"reloading the NeTV2 under the bus can crash the Pi",
+     "The FPGA's design has a PCIe link to this Raspberry Pi, and the tests replace that design. Nothing was loaded, "
+     "and the flash was not read. Turn the Pi off, take the NeTV2 off its PCIe connection, start the Pi again, and run "
+     "the check. Do not load a design by hand in the meantime."),
     (r"unconverted: runs SQRL's factory image",
      "The Acorn still runs the image it was sold with, not the fpgas.online one, so only its PCIe link and its "
      "JTAG could be tested. It has to be converted once (the fpgas.online image loaded over JTAG, then written "

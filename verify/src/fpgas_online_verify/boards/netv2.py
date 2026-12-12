@@ -26,7 +26,19 @@ import contextlib
 from typing import ClassVar
 
 from .. import idcode
-from ..core import Problem, header_uart, host_facts, is_pi, is_pi5, peripheral_base, pin_states, restore_pins, run, tail
+from ..core import (
+    Problem,
+    header_uart,
+    host_facts,
+    is_pi,
+    is_pi5,
+    pci_devices,
+    peripheral_base,
+    pin_states,
+    restore_pins,
+    run,
+    tail,
+)
 from ..testbench import TestBoard
 
 TCK, TMS, TDI, TDO = 4, 17, 27, 22
@@ -43,6 +55,11 @@ def part_of(idcodes):
         if idcode.masked(code) in PARTS:
             return PARTS[idcode.masked(code)], code
     return None, (idcodes[0] if idcodes else None)
+
+
+XILINX = 0x10EE  # the PCIe vendor ID of every NeTV2 design of ours, and of most FPGA designs
+ON_PCIE = ("a Xilinx FPGA is on this Pi's PCIe bus, {}, and reloading the NeTV2 under the bus can crash the Pi: not "
+           "done")  # fmt: skip
 
 
 class NeTV2(TestBoard):
@@ -161,9 +178,14 @@ class NeTV2(TestBoard):
         return [*self.openfpgaloader_cable(host), "--read-dna"]
 
     @contextlib.contextmanager
-    def jtag_driven(self, runner, faults):
+    def jtag_driven(self, runner, faults, reconfigures=True):
         """The JTAG pins as pinctrl found them, put back after (an output as an input, as after the scan). Without
-        their state, nothing is driven: a Problem."""
+        their state, nothing is driven: a Problem. So too, for what reconfigures the FPGA, while it is on the Pi's
+        PCIe bus: it would vanish from the bus, which the PCIe root of a Raspberry Pi 5 does not survive (#299)."""
+        on_pcie = [d for d in pci_devices() if d["vendor"] == XILINX] if reconfigures else []
+        if on_pcie:
+            named = ", ".join(f"{d['bdf']} ({d['vendor']:04x}:{d['device']:04x})" for d in on_pcie)
+            raise Problem("error", ON_PCIE.format(named))
         try:
             saved = pin_states(runner, JTAG_GPIOS)
         except Problem as p:

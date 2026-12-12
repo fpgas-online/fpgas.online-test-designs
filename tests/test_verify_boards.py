@@ -414,6 +414,47 @@ def test_an_unknown_part_on_the_chain_is_an_error():
         NETV2.probe(_host(NETV2), runner=Runner([("init", (0, "tap/device found: 0x13636093"))]))
 
 
+NETV2_PCIE = {"bdf": "0001:01:00.0", "vendor": 0x10EE, "device": 0x7011, "subsystem_vendor": 0, "subsystem_device": 0}
+NVME = {**NETV2_PCIE, "vendor": 0x144D, "device": 0xA808}
+
+
+def _on_pcie(monkeypatch, *devices):
+    monkeypatch.setattr(netv2, "pci_devices", lambda: list(devices))
+
+
+def _reconfigures(argv):
+    """openFPGALoader replaces the design also to reach the flash; its scan and its DNA read do not."""
+    if argv[0] == "openocd":
+        return "pld load" in argv[-1]
+    return argv[0] == "openFPGALoader" and not {"--detect", "--read-dna"} & set(argv)
+
+
+def test_a_netv2_on_the_pis_pcie_is_not_reloaded_under_it(tmp_path, monkeypatch):
+    """#299: the endpoint would vanish from the bus, which the PCIe root of a Pi 5 does not survive."""
+    _on_pcie(monkeypatch, NETV2_PCIE)
+    run = Runner(flash=b"\0" * NETV2.flash_region["a7-100"])
+    report = _check(NETV2, tmp_path, _netv2_found("0x13631093"), run)
+    assert report["result"] == "error" and "0001:01:00.0 (10ee:7011)" in report["reason"]
+    assert run.calls and not [c for c in run.calls if _reconfigures(c)]
+    assert [t["result"] for t in report["tests"] if t["test"] == "jtag"] == ["pass"]
+    assert [c for c in run.calls if "--read-dna" in c]  # what reconfigures nothing is still read
+
+
+def test_another_card_on_the_pis_pcie_does_not_matter_to_a_netv2(tmp_path, monkeypatch):
+    _on_pcie(monkeypatch, NVME)
+    run = Runner(flash=b"\0" * NETV2.flash_region["a7-100"])
+    assert _passed_what_it_has(_check(NETV2, tmp_path, _netv2_found("0x13631093"), run))
+    assert [c for c in run.calls if _reconfigures(c)]
+
+
+def test_a_load_by_hand_does_not_reload_a_netv2_on_pcie_either(monkeypatch):
+    _on_pcie(monkeypatch, NETV2_PCIE)
+    monkeypatch.setattr(debug, "_live_load", lambda argv, said: pytest.fail("it was loaded"))
+    monkeypatch.setattr(debug, "run_command", Runner())
+    with pytest.raises(core.Problem, match="PCIe bus"):
+        debug._load(NETV2, ["openFPGALoader", "x.bit"])
+
+
 @pytest.mark.parametrize(("serial0", "port"), [
     ("ttyS0", "/dev/ttyS0"),  # a Pi 3 or 4 whose Bluetooth has the other UART, /dev/ttyAMA0
     ("ttyAMA0", "/dev/ttyAMA0"),  # the same, with Bluetooth off
