@@ -1894,7 +1894,7 @@ class _FirmwareTT:
         self.clock = hz
 
     def reset_project(self, putInReset):
-        pass
+        self._log.append(("sdk", "reset"))
 
     def clock_project_once(self):
         pass
@@ -1968,12 +1968,14 @@ def test_after_the_sdks_restore_the_way_out_leaves_its_pins_alone(monkeypatch):
     assert released_after(log, "OK restored") == []
 
 
-@pytest.mark.parametrize("project, put_back", [(True, "enable"), (False, "disable")])
+@pytest.mark.parametrize("project, put_back", [(True, ["enable", "reset", "reset"]),
+                                               (False, ["reset", "reset", "disable"])])  # fmt: skip
 def test_the_restore_leaves_no_project_on_when_none_was(monkeypatch, project, put_back):
     """SDK 1.2.2's own config.ini names tt_um_factory_test, which a TT03p5 does not have, so no project is on when
-    the test starts: the one the test enabled must not stay on, or the restore can never match."""
+    the test starts: the one the test enabled must not stay on, or the restore can never match. Switching it off
+    comes last: on the demo board of those chips a reset after it lets project 0 come on."""
     log = run_command_server(monkeypatch, ["sdk init", "sdk restore", "quit"], project=project)
-    assert [e for e in log if e[0] == "sdk"] == [("sdk", put_back)]
+    assert [e[1] for e in log if e[0] == "sdk"] == put_back
 
 
 def test_a_ping_or_heap_read_after_the_restore_keeps_the_sdks_pins(monkeypatch):

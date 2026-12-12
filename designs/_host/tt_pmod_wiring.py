@@ -399,14 +399,16 @@ def _sdk(args):
         t.mode = _saved_mode
         if project is not None:
             project.enable()
-        else:  # no project was on (a config.ini naming one the chip does not have, as SDK 1.2.2's does on a TT03p5)
-            t.shuttle.disable()
         _clock_stop(t)
         t.reset_project(True)
         time.sleep_ms(5)
         t.reset_project(False)
         if freq:
             t.clock_project_PWM(freq)
+        if project is None:
+            # None was on (SDK 1.2.2's config.ini names one a TT03p5 does not have). Last: on the older demo boards a
+            # reset after it would let go of the chip's enable line, and project 0 would come on.
+            t.shuttle.disable()
         now = repr(t)
         if now != was:
             _emit('ERR restore: the board was %s and is now %s' % (was, now))
