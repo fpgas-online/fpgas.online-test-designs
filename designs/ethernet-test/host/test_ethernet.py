@@ -49,9 +49,6 @@ NETMASK = "255.255.255.0"
 ATTACH_TIMEOUT_S = 60  # the BIOS tries a network boot before its first prompt
 LINK_TIMEOUT = 60  # seconds to wait for the adapter to have a link once the design is loaded
 
-# The exit for each result. fpgas-verify counts an exit of 2 as an error: the test could not run.
-EXIT = {"pass": 0, "fail": 1, "error": 2}
-
 # What the BIOS's ident must contain: the design, and the board it was built for.
 DESIGN_IDENT = "Ethernet Test SoC"
 BOARD_IDENT = {"arty": "Arty A7", "netv2": "NeTV2"}
@@ -335,7 +332,7 @@ def main(argv=None):
     if found["result"] != "pass":
         print(f"ETHERNET: {found['reason']}")
     bios_console.print_result_json(found)
-    return EXIT[found["result"]]
+    return bios_console.EXIT[found["result"]]
 
 
 if __name__ == "__main__":

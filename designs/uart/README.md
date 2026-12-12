@@ -45,8 +45,9 @@ RESULT_JSON {"test": "uart", "board": "netv2", "result": "pass", "ident": "...",
              "echo_bytes": 95, "echo_errors": 0}
 ```
 
-A failure adds `"reason"`. A port that cannot be opened, or that fails during the test, is a `fail` with
-that `reason`: the line is always printed. The line before it, `UART: <why>`, is the reason the boot check
+A failure adds `"reason"`. A port that cannot be opened, or that fails during the test, is an `error` with
+that `reason`, and the
+script exits 2. The line before it, `UART: <why>`, is the reason the boot check
 shows.
 
 ## Directory Structure

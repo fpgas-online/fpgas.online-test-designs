@@ -172,6 +172,9 @@ class FirmwarePort:
         self.timeout = None
         self.now = 0.0
 
+    def close(self):
+        pass
+
     def clock(self):
         return self.now
 

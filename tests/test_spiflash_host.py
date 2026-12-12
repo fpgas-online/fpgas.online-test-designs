@@ -164,7 +164,7 @@ def test_a_port_that_cannot_be_opened_still_ends_with_a_result(capsys, monkeypat
         raise OSError(2, "No such file or directory", port)
 
     monkeypatch.setattr(bios_console, "open_port", opener)
-    assert test_spiflash.main(["--port", "/dev/ttyUSB9", "--board", "arty"]) == 1
+    assert test_spiflash.main(["--port", "/dev/ttyUSB9", "--board", "arty"]) == 2
     found = result_json(capsys.readouterr().out)
-    assert found["result"] == "fail"
+    assert found["result"] == "error"
     assert "/dev/ttyUSB9" in found["reason"]

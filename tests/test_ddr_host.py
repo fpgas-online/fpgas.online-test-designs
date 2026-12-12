@@ -27,8 +27,8 @@ def run(fake, board="netv2"):
 
 def test_a_failure_is_one_ddr_line_for_the_boot_check(capsys, monkeypatch):
     fake = FakeBios(ddr_replies("netv2", good=False))
-    monkeypatch.setattr(test_ddr, "open_port", lambda port, baud, timeout: fake)
-    monkeypatch.setattr(test_ddr.time, "monotonic", fake.clock)
+    monkeypatch.setattr(bios_console, "open_port", lambda port, baud: fake)
+    monkeypatch.setattr(bios_console.time, "monotonic", fake.clock)
     assert test_ddr.main(["--port", "/dev/ttyAMA0", "--board", "netv2"]) == 1
     out = capsys.readouterr().out
     (said,) = [line for line in out.splitlines() if line.startswith("DDR: ")]
@@ -252,12 +252,12 @@ def test_parse_word_reads_the_dump_little_endian():
 def test_main_prints_one_result_json_line_and_exits_by_the_result(capsys, monkeypatch):
     fakes = []
 
-    def opener(port, baud, timeout):
+    def opener(port, baud):
         fakes.append(FakeDdrBios("netv2", good=not fakes))
         return fakes[-1]
 
-    monkeypatch.setattr(test_ddr, "open_port", opener)
-    monkeypatch.setattr(test_ddr.time, "monotonic", lambda: fakes[-1].now)
+    monkeypatch.setattr(bios_console, "open_port", opener)
+    monkeypatch.setattr(bios_console.time, "monotonic", lambda: fakes[-1].now)
     assert test_ddr.main(["--port", "/dev/ttyAMA0", "--board", "netv2"]) == 0
     out = capsys.readouterr().out
     assert "RESULT: PASS" in out
@@ -272,13 +272,13 @@ def test_main_prints_one_result_json_line_and_exits_by_the_result(capsys, monkey
 
 
 def test_a_port_that_cannot_be_opened_still_ends_with_a_result(capsys, monkeypatch):
-    def opener(port, baud, timeout):
+    def opener(port, baud):
         raise OSError(2, "No such file or directory", port)
 
-    monkeypatch.setattr(test_ddr, "open_port", opener)
-    assert test_ddr.main(["--port", "/dev/ttyUSB9", "--board", "arty"]) == 1
+    monkeypatch.setattr(bios_console, "open_port", opener)
+    assert test_ddr.main(["--port", "/dev/ttyUSB9", "--board", "arty"]) == 2
     found = result_json(capsys.readouterr().out)
-    assert found["result"] == "fail"
+    assert found["result"] == "error"
     assert "/dev/ttyUSB9" in found["reason"]
 
 
@@ -292,11 +292,11 @@ def test_a_port_that_dies_mid_test_still_ends_with_a_result(capsys, monkeypatch)
         return read(size)
 
     fake.read = dying_read
-    monkeypatch.setattr(test_ddr, "open_port", lambda port, baud, timeout: fake)
-    monkeypatch.setattr(test_ddr.time, "monotonic", lambda: fake.now)
-    assert test_ddr.main(["--port", "/dev/ttyUSB1", "--board", "arty"]) == 1
+    monkeypatch.setattr(bios_console, "open_port", lambda port, baud: fake)
+    monkeypatch.setattr(bios_console.time, "monotonic", lambda: fake.now)
+    assert test_ddr.main(["--port", "/dev/ttyUSB1", "--board", "arty"]) == 2
     found = result_json(capsys.readouterr().out)
-    assert found["result"] == "fail"
+    assert found["result"] == "error"
     assert "Input/output error" in found["reason"]
     assert found["commands"] == ["ident", "mem_list", "sdram_init"]
 
@@ -308,10 +308,10 @@ def test_a_port_that_dies_before_the_prompt_still_ends_with_a_result(capsys, mon
         raise OSError(5, "Input/output error")
 
     fake.read = dead_read
-    monkeypatch.setattr(test_ddr, "open_port", lambda port, baud, timeout: fake)
-    assert test_ddr.main(["--port", "/dev/ttyUSB1", "--board", "arty"]) == 1
+    monkeypatch.setattr(bios_console, "open_port", lambda port, baud: fake)
+    assert test_ddr.main(["--port", "/dev/ttyUSB1", "--board", "arty"]) == 2
     found = result_json(capsys.readouterr().out)
-    assert found["result"] == "fail"
+    assert found["result"] == "error"
     assert "Input/output error" in found["reason"]
 
 
@@ -325,9 +325,86 @@ def test_a_port_that_dies_on_the_first_command_still_ends_with_a_result(capsys, 
         return read(size)
 
     fake.read = dying_read
-    monkeypatch.setattr(test_ddr, "open_port", lambda port, baud, timeout: fake)
-    monkeypatch.setattr(test_ddr.time, "monotonic", lambda: fake.now)
-    assert test_ddr.main(["--port", "/dev/ttyUSB1", "--board", "arty"]) == 1
+    monkeypatch.setattr(bios_console, "open_port", lambda port, baud: fake)
+    monkeypatch.setattr(bios_console.time, "monotonic", lambda: fake.now)
+    assert test_ddr.main(["--port", "/dev/ttyUSB1", "--board", "arty"]) == 2
     found = result_json(capsys.readouterr().out)
-    assert found["result"] == "fail"
+    assert found["result"] == "error"
     assert "during `ident`" in found["reason"]
+
+
+# -- a script that always ends, and says why ------------------------------------------------------------------
+
+
+def _main(monkeypatch, capsys, fake, *more):
+    monkeypatch.setattr(bios_console, "open_port", lambda port, baud: fake)
+    monkeypatch.setattr(bios_console.time, "monotonic", fake.clock)
+    rc = test_ddr.main(["--port", "/dev/ttyUSB1", "--board", "arty", *more])
+    out = capsys.readouterr().out
+    (reason,) = [line for line in out.splitlines() if line.startswith("DDR: ")] or [None]
+    return rc, reason, result_json(out)
+
+
+def test_a_call_that_never_returns_is_ended_by_the_script_s_own_limit(monkeypatch, capsys):
+    import time
+
+    fake = FakeDdrBios("arty")
+    fake.write = lambda data: time.sleep(30)
+    monkeypatch.setattr(bios_console, "SCRIPT_LIMIT_S", 1)
+    rc, reason, found = _main(monkeypatch, capsys, fake)
+    assert rc == 2 and reason == "DDR: the test did not finish within 1 s" and found["result"] == "error"
+
+
+def test_the_script_ends_before_the_boot_check_kills_it():
+    from fpgas_online_verify import testbench
+
+    assert test_ddr.RUN_LIMIT_S < bios_console.SCRIPT_LIMIT_S < testbench.TEST_TIMEOUT
+
+
+def test_a_port_that_fails_to_close_does_not_lose_the_result(monkeypatch, capsys):
+    fake = FakeDdrBios("arty")
+
+    def close():
+        raise OSError(5, "Input/output error")
+
+    fake.close = close
+    rc, reason, found = _main(monkeypatch, capsys, fake)
+    assert rc == 0 and reason is None and found["result"] == "pass"
+
+
+def test_a_fault_in_the_script_is_an_error_not_the_memory_s_failure(monkeypatch, capsys):
+    monkeypatch.setattr(test_ddr, "parse_leveling", lambda reply: {}["none"])
+    rc, reason, found = _main(monkeypatch, capsys, FakeDdrBios("arty"))
+    assert rc == 2 and reason == "DDR: the test itself failed: KeyError: 'none'" and found["result"] == "error"
+
+
+def test_a_long_timeout_does_not_outlast_the_run_limit(monkeypatch, capsys):
+    fake = FakeBios(silent=True)
+    rc, reason, _found = _main(monkeypatch, capsys, fake, "--timeout", "9999")
+    assert rc == 1 and "no BIOS prompt within 270 s" in reason and fake.now < bios_console.SCRIPT_LIMIT_S
+
+
+def test_memory_faults_found_before_the_uart_failed_are_still_a_failure():
+    fake = FakeDdrBios("netv2", declared=256 * MIB, real=512 * MIB)
+    read = fake.read
+
+    def dying_read(size=1):
+        if "sdram_init" in fake.commands:
+            raise OSError(5, "Input/output error")
+        return read(size)
+
+    fake.read = dying_read
+    found = run(fake)
+    assert found["result"] == "fail"
+    assert "the design has 256 MiB" in found["reason"] and "the UART failed during `sdram_init`" in found["reason"]
+
+
+def test_the_speeds_are_read_in_whatever_unit_the_bios_prints():
+    assert test_ddr.parse_speed(["Write speed: 512.0KiB/s", "Read speed: 1.0GiB/s"]) == {
+        "write_mib_per_s": 0.5, "read_mib_per_s": 1024.0}  # fmt: skip
+    assert test_ddr.parse_speed(["Write speed: 27.2MiB/s"]) == {"write_mib_per_s": 27.2}
+
+
+def test_an_old_log_that_ends_with_a_prompt_does_not_stand_in_for_a_silent_board():
+    found = run(FakeBios(silent=True, stale=lines("Memtest OK") + PROMPT))
+    assert found["result"] == "fail" and "no BIOS prompt" in found["reason"]

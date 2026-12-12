@@ -47,8 +47,8 @@ RESULT_JSON {"test": "spiflash", "board": "netv2", "result": "pass", "ident": ".
 ```
 
 A failure adds `"reason"`. `capacity_bytes` is given only where the ID's third byte is the size's log2. A
-port that cannot be opened, or that fails during the test, is a `fail` with that `reason`: the line is
-always printed. The script can be started before or after the design is loaded: `--timeout` is how long it
+port that cannot be opened, or that fails during the test, is an `error` with that `reason`, and the
+script exits 2. The script can be started before or after the design is loaded: `--timeout` is how long it
 waits for the prompt.
 
 ## Key Files

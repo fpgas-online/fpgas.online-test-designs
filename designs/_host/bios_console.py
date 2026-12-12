@@ -16,6 +16,7 @@ escape sequences are taken out.
 
 import json
 import re
+import signal
 import time
 
 PROMPT = "litex>"
@@ -25,6 +26,11 @@ READ_S = 0.2  # one read's timeout while waiting for a prompt
 ATTACH_STEP_S = 2.0  # how long a newline is given to bring a prompt before the next one is sent
 ATTACH_TIMEOUT_S = 30.0  # the BIOS waits a few seconds for a serial boot before its first prompt
 COMMAND_TIMEOUT_S = 10.0
+# A whole script's time limit: the boot check kills a test after 300 s (testbench.TEST_TIMEOUT), and a killed test
+# says nothing. This is for a call that never returns (a wedged USB serial adapter).
+SCRIPT_LIMIT_S = 285
+WRITE_TIMEOUT_S = 5
+EXIT = {"pass": 0, "fail": 1, "error": 2}  # error: the test could not be made, which says nothing about the board
 DRAIN_S = 5.0  # a port that never goes quiet (noise, a design printing without end) is drained this long
 ECHO_TIMEOUT_S = 1.0  # how long one typed byte is given to come back
 
@@ -37,53 +43,86 @@ class NoPrompt(Exception):
         self.output = output
 
 
+class TimeLimit(Exception):
+    """The script ran for SCRIPT_LIMIT_S."""
+
+
 def strip_ansi(text):
     return ANSI_RE.sub("", text)
 
 
 def print_result_json(fields):
-    """The script's result as one machine-readable line, for fpgas-verify: RESULT_JSON {...}"""
+    """The script's whole result as one machine-readable line: RESULT_JSON {...}"""
     print("RESULT_JSON " + json.dumps(fields, sort_keys=True), flush=True)
+
+
+def parse_ident(reply):
+    """The SoC's identifier in the reply to `ident` (SoCCore's ident plus the build time), or None without one."""
+    for line in reply:
+        if line.startswith("Ident:"):
+            return line[len("Ident:") :].strip()
+    return None
 
 
 def open_port(port, baud):
     import serial
 
-    return serial.Serial(port, baud, timeout=1)
+    return serial.Serial(port, baud, timeout=1, write_timeout=WRITE_TIMEOUT_S)
+
+
+def _time_limit(signum, frame):
+    raise TimeLimit(f"the test did not finish within {SCRIPT_LIMIT_S} s")
+
+
+def _run(found, port, baud, run):
+    """run(BiosConsole) on the open port: its result's fields, or `found` with why there is none."""
+    try:
+        ser = open_port(port, baud)
+    except (OSError, ImportError) as e:  # no such port, port in use, no pyserial
+        return {**found, "result": "error", "reason": f"cannot open {port}: {e}"}
+    try:
+        return run(BiosConsole(ser, clock=time.monotonic))
+    except OSError as e:  # the port went away (pyserial's SerialException is one)
+        return {**found, "result": "error", "reason": f"the UART failed: {e}"}
+    finally:
+        try:
+            ser.close()
+        except OSError as e:  # the result is already known
+            print(f"closing {port} failed: {e}")
 
 
 def run_script(test, title, board, port, baud, run):
     """A host test script's main: open the port, run(BiosConsole) -> the result's fields, report, exit code.
 
-    Whatever happens to the port, the output ends with RESULT: PASS or FAIL and the RESULT_JSON line, and a failure
-    with one line that says why, "<TEST>: <why>" (the boot check's reason: `says` in its boards/*.py)."""
+    Whatever happens, the output ends with a RESULT line and the RESULT_JSON line, and one that did not pass with a
+    line that says why, "<TEST>: <why>" (the boot check's reason: `says` in its boards/*.py). The exit code is
+    EXIT's."""
     print(f"Opening {port} at {baud} baud...")
     print(f"Board: {board}")
     print()
-    found = {"test": test, "board": board, "result": "fail"}
+    found = {"test": test, "board": board}
+    before = signal.signal(signal.SIGALRM, _time_limit)
+    signal.alarm(SCRIPT_LIMIT_S)
     try:
-        ser = open_port(port, baud)
-    except (OSError, ImportError) as e:  # no such port, port in use, no pyserial
-        found["reason"] = f"cannot open {port}: {e}"
-        print(f"FAIL: {found['reason']}")
-    else:
-        try:
-            found = run(BiosConsole(ser, clock=time.monotonic))
-        except OSError as e:  # the port went away (pyserial's SerialException is one)
-            found["reason"] = f"the UART failed: {e}"
-            print(f"FAIL: {found['reason']}")
-        finally:
-            close = getattr(ser, "close", None)
-            if close:
-                close()
+        found = _run(found, port, baud, run)
+    except TimeLimit as e:
+        found = {**found, "result": "error", "reason": str(e)}
+    except Exception as e:  # a fault in the script itself is not the board's
+        found = {**found, "result": "error", "reason": f"the test itself failed: {type(e).__name__}: {e}"}
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, before)
     print()
     if found["result"] == "pass":
         print(f"RESULT: PASS — {title} completed successfully")
-    else:
+    elif found["result"] == "fail":
         print(f"RESULT: FAIL — {title} had failures")
+    else:
+        print(f"RESULT: ERROR — {title} could not be made")
+    if found["result"] != "pass":
         print(f"{test.upper()}: {found['reason']}")
     print_result_json(found)
-    return 0 if found["result"] == "pass" else 1
+    return EXIT[found["result"]]
 
 
 class BiosConsole:
@@ -112,7 +151,7 @@ class BiosConsole:
         while self.clock() < deadline:
             # One byte, or all that is already waiting: a read for more would sit out its whole timeout
             # after a short reply.
-            chunk = self.ser.read(max(1, getattr(self.ser, "in_waiting", 0)))
+            chunk = self.ser.read(max(1, self.ser.in_waiting))
             if not chunk:
                 continue
             data += chunk
@@ -184,7 +223,4 @@ class BiosConsole:
 
     def ident(self):
         """The SoC's identifier (SoCCore's ident plus the build time), or None if the BIOS has none."""
-        for line in self.command("ident"):
-            if line.startswith("Ident:"):
-                return line[len("Ident:") :].strip()
-        return None
+        return parse_ident(self.command("ident"))
