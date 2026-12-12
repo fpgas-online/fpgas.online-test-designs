@@ -75,17 +75,35 @@ def stale(files, out):
     """What in `out` is not what the generator produces now, as a sorted list of lines; empty when current.
 
     `files` is {file name: text}: every .svg and .md the generator writes. A file that differs or is
-    missing is stale, so is an .svg, .md or .png in `out` that the generator no longer writes (a PNG is
-    written for each SVG), and so is a PNG whose SVG has changed since render.py rendered it
-    (png-sources.sha256 records what it rendered from).
+    missing is stale, and so is an .svg, .md or .png in `out` that the generator no longer writes (a PNG is
+    written for each SVG). stale_pngs() adds what is wrong with the PNGs.
     """
     found = [f for f, text in files.items() if not (out / f).exists() or (out / f).read_text() != text]
     found += [f"{p.name} (the generator no longer writes it)" for p in unwanted(files, out)]
-    rendered = (out / "png-sources.sha256").read_text() if (out / "png-sources.sha256").exists() else ""
-    for f, text in files.items():
-        if f.endswith(".svg") and f"{hashlib.sha256(text.encode()).hexdigest()}  {f}" not in rendered.splitlines():
-            found.append(f"{f[:-4]}.png (rendered from an older {f}; run render.py)")
-    return sorted(found)
+    return sorted(found + stale_pngs(files, out))
+
+
+def stale_pngs(files, out):
+    """What is wrong with the PNGs in `out`, a line each: png-sources.sha256 (chrome.render_directory) must hold the
+    hash of every SVG of `files` and of the PNG rendered from it, and the committed PNG must be that file."""
+    listed = out / "png-sources.sha256"
+    recorded = {}
+    for line in listed.read_text().splitlines() if listed.exists() else ():
+        digest, name = line.split()
+        recorded[name] = digest
+    svgs = [f for f in files if f.endswith(".svg")]
+    bad = []
+    for svg in svgs:
+        png = svg[:-4] + ".png"
+        if recorded.get(svg) != hashlib.sha256(files[svg].encode()).hexdigest():
+            bad.append(f"{png} (rendered from an older {svg}; run render.py)")
+        elif not (out / png).exists():
+            bad.append(f"{png} (missing; run render.py)")
+        elif recorded.get(png) != hashlib.sha256((out / png).read_bytes()).hexdigest():
+            bad.append(f"{png} (not the file render.py wrote; run render.py)")
+    expected = {svg[:-4] + ".png" for svg in svgs}
+    unknown = sorted(recorded.keys() - expected - set(svgs))
+    return bad + [f"png-sources.sha256 (lists {name}, which is no drawing; run render.py)" for name in unknown]
 
 
 def unwanted(files, out):

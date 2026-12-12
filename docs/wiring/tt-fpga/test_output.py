@@ -17,7 +17,10 @@ def current(tmp_path):
     for name, text in FILES.items():
         (tmp_path / name).write_text(text)
     (tmp_path / "a.png").write_bytes(b"png")
-    (tmp_path / "png-sources.sha256").write_text(f"{hashlib.sha256(b'<svg/>').hexdigest()}  a.svg\n")
+    hashes = {"a.svg": b"<svg/>", "a.png": b"png"}
+    (tmp_path / "png-sources.sha256").write_text(
+        "".join(f"{hashlib.sha256(data).hexdigest()}  {name}\n" for name, data in hashes.items())
+    )
 
 
 def test_a_current_directory_is_not_stale(tmp_path):

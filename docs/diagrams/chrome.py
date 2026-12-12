@@ -70,8 +70,8 @@ def render_svg(svg_path, png_path, profile):
 
 
 def render_directory(out):
-    """Every SVG in the directory `out` as a PNG beside it, and png-sources.sha256: the hash of the SVG each PNG was
-    rendered from, which `gen.py --check` (generated.py) holds the PNGs to."""
+    """Every SVG in the directory `out` as a PNG beside it, and png-sources.sha256: the hash of each PNG and of the SVG
+    it was rendered from, which `gen.py --check` (generated.py) holds the PNGs to."""
     browser()  # stops here, with its message, if there is no browser
     profile = new_profile(out.parent)  # Chrome's own files: removed below
     sources = []
@@ -79,7 +79,7 @@ def render_directory(out):
         for svg in sorted(out.glob("*.svg")):
             png = svg.with_suffix(".png")
             width, height = render_svg(svg, png, profile)
-            sources.append(f"{hashlib.sha256(svg.read_bytes()).hexdigest()}  {svg.name}\n")
+            sources += [f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in (svg, png)]
             print(png.name, f"{width} x {height}", png.stat().st_size)
     finally:
         shutil.rmtree(profile)

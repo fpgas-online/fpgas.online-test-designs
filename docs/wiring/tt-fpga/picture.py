@@ -156,7 +156,7 @@ def draw(w, name):
         raise SystemExit("picture.py is laid out for three headers and three ports")
 
     sh.text(left, 40, f"Tiny Tapeout FPGA demo board to Pmod HAT: {title_end}", 22, "bold")
-    cables = "Three ribbon cables, 3.3 V pins 6 and 12 expected not connected (not checked); one USB-C cable."
+    cables = "Three ribbon cables and one USB-C cable. The ribbons should not join pins 6 and 12 (3.3 V): not checked."
     sh.text(left, 66, cables, SMALLEST, fill=MUTED)
 
     sh.rect(left, board_top, right - left, board_bottom - board_top, fill=BOARD_FILL, stroke=INK, sw=2, rx=10)
