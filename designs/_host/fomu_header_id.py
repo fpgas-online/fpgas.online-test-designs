@@ -40,6 +40,7 @@ reading. Requirements: python3-libgpiod (v1.6+ or v2.x).
 
 import json
 import pathlib
+import signal
 import sys
 import time
 
@@ -82,17 +83,17 @@ class Lines:
         self.v2 = hasattr(gpiod, "request_lines")
         self.outputs = {}  # gpio -> level, the lines driven now
         if self.v2:
-            self.request = gpiod.request_lines(chip_path, consumer=CONSUMER, config=self._config())
+            self.request = gpiod.request_lines(chip_path, consumer=CONSUMER, config=self._config({}))
         else:
             self.chip = gpiod.Chip(chip_path)
             self.lines = {g: self.chip.get_line(g) for g in self.gpios}
             for line in self.lines.values():
                 line.request(consumer=CONSUMER, type=gpiod.LINE_REQ_DIR_IN)
 
-    def _config(self):
+    def _config(self, outputs):
         inp = gpiod.LineSettings(direction=gpiod.line.Direction.INPUT)
-        config = {g: inp for g in self.gpios if g not in self.outputs}
-        for g, level in self.outputs.items():
+        config = {g: inp for g in self.gpios if g not in outputs}
+        for g, level in outputs.items():
             value = gpiod.line.Value.ACTIVE if level else gpiod.line.Value.INACTIVE
             config[g] = gpiod.LineSettings(direction=gpiod.line.Direction.OUTPUT, output_value=value)
         return config
@@ -100,23 +101,17 @@ class Lines:
     def output(self, gpio, level):
         self.outputs[gpio] = level
         if self.v2:
-            self.request.reconfigure_lines(self._config())
+            self.request.reconfigure_lines(self._config(self.outputs))
         else:
             self.lines[gpio].set_direction_output(level)
 
     def input(self, gpio):
         """`gpio` an input; it stays in `outputs`, as driven, unless that worked."""
         if self.v2:
-            level = self.outputs.pop(gpio, None)
-            try:
-                self.request.reconfigure_lines(self._config())
-            except OSError:
-                if level is not None:
-                    self.outputs[gpio] = level
-                raise
+            self.request.reconfigure_lines(self._config({g: v for g, v in self.outputs.items() if g != gpio}))
         else:
             self.lines[gpio].set_direction_input()
-            self.outputs.pop(gpio, None)
+        self.outputs.pop(gpio, None)
 
     def set(self, gpio, level):
         self.outputs[gpio] = level
@@ -266,6 +261,37 @@ def header_chip():
     raise OSError("no GPIO chip with a Raspberry Pi header's label")
 
 
+class Stopped(Exception):
+    """SIGTERM or Ctrl-C arrived while the Pi's pins were changed."""
+
+
+def then_put_back(body, put_back):
+    """body(), then put_back(), also when SIGTERM (the check is being stopped) or Ctrl-C ends body: that is raised
+    in it once, as Stopped, and put_back is not cut short by another."""
+    stops = (signal.SIGTERM, signal.SIGINT)
+
+    def ignore():
+        for sig in stops:
+            signal.signal(sig, signal.SIG_IGN)
+
+    def stop(signum, frame):
+        ignore()
+        raise Stopped(f"signal {signum}")
+
+    before = {sig: signal.signal(sig, stop) for sig in stops}
+    try:
+        try:
+            return body()
+        finally:
+            ignore()
+    finally:  # its own: a stop that lands before ignore() has ended the block above
+        try:
+            put_back()
+        finally:
+            for sig, handler in before.items():
+                signal.signal(sig, handler)
+
+
 def main():
     if gpiod is None:
         print("fomu-header-error: python3-libgpiod (the gpiod module) is not installed")
@@ -275,17 +301,23 @@ def main():
     except OSError as e:
         print(f"fomu-header-error: the header's GPIO lines could not be taken: {e}")
         return 2
-    faults, reading = [], None
+    faults, left, reading = [], [], None
+
+    def close():
+        try:
+            pins.close()
+        except OSError as e:
+            faults.append(f"the lines could not all be given back: {e}")
+            left.append(str(e))
+
     try:
-        reading = identify(pins)
-    except Exception as e:  # whatever it was, the lines are still given back below, and it is said
-        faults.append(f"the reading failed: {type(e).__name__}: {e}")
-    try:
-        pins.close()
-    except OSError as e:
-        faults.append(f"the lines could not all be given back: {e}")
+        reading = then_put_back(lambda: identify(pins), close)
+    except Exception as e:  # whatever it was, the lines have been given back, and it is said
+        faults.insert(0, f"the reading failed: {type(e).__name__}: {e}")
     if faults:
         print("fomu-header-error: " + "; ".join(faults))
+        if left:
+            print("Not put back: " + "; ".join(left))  # a stopped check reports this line (core.end)
         return 2
     print("fomu-header: " + json.dumps(reading, sort_keys=True))
     return 0

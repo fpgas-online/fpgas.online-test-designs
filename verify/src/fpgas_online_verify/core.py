@@ -185,18 +185,30 @@ def stop_grace(argv):
     return SCRIPT_GRACE if argv[0] == sys.executable else TOOL_GRACE
 
 
+NOT_PUT_BACK = "Not put back:"  # how a host script starts the line that says what it could not put back
+
+
 def end(child, argv):
     """End a child that still runs, because the check is being stopped, and wait until it has: SIGTERM, its grace,
     then SIGKILL. It must not drive anything once the check starts to put things back. Raises nothing: what the child
-    did wrong must not take the stop's place."""
+    did wrong must not take the stop's place. What a host script says it could not put back ("Not put back: ..."), or
+    that it was killed before it had, is kept for the report."""
+    script, grace = argv[0] == sys.executable, stop_grace(argv)
     try:
         with contextlib.suppress(Exception):
             child.terminate()  # nothing when it has ended
-            child.communicate(timeout=stop_grace(argv))  # its output is read on, or a full pipe would hold it up
+            said = child.communicate(timeout=grace)[0]  # read on, or a full pipe would hold the child up
+            said = said.decode(errors="replace") if isinstance(said, bytes) else said or ""
+            if script:
+                keep_if_stopped([f"not put back: {line.removeprefix(NOT_PUT_BACK).strip()}"
+                                 for line in said.splitlines() if line.startswith(NOT_PUT_BACK)])  # fmt: skip
     finally:  # also when a second Ctrl-C ends the wait
         with contextlib.suppress(Exception):
             if child.poll() is None:
                 child.kill()
+                if script:
+                    keep_if_stopped([f"{pathlib.Path(argv[1]).name} had not ended after {grace} s and was killed: "
+                                     "what it changed may not be put back"])  # fmt: skip
                 child.wait(END_REAP)
 
 
@@ -227,15 +239,19 @@ def run(argv, timeout, **kw):
         p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
     except FileNotFoundError:
         raise Problem("error", f"{argv[0]} is not installed") from None
-    with p:
-        try:
-            out, err = finish(p, argv, timeout)
-        except subprocess.TimeoutExpired as e:
-            p.kill()
-            out = e.stdout or b""
-            out = out.decode(errors="replace") if isinstance(out, bytes) else out
-            why = f"{pathlib.Path(argv[0]).name} did not finish within {timeout} s: {out[-500:]}"
-            raise Problem("fail", why) from None
+    try:
+        out, err = finish(p, argv, timeout)
+    except subprocess.TimeoutExpired as e:
+        p.kill()
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            p.wait(END_REAP)
+        out = e.stdout or b""
+        out = out.decode(errors="replace") if isinstance(out, bytes) else out
+        why = f"{pathlib.Path(argv[0]).name} did not finish within {timeout} s: {out[-500:]}"
+        raise Problem("fail", why) from None
+    finally:  # not `with p`, which would wait without limit
+        p.stdout.close()
+        p.stderr.close()
     return p.returncode, out + err
 
 

@@ -66,6 +66,140 @@ def test_a_stopped_check_lets_its_host_script_put_back_what_it_changed(tmp_path)
     assert (tmp_path / "restored").exists()
 
 
+def _host_script(tmp_path, monkeypatch, path, changes, *args):
+    """The argv of a real host script, with `changes` made to it first (what a Pi has and this machine does not),
+    and a pinctrl that notes what it is told: GPIO15 is the UART's receive pin."""
+    pinctrl = tmp_path / "pinctrl"
+    pinctrl.write_text(f"""#!{sys.executable}
+import pathlib, sys
+with open(pathlib.Path(__file__).with_name("told"), "a") as f:
+    print(*sys.argv[1:], file=f)
+if sys.argv[1] == "get":
+    print("15: a0    pu | hi // GPIO15 = RXD0")
+elif pathlib.Path(__file__).with_name("broken").exists():
+    sys.exit("no such pin")
+""")
+    pinctrl.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
+    driver = tmp_path / "script.py"
+    driver.write_text(f"""
+import importlib.util, pathlib, sys, time
+spec = importlib.util.spec_from_file_location("script", {str(pathlib.Path(__file__).parents[1] / path)!r})
+script = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(script)
+here = pathlib.Path({str(tmp_path)!r})
+def wait():
+    (here / "up").touch()
+    time.sleep(30)
+{changes}
+sys.exit(script.main())
+""")
+    return [sys.executable, str(driver), *args]
+
+
+PIN_ID = """
+script.detect_gpio_chip = lambda: "/dev/gpiochip0"
+script.scan_gpios = lambda *a: wait()
+"""
+
+
+def test_a_stopped_wiring_scan_gives_the_uart_its_pin_back(tmp_path, monkeypatch):
+    argv = _host_script(tmp_path, monkeypatch, "designs/pmod-pin-id/host/identify_pmod_pins.py", PIN_ID,
+                        "--gpios", "15", "--no-unload")  # fmt: skip
+    _stop_when_up(tmp_path)
+    with _stops():
+        core.run(argv, 20)
+    assert (tmp_path / "told").read_text().splitlines() == ["get 15", "set 15 a0"]
+
+
+def test_a_stopped_wiring_scan_that_cannot_give_the_pin_back_is_in_the_report(tmp_path, monkeypatch):
+    (tmp_path / "broken").touch()
+    argv = _host_script(tmp_path, monkeypatch, "designs/pmod-pin-id/host/identify_pmod_pins.py", PIN_ID,
+                        "--gpios", "15", "--no-unload")  # fmt: skip
+    _stop_when_up(tmp_path)
+    said = _stopped_in(monkeypatch, tmp_path, lambda: core.run(argv, 20))
+    assert said == f"{core.STOPPED}; not put back: GPIO15 could not be set to a0: no such pin"
+
+
+# libgpiod 1.6, as far as the script uses it. The stop comes while the flash is being read.
+FOMU_HEADER = """
+import types
+driven = {}
+def note(*what):
+    with open(here / "lines", "a") as f:
+        print(*what, file=f)
+class Line:
+    def __init__(self, gpio):
+        self.gpio = gpio
+    def request(self, **kw):
+        pass
+    def release(self):
+        note("released", self.gpio, *sorted(driven))
+    def set_direction_output(self, level):
+        driven[self.gpio] = level
+    def set_direction_input(self):
+        driven.pop(self.gpio, None)
+        note("input", self.gpio)
+    def set_value(self, level):
+        if self.gpio == script.CLK:
+            wait()
+    def get_value(self):
+        return 0 if driven.get(script.CRESET) == 0 else 1
+script.gpiod = types.SimpleNamespace(LINE_REQ_DIR_IN=0, Chip=lambda path: types.SimpleNamespace(
+    get_line=Line, close=lambda: None))
+script.header_chip = lambda: "/dev/gpiochip0"
+"""
+
+
+def test_a_stopped_reading_of_the_fomus_header_lets_go_of_every_line_the_reset_last(tmp_path, monkeypatch):
+    argv = _host_script(tmp_path, monkeypatch, "designs/_host/fomu_header_id.py", FOMU_HEADER)
+    _stop_when_up(tmp_path)
+    with _stops():
+        core.run(argv, 20)
+    said = [line.split() for line in (tmp_path / "lines").read_text().splitlines()]
+    inputs = [int(gpio) for what, gpio, *_ in said if what == "input"]
+    assert set(inputs) == {8, 10, 11, 24, 25, 27} and inputs[-1] == 27
+    assert [rest for what, _, *rest in said if what == "released"] == [[]] * 8  # nothing driven any more
+
+
+SAYS_WHAT_IT_LEFT = PUTS_BACK.replace("    sys.exit(2)", """    print("Not put back: GPIO11 could not be set to ip")
+    sys.exit(2)""")
+
+
+def test_what_a_stopped_script_could_not_put_back_is_in_the_report(tmp_path, monkeypatch):
+    _stop_when_up(tmp_path)
+    said = _stopped_in(monkeypatch, tmp_path, lambda: core.run([sys.executable, "-c", SAYS_WHAT_IT_LEFT, tmp_path], 20))
+    assert said == f"{core.STOPPED}; not put back: GPIO11 could not be set to ip"
+
+
+def test_a_script_that_had_to_be_killed_is_in_the_report_of_a_stopped_check(tmp_path, monkeypatch):
+    monkeypatch.setattr(core, "SCRIPT_GRACE", 0.2)
+    script = tmp_path / "deaf.py"
+    script.write_text(DEAF)
+    _stop_when_up(tmp_path)
+    said = _stopped_in(monkeypatch, tmp_path, lambda: core.run([sys.executable, script, tmp_path], 20))
+    assert said == (f"{core.STOPPED}; deaf.py had not ended after 0.2 s and was killed: "
+                    "what it changed may not be put back")  # fmt: skip
+
+
+def test_a_program_that_cannot_be_killed_does_not_hold_the_check(monkeypatch):
+    """One stuck in the kernel stays after SIGKILL: here one whose kill does nothing."""
+    monkeypatch.setattr(core, "END_REAP", 0.2)
+    started = []
+
+    class Stuck(subprocess.Popen):
+        def kill(self):
+            started.append(self)
+
+    monkeypatch.setattr(core.subprocess, "Popen", Stuck)
+    before = time.monotonic()
+    with pytest.raises(core.Problem, match="did not finish within"):
+        core.run(["sleep", "3"], 0.2)
+    assert time.monotonic() - before < 2
+    started[0].terminate()
+    started[0].wait()
+
+
 @pytest.mark.parametrize("call", [core.run, pi_identity.run_apart])
 def test_a_program_that_ignores_the_stop_is_killed_and_has_ended_before_the_putting_back(tmp_path, monkeypatch, call):
     """OpenOCD ignores SIGTERM during a load: it must not drive the pins again after they are put back."""

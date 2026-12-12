@@ -2560,6 +2560,8 @@ TIME_LIMIT = 90
 # it sent), resync 5 s, mem 5 s, sdk restore 30 s, leaving the command server 6 s; putting the Pi back: 22 pinctrl
 # calls at PINCTRL_TIMEOUT (44 s) and 6 commands at COMMAND_TIMEOUT (30 s). Then, only if the board was not put
 # back, the SDK fallback, at most FALLBACK_SECONDS.
+# Closing the port may wait for output the board never took (30 s by Linux's default). It is not in the sum: a write
+# to such a board gives up after WRITE_TIMEOUT, so "sdk restore" then takes seconds, not its 30 s.
 TEARDOWN_SECONDS = 10 + 5 + 5 + 30 + 6 + 22 * 2 + 6 * 5
 FALLBACK_SECONDS = 75
 # Lines a reader of the boot report needs, which keeps only the end of the output: said again after the report.
@@ -2666,7 +2668,10 @@ def main(argv=None):
 
                 except ProtocolError as e:
                     board_back = f"the board's SDK state could not be put back from RAM: {e}"
-            stop_firmware(link)
+            try:
+                stop_firmware(link)
+            except ProtocolError as e:  # raised here it would take the place of why the test ended
+                board_back = board_back or f"the board could not be taken out of the test's command server ({e})"
             served = board_back is not None
     except Unclear as e:
         code = 1

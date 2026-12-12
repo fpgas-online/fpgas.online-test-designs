@@ -8,6 +8,7 @@ write."""
 
 import importlib.util
 import pathlib
+import types
 
 import pytest
 
@@ -350,6 +351,25 @@ def test_lines_close_does_not_let_creset_go_while_a_line_is_stuck_and_says_so(mo
     assert ("in", fhi.CRESET) not in fake.log and ("in", fhi.CS) in fake.log
     released = [e[1] for e in fake.log if e[0] == "release"]
     assert released[-1] == fhi.CRESET and ("close",) in fake.log  # given back to the kernel, CRESET last
+
+
+class Cut(Exception):
+    """What a stop raises, wherever the program is."""
+
+
+def test_a_line_whose_release_was_cut_short_is_still_known_as_driven(monkeypatch):
+    """Or close() would not set it back."""
+    lines = fhi.Lines.__new__(fhi.Lines)
+    lines.gpios, lines.v2, lines.outputs = [fhi.CRESET], True, {fhi.CRESET: 0}
+
+    def cut(config):
+        raise Cut
+
+    lines.request = types.SimpleNamespace(reconfigure_lines=cut)
+    monkeypatch.setattr(lines, "_config", lambda outputs: {})
+    with pytest.raises(Cut):
+        lines.input(fhi.CRESET)
+    assert lines.outputs == {fhi.CRESET: 0}
 
 
 def test_main_with_a_stuck_line_never_lets_creset_go_before_the_lines_are_given_back(monkeypatch, capsys):
