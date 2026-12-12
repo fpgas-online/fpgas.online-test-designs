@@ -180,8 +180,12 @@ class PmodHatGpio:
                 self._read_request.release()
                 self._read_request = None
         else:
-            for line in self._drive_lines:
-                line.set_direction_input()
+            stuck = []
+            for pin, line in zip(self.drive_pins, self._drive_lines):
+                try:
+                    line.set_direction_input()
+                except OSError as e:
+                    stuck.append(f"GPIO{pin}: {e}")
             for line in self._drive_lines + self._read_lines:
                 line.release()
             self._drive_lines.clear()
@@ -189,6 +193,8 @@ class PmodHatGpio:
             if self._chip:
                 self._chip.close()
                 self._chip = None
+            if stuck:
+                raise OSError("; ".join(stuck))
 
     def write(self, value):
         """Write N-bit value to drive (output) pins. Bit 0 = pin index 0."""

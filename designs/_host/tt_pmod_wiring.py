@@ -595,6 +595,8 @@ class Rp2Link:
                 n = os.write(self.fd, data)
             except BlockingIOError:
                 continue
+            except OSError as e:
+                raise ProtocolError(f"the board left USB: {e}") from e
             data = data[n:]
             deadline = time.monotonic() + WRITE_TIMEOUT
 
