@@ -16,8 +16,11 @@ header and removes the long loops around it.
 """
 
 import itertools
+import pathlib
 import random
 import sys
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # docs, for diagrams
 
 import tables
 import wiring

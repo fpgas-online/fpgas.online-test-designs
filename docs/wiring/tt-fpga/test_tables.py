@@ -159,8 +159,8 @@ def test_the_pin_1_warning_is_under_every_picture():
 def test_the_cables_page_lists_what_the_makers_say_one_fact_to_a_bullet_under_three_leads():
     text = FILES["tt-fpga-cables.md"]
     assert (
-        "**Not checked by us on a board:** from the makers' documents, from Tim Ansell's answer of 7 October "
-        "2026, and from the boards' cameras."
+        "**Not checked by us on a board:** from the makers' documents, from what the boards' operator told us on 7 "
+        "October 2026, and from the boards' cameras."
     ) in text
     leads = ["**The demo board's sockets**", "**The Pmod HAT's ports**", "**The cables**"]
     assert [text.index(lead) for lead in leads] == sorted(text.index(lead) for lead in leads)

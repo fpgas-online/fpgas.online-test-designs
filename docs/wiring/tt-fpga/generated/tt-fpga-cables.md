@@ -9,7 +9,7 @@ For the person at the bench with a Tiny Tapeout demo board that has the FPGA bre
 
 **Finding the headers.** The demo board's three Pmod connectors are printed INPUT (`ui_in`), BIDIR (`uio`) and OUTPUT (`uo_out`). They are on the bottom edge, in that order from left to right, with the board held so that its "Tiny Tapeout Demoboard" text reads upright. A ribbon cable, its 3.3 V pins expected not to be connected, joins each header to its port on the Digilent Pmod HAT, pin 1 to pin 1: INPUT to JA, BIDIR to JB and OUTPUT to JC. A USB-C cable joins the demo board to a USB port of the Raspberry Pi.
 
-**Not checked by us on a board:** from the makers' documents, from Tim Ansell's answer of 7 October 2026, and from the boards' cameras.
+**Not checked by us on a board:** from the makers' documents, from what the boards' operator told us on 7 October 2026, and from the boards' cameras.
 
 **The demo board's sockets**
 

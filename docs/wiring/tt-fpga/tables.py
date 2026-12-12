@@ -114,11 +114,11 @@ MAKERS_LISTS = {"demo": "The demo board's sockets", "hat": "The Pmod HAT's ports
 
 
 def makers():
-    """What the makers' documents, Tim and the cameras say, as three short lists, one fact to a bullet: on the
+    """What the makers' documents, the operator and the cameras say, as three short lists, one fact to a bullet: on the
     cables page only."""
     out = [
-        "**Not checked by us on a board:** from the makers' documents, from Tim Ansell's answer of 7 October "
-        "2026, and from the boards' cameras."
+        "**Not checked by us on a board:** from the makers' documents, from what the boards' operator told us on 7 "
+        "October 2026, and from the boards' cameras."
     ]
     for group, lead in MAKERS_LISTS.items():
         facts = [f for f in W.facts.values() if f["group"] == group]

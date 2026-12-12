@@ -99,7 +99,7 @@ output = "JC"
 [uart]
 baud = 115200
 mcu_uart = 1
-checked = { date = "2 October 2026", where = "the three Tiny Tapeout FPGA boards seen at welland's sw2 p33, p35 and p36 that day (the results in `docs/verify.md`)" }
+checked = { date = "2 October 2026", where = "the three Tiny Tapeout FPGA boards seen at welland's sw2 p33, p35 and p36 that day (the results in `docs/verify/current-results.md`)" }
 rx = { group = "ui_in", bit = 3, what = "serial data into the design (its RX)" }
 tx = { group = "uo_out", bit = 4, what = "serial data out of the design (its TX)" }
 
@@ -272,7 +272,7 @@ source = "Digilent's Pmod HAT Adapter Reference Manual, Rev. B (page 4), and its
 key = "cable-fitted"
 group = "cables"
 says = "On our boards the 3.3 V pins (6 and 12) are expected not to be connected, so the two boards' 3.3 V supplies are not joined; each cable is a female-to-female ribbon cable joined to the socket at each end through a strip of pin header, and whether it has 10 or 12 wires is not known. A 10-wire cable on pins 1 to 5 and 7 to 11 would carry both grounds (pins 5 and 11) and leave only the 3.3 V pins free"
-source = "Tim Ansell, 7 October 2026, answering our question of 6 October; he believes the ribbon cables are whiteeeen 10-pin flat ribbon cables, 0.1 inch pitch, female to female sockets, about 7.87 inch (200 mm), IDC connectors (Amazon product B094RGMBS9). Asked again on 7 October 2026 (question docs-2), he answered: \"The expectation is that the 3v3 pin is not connected. I'm unsure if we are using 10-pin or 12-pin cables?\" Not checked by us on a board. That a 10-wire cable on pins 1 to 5 and 7 to 11 carries both grounds follows from the Pmod numbering"
+source = "Tim Ansell, the boards' operator, 7 October 2026, answering our question of 6 October: believed to be 10-pin flat ribbon cables, 0.1 inch pitch, female to female sockets, about 7.87 inch (200 mm), IDC connectors (Amazon product B094RGMBS9). Asked again the same day, the answer was: \"The expectation is that the 3v3 pin is not connected. I'm unsure if we are using 10-pin or 12-pin cables?\" Not checked by us on a board. That a 10-wire cable on pins 1 to 5 and 7 to 11 carries both grounds follows from the Pmod numbering"
 
 [[facts]]
 key = "cable-ends"
