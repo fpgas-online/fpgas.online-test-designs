@@ -59,7 +59,7 @@ def power_cycle_check(mode_dir=MODE_DIR, admin_dir=ADMIN_DIR):
 
     The check fails a board whose FPGA has not restarted since the last check, that is, one that did not
     restart with its Pi. That only makes sense where a restart of the host is known to restart the card, as on
-    the fpgas.online fleet, whose root turns it on in /etc/fpgas-verify; elsewhere it stays off."""
+    the fpgas.online fleet. Off unless a file says so."""
     return _switch(POWER_CYCLE_CHECK, mode_dir, admin_dir)
 
 
