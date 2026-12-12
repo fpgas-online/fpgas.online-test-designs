@@ -783,10 +783,6 @@ def untouchable(monkeypatch):
     def no(*a, **k):
         raise AssertionError("nested --identify must not touch locks, boards or hardware")
 
-    # These before Board's own: what is put back on them afterwards is what they give now.
-    for name in ("check", "identify", "find", "spot", "facts"):
-        monkeypatch.setattr(ACORN, name, no, raising=False)
-        monkeypatch.setattr(ARTY, name, no, raising=False)
     for target in ("fpgas_online_verify.cli.installed", "fpgas_online_verify.identify.installed",
                    "fpgas_online_verify.identify.hold_lock", "fpgas_online_verify.runner.hold_lock",
                    "fpgas_online_verify.debug.hold_lock", "fpgas_online_verify.identify.read",
@@ -795,6 +791,11 @@ def untouchable(monkeypatch):
                    "fpgas_online_verify.board.Board.identify", "fpgas_online_verify.board.Board.check",
                    "fpgas_online_verify.board.Board.find", "fpgas_online_verify.board.Board.facts"):  # fmt: skip
         monkeypatch.setattr(target, no)
+    # On the classes: put back on an object, a method it inherits would be the stand-in set on Board above, and every
+    # later test in this process would find it there.
+    for name in ("check", "identify", "find", "spot", "facts"):
+        monkeypatch.setattr(type(ACORN), name, no, raising=False)
+        monkeypatch.setattr(type(ARTY), name, no, raising=False)
 
 
 @pytest.mark.parametrize(("main", "argv", "prog"), [
