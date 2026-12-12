@@ -33,7 +33,7 @@ from ..testbench import TestBoard
 PMOD_PRE = [["rmmod", "spidev", "spi_bcm2835"]]
 FOBOOT = ("1209", "5bf0")
 CRESET, CDONE = 27, 17
-FLASH_HOLD = 25  # the flash's /HOLD (SPI_IO3), held high on the EVT
+FLASH_HOLD = 25  # the flash's /HOLD (SPI_IO3), which reads high on the EVT
 HEADER_GPIOS = (8, 9, 10, 11, 17, 24, 25, 27)  # the lines fomu_header_id.py takes
 HEADER_TIMEOUT = 60
 FOBOOT_WAIT = 10.0  # s for foboot to appear on USB after the reset
@@ -254,19 +254,31 @@ class Fomu(TestBoard):
 
     def probe(self, host, runner=run):
         """A Fomu on the header: CDONE (GPIO17) and its flash's /HOLD (GPIO25) both high, read with pinctrl, which
-        drives nothing. CDONE alone is not enough: GPIO17 is also the NeTV2's TMS, which idles high, and a NeTV2
-        that does not answer on JTAG was taken for a Fomu (#313). GPIO25 reads low on the hosts of the
-        NeTV2s (four of them, 12 December 2026), and high on the Fomu's."""
+        drives nothing. CDONE alone is not enough: GPIO17 is also the NeTV2's TMS, which reads high, so a NeTV2
+        that does not answer on JTAG was taken for a Fomu (#313). GPIO25 is Pi pin 22, beyond the NeTV2's 20-pin
+        header, so there it reads the Pi's own pull-down; with the Pi's pull-up on, it says nothing.
+
+        A Fomu whose design holds /HOLD low is not found this way, nor is one with no design running."""
         if not is_pi(host["model"]):
             return []
         lines = pin_states(runner, (CDONE, FLASH_HOLD))
-        high = {gpio for gpio, (func, _, level) in lines.items() if func == "ip" and level == "hi"}
-        if CDONE in high and FLASH_HOLD not in high:
-            func, _, level = lines[FLASH_HOLD]
-            state = {"lo": "low"}.get(level, "high") if func == "ip" else "driven by the Pi"
-            host["not_taken"] = (f"GPIO{CDONE} is high as a Fomu's CDONE is, but GPIO{FLASH_HOLD} is {state}, "
-                                 "which a Fomu's flash holds high")  # fmt: skip
-        if high != {CDONE, FLASH_HOLD}:
+        func, _, level = lines[CDONE]
+        if func != "ip" or level != "hi":
+            return []
+        func, pull, level = lines[FLASH_HOLD]
+        if func != "ip":
+            why = "is driven by the Pi"
+        elif level not in ("hi", "lo"):
+            why = "has no level pinctrl could read"
+        elif level == "lo":
+            why = "is low"
+        elif pull == "pu":
+            why = "is pulled high by the Pi itself, so it says nothing"
+        else:
+            why = None
+        if why:
+            host["not_taken"] = (f"GPIO{CDONE} is high as a Fomu's CDONE is, but GPIO{FLASH_HOLD}, its flash's "
+                                 f"/HOLD, {why}")  # fmt: skip
             return []
         return [{"variant": "evt", "cdone": "hi"}]
 

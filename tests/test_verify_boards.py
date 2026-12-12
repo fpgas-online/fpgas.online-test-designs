@@ -1116,8 +1116,8 @@ def test_the_fomu_label_is_its_flash_unique_id_which_only_the_boot_check_reads()
     assert run.calls == []
 
 
-# `pinctrl get 17,25` on the welland hosts: the Fomu EVT's, 8 October 2026, and four NeTV2s', 12 December 2026 (there
-# GPIO17 was an output their check had left; on a NeTV2 host that has just started it is an input, which reads high)
+# `pinctrl get 17,25` as a Fomu EVT's host and a NeTV2's print it. GPIO17 is the NeTV2's TMS, pulled high by its FPGA;
+# GPIO25 is not on its header, so there it is the Pi's own pull-down.
 FOMU_LINES = "17: ip    -- | hi // GPIO17 = input\n25: ip    -- | hi // GPIO25 = input\n"
 NETV2_LINES = "17: ip    -- | hi // GPIO17 = input\n25: ip    -- | lo // GPIO25 = input\n"
 
@@ -1143,8 +1143,26 @@ def test_a_netv2_that_does_not_answer_on_jtag_is_not_taken_for_a_fomu_and_the_re
     """#313: GPIO17 is the NeTV2's TMS, which idles high; GPIO25, the Fomu flash's /HOLD, is not on its header."""
     host = _host(FOMU)
     assert FOMU.probe(host, runner=Runner([("pinctrl get 17,25", (0, NETV2_LINES))])) == []
-    assert host["not_taken"] == ("GPIO17 is high as a Fomu's CDONE is, but GPIO25 is low, "
-                                 "which a Fomu's flash holds high")  # fmt: skip
+    assert host["not_taken"] == "GPIO17 is high as a Fomu's CDONE is, but GPIO25, its flash's /HOLD, is low"
+
+
+@pytest.mark.parametrize(("line", "said"), [
+    ("25: ip    pu | hi // GPIO25 = input\n", "is pulled high by the Pi itself, so it says nothing"),
+    ("25: ip    pu | lo // GPIO25 = input\n", "is low"),
+    ("25: op    -- | hi // GPIO25 = output\n", "is driven by the Pi"),
+    ("25: ip    -- | -- // GPIO25 = input\n", "has no level pinctrl could read"),
+])  # fmt: skip
+def test_a_hold_line_that_is_not_the_boards_own_high_is_no_sign_of_a_fomu(line, said):
+    """A NeTV2's header has no GPIO25: with the Pi's pull-up on, it reads high there too."""
+    host = _host(FOMU, PI5, None)
+    lines = "17: ip    pd | hi // GPIO17 = input\n" + line
+    assert FOMU.probe(host, runner=Runner([("pinctrl get 17,25", (0, lines))])) == []
+    assert host["not_taken"].endswith(f"GPIO25, its flash's /HOLD, {said}")
+
+
+def test_a_fomu_is_found_against_the_pis_own_pull_downs():
+    lines = FOMU_LINES.replace("--", "pd")
+    assert FOMU.probe(_host(FOMU, PI5, None), runner=Runner([("pinctrl get 17,25", (0, lines))]))
 
 
 @pytest.mark.parametrize("change, reason", [

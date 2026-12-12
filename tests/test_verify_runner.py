@@ -146,8 +146,9 @@ def test_a_fomu_in_use_keeps_the_header_from_being_driven(opts):
     """--identify skips a board whose lock is held. That board is on the header: the NeTV2's scan would reset it."""
     netv2, fomu = Fake("netv2", probes=True), _fomu(probed=[{"variant": "evt", "cdone": "hi"}])
     options = {**opts, "probing": lambda board: contextlib.nullcontext(board.name != "fomu")}
-    with pytest.raises(Problem, match="none of the installed boards"):
+    with pytest.raises(Problem, match="none of the installed boards") as e:
         runner.find(_boards(netv2, fomu), "auto", options, [], [])
+    assert "netv2 not looked for: the fomu is in use, on the same header" in e.value.reason
     assert (fomu.probe_calls, netv2.probe_calls) == (0, 0)
 
 
@@ -155,6 +156,14 @@ def test_the_header_is_scanned_when_reading_it_found_no_board(opts):
     netv2, fomu = Fake("netv2", probes=True, probed=[{"variant": "a7-35", "idcode": "0x0362d093"}]), _fomu()
     report = runner.verify(opts, _boards(fomu, netv2), usb=[], pci=[], mode=("auto", "test"))
     assert [b["board"] for b in report["boards"]] == ["netv2"] and (fomu.probe_calls, netv2.probe_calls) == (1, 1)
+
+
+def test_what_was_not_taken_is_not_said_once_the_board_that_explains_it_is_found(opts):
+    """A working NeTV2 reads just like one that does not answer, until its scan: then there is nothing to explain."""
+    netv2, fomu = Fake("netv2", probes=True, probed=[{"variant": "a7-35", "idcode": "0x0362d093"}]), _fomu()
+    fomu.probe = lambda host: host.update(not_taken="GPIO25 is low") or []
+    report = runner.verify(opts, _boards(fomu, netv2), usb=[], pci=[], mode=("auto", "test"))
+    assert report["chosen_by"] == "auto: probed (netv2)"
 
 
 @pytest.mark.parametrize(("mode", "boards"), [(("auto", "test"), ("netv2", "fomu")), (("fomu", "test"), ("fomu",))])

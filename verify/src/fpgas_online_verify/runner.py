@@ -96,23 +96,27 @@ def find(boards, mode, options, usb, pci):
         how = "auto: USB/PCI IDs, probing disabled"
     else:
         try:
-            probed, in_use = [], False  # in_use: the header's lines belong to a board someone is using
+            probed, in_use, skipped = [], None, []  # in_use: a board on the header that someone is using
             probers = [(n, b) for n, b in boards.items() if b.probes]
             for n, b in sorted(probers, key=lambda item: item[1].probe_drives):  # those that only read first
-                if not (b.probe_drives and (probed or in_use)):
+                if b.probe_drives and in_use:
+                    skipped.append(n)
+                elif not (b.probe_drives and probed):
                     with probing_board(b) as free:
                         probed += [(b, hosts[n], f) for f in b.probe(hosts[n])] if free else []
-                        in_use = in_use or not (free or b.probe_drives)
+                        in_use = in_use or (None if free or b.probe_drives else n)
         except Problem as p:
             if not spotted:
                 raise
             # The weak claims are still checked (and never pass); the probe's failure is said, not lost.
             return spotted, f"auto: USB/PCI IDs; probing as well failed: {p.reason}"
-        not_taken = _not_taken(hosts)
+        not_taken = _not_taken(hosts) + "".join(
+            f"; {n} not looked for: the {in_use} is in use, on the same header" for n in skipped
+        )
         if probed:
             names = ", ".join(sorted({b.name for b, _, _ in probed}))
             how = ("auto: USB/PCI IDs and probed (" if spotted else "auto: probed (") + names + ")"
-            return spotted + probed, how + not_taken
+            return spotted + probed, how
         if spotted:
             return spotted, "auto: USB/PCI IDs, and probing found nothing more" + not_taken
         how = "auto: USB/PCI IDs, then probing" + not_taken
