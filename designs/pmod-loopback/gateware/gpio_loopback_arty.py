@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Pure GPIO loopback test for Digilent Arty A7.
 
-PMOD A (8 pins) = input from RPi PMOD HAT
-PMOD B (8 pins) = output to RPi PMOD HAT
+Pmod pins 1 and 7-10 of PMOD A = input from the RPi PMOD HAT
+The same pins of PMOD B        = output to the RPi PMOD HAT
 Output = ~Input (bitwise inversion)
 
 No CPU, no UART, no firmware. The RPi drives PMOD A pins via the
 PMOD HAT and reads PMOD B pins to verify the connection.
+
+Pins 2-4 are left alone: the HAT joins JA2-4 to JB2-4, so an output there
+would drive its own input, and fight the Pi. The wiring test covers them.
 """
 
 import sys
@@ -27,10 +30,10 @@ from designs._shared.yosys_workarounds import YOSYS_TEMPLATE_STRIP_SCOPEINFO
 # Pin extension: use PMOD A as input, PMOD B as output.
 _loopback_io = [
     ("loopback_in", 0,
-        Pins("pmoda:0 pmoda:1 pmoda:2 pmoda:3 pmoda:4 pmoda:5 pmoda:6 pmoda:7"),
+        Pins("pmoda:0 pmoda:4 pmoda:5 pmoda:6 pmoda:7"),
         IOStandard("LVCMOS33")),
     ("loopback_out", 0,
-        Pins("pmodb:0 pmodb:1 pmodb:2 pmodb:3 pmodb:4 pmodb:5 pmodb:6 pmodb:7"),
+        Pins("pmodb:0 pmodb:4 pmodb:5 pmodb:6 pmodb:7"),
         IOStandard("LVCMOS33")),
 ]
 

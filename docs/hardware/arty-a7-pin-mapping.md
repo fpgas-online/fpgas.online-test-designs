@@ -216,7 +216,7 @@ HAT JC pins 1 and 2 read V12 and U12, the reverse of Arty JC's documented pin 1/
 
 ## GPIO Loopback Test
 
-The loopback gateware computes `pmodb = ~pmoda` (per-bit inversion). The RPi drives PMODA pins and reads the inverted result on PMODB pins. The loopback pairs can be derived from the per-host PMOD cable routing tables above.
+The loopback gateware computes `pmodb = ~pmoda` on Pmod pins 1 and 7 to 10. The RPi drives those PMODA pins and reads the inverted result on the same pins of PMODB. Pins 2 to 4 are left out: the HAT joins JA's to JB's, so the FPGA would drive its own input.
 
 ### Pre-test Requirements
 
