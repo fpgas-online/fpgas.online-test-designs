@@ -8,6 +8,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import signal
 import struct
 import sys
 
@@ -1607,6 +1608,25 @@ def test_debug_list_shows_every_test_and_whether_the_boot_check_runs_it(tmp_path
     assert "ddr        a7-35    boot check" in out and "wiring     a7-35    boot check" in out
     assert "pmod       a7-35    debug only" in out
     assert "(not installed)" not in out
+
+
+def test_a_debug_command_stopped_by_sigterm_leaves_through_every_finally(monkeypatch):
+    done = []
+
+    def slow(board, host, args):
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise AssertionError("SIGTERM did not stop the command")
+        finally:
+            done.append("put back")
+
+    monkeypatch.setattr(ARTY, "facts", lambda port=None: _host(ARTY))
+    monkeypatch.setattr(debug, "hold_lock", lambda *a: _Nothing())
+    monkeypatch.setattr(debug, "commands", lambda board: {"program": (slow, "", True)})
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(SystemExit) as stopped:
+        debug.run(ARTY, cli.argparse.Namespace(command="program", port=None))
+    assert stopped.value.code == 143 and done == ["put back"] and signal.getsignal(signal.SIGTERM) == before
 
 
 def test_debug_check_finds_a_damaged_bitstream(tmp_path, capsys):

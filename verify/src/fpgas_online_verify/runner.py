@@ -25,7 +25,20 @@ import tempfile
 
 from . import checks, conclusion, config, identity, pi_identity, state
 from .board import installed
-from .core import Problem, flatten, hold_lock, is_pi, pci_devices, pi_model, publish, tail, usb_devices, worst
+from .core import (
+    Problem,
+    Terminated,
+    flatten,
+    hold_lock,
+    is_pi,
+    pci_devices,
+    pi_model,
+    publish,
+    sigterm_exits,
+    tail,
+    usb_devices,
+    worst,
+)
 from .core import run as run_command
 
 SCHEMA_VERSION = 2
@@ -531,7 +544,17 @@ def start_services(units):
 NO_FILE = f"no file says `{config.PUBLISH} = on` (the fpgas.online Pi root has {config.ADMIN_DIR}/fleet.ini)"
 
 
+STOPPED = "the check was stopped (SIGTERM) before it finished"
+
+
 def run(options, prog="fpgas-verify"):
+    """The check, its report and its events: the exit status. Stopped by SIGTERM (`systemctl stop fpgas-verify`,
+    or the unit's time limit), it still puts back what it changed, and reports an error that says so."""
+    with sigterm_exits():
+        return _run(options, prog)
+
+
+def _run(options, prog):
     if options.get("tests"):
         # Part of the check is not the board's verified result: never published (the site would offer a board
         # on a partial pass), and never written over the boot's report unless --report says where.
@@ -562,7 +585,7 @@ def run(options, prog="fpgas-verify"):
     # when it starts (the TT site's bridge) must find this run's, not the one before.
     stopped = []
     options = {**options, "restart_later": stopped}
-    to_stdout = kept_in == "-"
+    to_stdout, stopped_by = kept_in == "-", None
     try:
         try:
             if unreadable:
@@ -573,6 +596,10 @@ def run(options, prog="fpgas-verify"):
         except Exception as e:  # whatever went wrong, the site still hears a result, and the report says why
             report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
                       "reason": f"fpgas-verify crashed: {type(e).__name__}: {e}"}  # fmt: skip
+        except Terminated as e:
+            stopped_by = e.code
+            report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
+                      "reason": STOPPED}  # fmt: skip
         report["publish"] = published
         if not to_stdout:
             kept_in = write(report, kept_in)
@@ -588,4 +615,4 @@ def run(options, prog="fpgas-verify"):
     print(summary(report, kept_in), file=sys.stderr)
     if publishing:
         publish("fpga-verified", details(report), kept_in, prog)
-    return 0 if report["result"] == "pass" else 1
+    return stopped_by or (0 if report["result"] == "pass" else 1)

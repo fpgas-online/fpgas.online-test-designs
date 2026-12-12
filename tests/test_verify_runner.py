@@ -11,6 +11,7 @@
 import json
 import os
 import pathlib
+import signal
 import stat
 import subprocess
 
@@ -662,6 +663,37 @@ def test_only_a_pass_exits_zero(opts, tmp_path, monkeypatch, capsys):
     assert runner.run({**opts, "board": "arty", "report": str(out)}) == 0
     assert json.loads(out.read_text())["result"] == "pass"
     assert runner.run({**opts, "board": "fomu", "report": str(out)}) == 1
+
+
+class Stopped(Fake):
+    """A board whose check is sent SIGTERM half way, as `systemctl stop fpgas-verify` does."""
+
+    def check(self, host, found, options):
+        options["restart_later"].append("fpgas-tt.service")
+        self.put_back = False
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise AssertionError("SIGTERM did not stop the check")
+        finally:
+            os.kill(os.getpid(), signal.SIGTERM)  # a second one does not cut the putting back short
+            self.put_back = True
+
+
+def test_a_check_stopped_by_sigterm_puts_everything_back_and_says_so(opts, tmp_path, monkeypatch):
+    board = Stopped("arty", seen=[{"variant": "a7-35"}])
+    monkeypatch.setattr(runner, "installed", lambda: _boards(board))
+    monkeypatch.setattr(runner, "usb_devices", lambda: [])
+    monkeypatch.setattr(runner, "pci_devices", lambda: [])
+    sent, started = [], []
+    monkeypatch.setattr(runner, "publish", lambda stage, details, *a, **k: sent.append((stage, details)))
+    monkeypatch.setattr(runner, "start_services", lambda units: started.extend(units) or [])
+    before, out = signal.getsignal(signal.SIGTERM), tmp_path / "r.json"
+    assert runner.run({**opts, "board": "arty", "report": str(out), **_fleet(tmp_path)}) == 128 + signal.SIGTERM
+    assert board.put_back and started == ["fpgas-tt.service"]
+    report = json.loads(out.read_text())
+    assert report["result"] == "error" and report["reason"] == runner.STOPPED
+    assert [s for s, _ in sent] == ["fpga-verifying", "fpga-verified"]  # the site is not left at "being verified"
+    assert sent[1][1]["result"] == "error" and signal.getsignal(signal.SIGTERM) == before
 
 
 def test_the_start_is_published_before_the_result(opts, tmp_path, monkeypatch):
