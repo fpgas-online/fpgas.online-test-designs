@@ -31,3 +31,25 @@ The guide is [docs/verify.md](../docs/verify.md); the design notes are in
 
 From a checkout, without installing: `uv run --no-project python -m fpgas_online_verify --help` with
 `PYTHONPATH=verify/src`.
+
+## If you write a test: it can be stopped at any moment
+
+systemd stops the boot check with SIGTERM, for example when the Pi restarts. A test that changed the Pi's pins or stopped
+a service must put them back then too ([#393](https://github.com/fpgas-online/fpgas.online-test-designs/issues/393)).
+The signal is only noted. The check acts on it at the places that look for it, by raising `Terminated`, which leaves
+through every `finally`. So:
+
+* **Run programs with the `run` your check is given** (`core.run`), not with `subprocess`. It looks for the stop while it
+  waits, and ends the program first.
+* **Call `core.stop_if_asked()` in every loop that waits for something else**, such as a register, a device or a port. A
+  loop without it cannot be stopped. Give the loop a time limit too.
+* **Put things back in a `finally`**, under `with core.uninterrupted():` when that takes more than one step. Use
+  `core.restore_pins` for pins.
+* **Never catch `BaseException` or `SystemExit` without raising it again**: `Terminated` is one.
+
+A host test script (`designs/*/host`, `designs/_host`) is a program of its own, and gets the SIGTERM itself. If it changes
+anything, it needs a handler that raises, must ignore further stops while it puts things back, and must give each step
+of that a time limit, writes to a serial port included: a board that stopped dead takes none. All of it together must fit
+in `core.SCRIPT_GRACE`, after which the script is killed. `designs/_host/tt_pmod_wiring.py` is an example.
+
+`tests/test_verify_stop.py` has tests of this to copy from.
