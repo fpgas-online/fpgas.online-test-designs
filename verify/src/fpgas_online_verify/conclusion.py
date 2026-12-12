@@ -67,6 +67,9 @@ ADVICE = (
      "nothing against its flash, its DRAM or its cables: do not write the flash because of it. Power-cycle the Pi; "
      "the check runs again at boot. If it happens again, add the report to fpgas.online-test-designs issue 327 "
      f"(an Acorn that reset during its boot check): {ISSUES}/327"),
+    (r"BAR0 no longer reads the running design's identifier",
+     "The card stopped answering over PCIe during the check, so what that test and the later ones read there is not "
+     "what the card holds: do not write its flash because of it. Power-cycle the Pi; the check runs again at boot."),
     (r"the FPGA has not restarted since",
      "The FPGA kept its configuration across the Pi's restart: power-cycle the Pi (not a reboot), then run the "
      "check again."),

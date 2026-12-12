@@ -200,6 +200,7 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "this host (x) is not an Acorn setup in wiring.toml: y",
         check.RESET,
         check.OFF_PCIE,
+        check.SILENT,
         "the FPGA has not restarted since an earlier boot's check",
         GPIOD,
         links.pins_held(BLADE, {14: "1f00030000.serial (uart0)"}),

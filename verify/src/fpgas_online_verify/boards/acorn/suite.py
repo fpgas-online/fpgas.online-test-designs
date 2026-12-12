@@ -52,7 +52,7 @@ import contextlib
 import time
 
 from ... import identity
-from ...core import Problem, pi_model, run, worst
+from ...core import PIN_NOT_BACK, Problem, pi_model, run, worst
 from . import bist, check, links
 from . import setup as setups
 
@@ -118,6 +118,7 @@ class _Suite:
         self.bar0 = {}  # what BAR0 gave: identifier, build, dna
         self.gate_problem = self.bar0_problem = None
         self.lost = None  # why no more tests are run: the board reset or left PCIe (check.lost)
+        self.silent = False  # BAR0 stopped reading the design's identifier, and a reason has said so (check.SILENT)
         self.driver = {}  # a kernel driver unbound for the check (check.driver_released)
         self.flash_error = None  # why the flash did not identify itself
 
@@ -142,7 +143,7 @@ class _Suite:
         """Run test `name` if it was asked for and nothing stops it; record it and say so as it goes."""
         if name not in self.wanted:
             return
-        why_not = self.lost or why_not
+        why_not = why_not or self.lost  # a test this host never runs keeps its own reason
         if why_not:
             self.not_run[name] = why_not
             return
@@ -154,22 +155,34 @@ class _Suite:
         except Exception as e:  # anything else is the check's own fault: say so, and go on with the rest
             entry = {"test": name, "result": "error", "reason": f"{type(e).__name__}: {e}"}
         if entry["result"] != "pass":
-            entry = self._lost(name) or entry
+            entry = self._lost(name, entry.get("reason", "")) or self._silent(entry)
         self.report["tests"].append(entry)
         self.event("fpga-test-finished", {"test": name, "result": entry["result"], "reason": entry.get("reason", "")})
 
-    def _lost(self, name):
-        """The entry for test `name` if the board was lost by the time it failed, else None."""
+    def _silent(self, entry):
+        """`entry`, saying so if it is the first failure with BAR0 no longer answering on a board that is not lost:
+        what this test and the later ones read there is then not the board's."""
+        if self.bus is not None and not self.silent and not check.answers(self.bus, self.bar0["identifier"]):
+            self.silent = True
+            return {**entry, "reason": f"{entry.get('reason', '')}; {check.SILENT}"}
+        return entry
+
+    def _lost(self, name, reason=""):
+        """The entry for test `name`, which failed for `reason`, if the board was lost by then, else None. A Pi pin
+        that could not be put back is the Pi's fault, not the lost board's, so it is still said."""
         why = self.bus and check.lost(self.bus, self.bar0["identifier"], self.found["bdf"], self.root)
         if not why:
             return None
         self.lost = f"{why} (found in the {name} test)"
-        if name == "pcie-bar0":  # it reads the flash's identity and the DNA: neither is the board's
-            self.report.pop("flash", None)
+        pins = [part for part in reason.split("; ") if part.startswith(PIN_NOT_BACK)]
+        if pins:
+            self.faults.append(("error", f"{name}: {'; '.join(pins)}"))
+        if not any(t["test"] == "pcie-bar0" for t in self.report["tests"]):  # it reads the flash's identity and the
+            self.report.pop("flash", None)  # DNA: what it read of them, if it ran, is not the board's
             self.bar0.pop("dna", None)
             self.flash_error = f"not read: {why}"
-            if self.bar0["build"] == "golden":  # read before the board was lost, and said nowhere else
-                self.faults.append(("fail", GOLDEN))
+            if self.bar0["build"] == "golden" and "pcie-bar0" in self.wanted:  # known from the gate; check() says it
+                self.faults.append(("fail", GOLDEN))  # when pcie-bar0 was not asked for
         elif name == "flash":
             self.report.get("flash", {}).pop("slots", None)
         return {"test": name, "result": "fail", "reason": why}

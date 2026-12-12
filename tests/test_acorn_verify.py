@@ -1179,11 +1179,92 @@ def test_a_board_not_shown_to_be_lost_keeps_its_tests_own_reasons(tmp_path, imag
     assert "flash does not hold release" in report["reason"]
     assert report["flash"]["slots"]
     assert list(_results(report)) == list(suite.TESTS)
+    # said once, by the first test that failed with BAR0 silent; not when the identifier is back, or was never read
+    assert report["reason"].count(av.SILENT) == (0 if reads else 1)
+    assert reads or av.SILENT in next(t for t in report["tests"] if t["test"] == "flash")["reason"]
+
+
+@pytest.mark.parametrize(("bar0", "says"), [("00000000", RESET), ("04000000", RESET), ("0400801b", None)])
+def test_a_bar0_with_no_address_is_a_reset_whatever_its_type_bits(tmp_path, bar0, says):
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "config").write_bytes(CLEARED[:16] + bytes.fromhex(bar0) + bytes(44))
+    assert av.lost(_Reads(), "fpgas", "x", tmp_path) == says
+
+
+class _Reads:
+    """BAR0 whose identifier memory holds `text`, after `bad` whole reads of it that give all ones."""
+
+    def __init__(self, text="", bad=0):
+        self.text, self.bad = text, bad
+
+    def read(self, addr):
+        i = (addr - av.IDENTIFIER_BASE) // 4
+        if self.bad or not self.text:
+            self.bad -= bool(self.bad) and i == av.IDENTIFIER_MAX - 1
+            return 0xFFFFFFFF
+        return ord(self.text[i]) if i < len(self.text) else 0
+
+
+def test_one_bad_read_of_the_identifier_is_not_a_reset(tmp_path):
+    (tmp_path / "x").mkdir()
+    (tmp_path / "x" / "config").write_bytes(CLEARED)
+    for bad, says in ((0, None), (2, None), (3, RESET)):
+        assert av.lost(_Reads("fpgas", bad), "fpgas", "x", tmp_path) == says
 
 
 def test_a_golden_image_that_resets_is_still_said_to_be_golden(tmp_path, images):
     report = _resets(tmp_path, images, "pcie-bar0", identifier=fk.GOLDEN_IDENT_ON_CHIP, golden=True)
     assert report["reason"] == f"{suite.GOLDEN}; pcie-bar0 fail: {RESET}"
+
+
+def test_a_reset_found_by_the_link_test_says_what_bar0_would_have_said(tmp_path, images):
+    """pcie-bar0 never runs then: that the board ran golden, and that its flash was not read, is still said."""
+    rig = Rig(tmp_path, images, width="0", identifier=fk.GOLDEN_IDENT_ON_CHIP, golden=True)
+    bus = rig.bar.soc = Resets(rig, None, CLEARED)
+    real = rig.options()["event"]
+
+    def event(stage, details):
+        real(stage, details)
+        if stage == "fpga-test-started":
+            bus.die()
+
+    report = rig.check(event=event)
+    assert report["reason"] == f"{suite.GOLDEN}; pcie-link fail: {RESET}"
+    assert _results(report) == {"pcie-link": "fail"}
+    assert report["identity"]["flash_error"] == f"not read: {RESET}"
+
+
+def test_a_reset_when_only_the_flash_was_asked_for(tmp_path, images):
+    report = _resets(tmp_path, images, "flash", options={"tests": ["flash"]})
+    assert report["reason"] == f"flash fail: {RESET}"
+
+
+def test_a_pi_pin_that_could_not_be_put_back_is_said_though_the_board_reset(tmp_path, images):
+    rig = Rig(tmp_path, images)
+    rig.bar.soc = Resets(rig, "p2-gpio", CLEARED)
+
+    def run(argv, *args, **kwargs):
+        started = [d["test"] for stage, d in rig.events if stage == "fpga-test-started"]
+        if argv[:2] == ["pinctrl", "set"] and started[-1] == "p2-gpio":
+            return 1, "no such pin"
+        return rig.pi(argv, *args, **kwargs)
+
+    report = rig.check(run=run)
+    assert f"p2-gpio fail: {RESET}" in report["reason"]
+    assert "p2-gpio: could not put GPIO" in report["reason"] and report["result"] == "error"
+
+
+def test_a_test_this_host_never_runs_keeps_its_reason_after_a_reset(tmp_path, images):
+    report = _resets(tmp_path, images, "pcie-bar0", options={"rp1_host": lambda: "not a BCM2712"})
+    assert report["not_run"]["rp1-pio"] == "not a BCM2712"
+    assert report["not_run"]["jtag"] == f"{RESET} (found in the pcie-bar0 test)"
+
+
+def test_a_reset_after_the_power_cycle_test_is_said_once(tmp_path, images):
+    """The marker is not written to a board that is gone."""
+    options = {"power_cycle_check": True, "boot_id": "5f0c2f3e-0000-4000-8000-000000000001"}
+    report = _resets(tmp_path, images, "ddr", options=options)
+    assert report["reason"] == f"ddr fail: {RESET}"
 
 
 def test_a_driver_that_cannot_bind_to_a_lost_board_is_not_a_second_fault(tmp_path, images, monkeypatch):

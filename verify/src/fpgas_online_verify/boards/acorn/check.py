@@ -266,6 +266,12 @@ def read_identifier(bus):
 
 RESET = "the board reset during the check"
 OFF_PCIE = "the board dropped off PCIe during the check"
+SILENT = "BAR0 no longer reads the running design's identifier"
+
+
+def answers(bus, identifier):
+    """Whether BAR0 still reads `identifier`, in any of three reads: one bad read is not a lost board."""
+    return any(read_identifier(bus) == identifier for _ in range(3))
 
 
 def lost(bus, identifier, bdf, root=SYSFS_PCI):
@@ -273,8 +279,8 @@ def lost(bus, identifier, bdf, root=SYSFS_PCI):
 
     Only what PCI config space shows is claimed. An FPGA that configured itself again starts with that space
     cleared: BAR0 has no address, so every read of it gives all ones (#327). A board that still has its address is
-    not lost: a test that failed on it failed for its own reason."""
-    if any(read_identifier(bus) == identifier for _ in range(3)):  # one bad read is not a reset
+    not lost, and keeps its tests' own reasons (with SILENT, when BAR0 does not answer)."""
+    if answers(bus, identifier):
         return None
     try:
         with open(pathlib.Path(root) / bdf / "config", "rb", buffering=0) as f:
