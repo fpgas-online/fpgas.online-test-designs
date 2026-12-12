@@ -53,6 +53,15 @@ def test_debians_own_openfpgaloader_must_be_new_enough_to_read_the_device_dna():
         "openfpgaloader-fpgasonline", "openfpgaloader-fpgasonline-git", "openfpgaloader (>= 0.13.0)"]  # fmt: skip
 
 
+def test_the_fomu_needs_an_openfpgaloader_that_loads_over_the_header(tmp_path):
+    """#367: only fpgas.online's builds have the fomu_evt_header board, so Debian's own is not enough."""
+    assert "openfpgaloader (" not in bd.FOMU_OPENFPGALOADER
+    assert bd.FOMU_OPENFPGALOADER.split(" | ") == [
+        "openfpgaloader-fpgasonline (>= 1.1.1+fpgasonline.0.0.post140~)",
+        "openfpgaloader-fpgasonline-git (>= 1.1.1.post182+fpgasonline.0.0.post140~)"]  # fmt: skip
+    assert bd.FOMU_OPENFPGALOADER in bd.tools_nfpm(B["fomu"], V, V, tmp_path)["depends"]
+
+
 def test_each_board_tools_package_has_its_module_and_only_its_own_tooling(tmp_path):
     arty = bd.tools_nfpm(B["arty"], V, V, tmp_path)
     assert arty["name"] == "fpgas-online-arty-tools"

@@ -66,6 +66,12 @@ TT_OPENFPGALOADER = (
     "openfpgaloader-fpgasonline (>= 1.1.1+fpgasonline.0.0.post105~) | "
     "openfpgaloader-fpgasonline-git (>= 1.1.1.post182+fpgasonline.0.0.post105~)"
 )
+# The Fomu's header-load is openFPGALoader's fomu_evt_header board (an iCE40 loaded over the Pi's GPIO lines), which
+# only fpgas.online's builds have, from the first built from the fork's branches (fpga-tools #20, #23).
+FOMU_OPENFPGALOADER = (
+    "openfpgaloader-fpgasonline (>= 1.1.1+fpgasonline.0.0.post140~) | "
+    "openfpgaloader-fpgasonline-git (>= 1.1.1.post182+fpgasonline.0.0.post140~)"
+)
 ETHERNET = ["iproute2", "iputils-ping", "iputils-arping | arping"]  # no sudo: the test asks to be run as root
 # What each board's verify needs, and nothing it does not. Every test the boot check runs needs its tools here,
 # not in -debug (only Suggested): the Arty's Ethernet test and the Arty's and TT's Pmod pin-ID scan (GPIO reads),
@@ -75,7 +81,7 @@ TOOLS_DEPENDS = {
     "acorn": ["python3 (>= 3.11)", OPENFPGALOADER, "python3-serial"],
     "arty": ["python3-serial", OPENFPGALOADER, "python3-libgpiod", *ETHERNET],
     "netv2": ["python3-serial", OPENFPGALOADER, "openocd"],
-    "fomu": ["python3-serial", OPENFPGALOADER],
+    "fomu": ["python3-serial", FOMU_OPENFPGALOADER],
     "tt": ["python3-serial", "python3-libgpiod", TT_OPENFPGALOADER],
 }
 # mpremote: in trixie, but only bookworm-backports has it for bookworm. pinctrl (releases the Acorn's and the
