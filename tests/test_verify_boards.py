@@ -8,8 +8,10 @@ import hashlib
 import importlib.util
 import json
 import os
+import pathlib
 import struct
 import sys
+from unittest import mock
 
 import pytest
 from fpgas_online_verify import (
@@ -152,7 +154,7 @@ def test_artifact_paths_match_the_collect_bitstreams_bundle():
     assert ARTY.artifact("uart", "a7-35") == "uart-test-arty/digilent_arty.bit"
     assert ARTY.artifact("ethernet", "a7-35") == "ethernet-test-arty-a7-35t/digilent_arty.bit"
     assert NETV2.artifact("ddr", "a7-100") == "ddr-test-netv2-a7-100t/kosagi_netv2.bit"
-    assert FOMU.artifact("pmod", "evt") == "gpio-loopback-fomu-evt/kosagi_fomu_evt.bin"
+    assert FOMU.artifact("pmod-pin-id", "evt") == "pmod-pin-id-fomu-evt/kosagi_fomu_evt.bin"
     assert TT.artifact("wiring", "tt-fpga") == "pmod-pin-id-tt-fpga/tt_fpga_platform.bin"
 
 
@@ -728,7 +730,7 @@ def test_a_failed_test_gives_its_script_s_own_reason(tmp_path, board, found, tes
 
 
 # What a board's test may say. `listen` is not one any more (#86).
-TEST_KEYS = {"artifact", "script", "args", "pre", "needs", "verify", "says", "runner"}
+TEST_KEYS = {"artifact", "script", "args", "pre", "inputs", "needs", "verify", "says", "runner"}
 
 
 def test_no_design_is_tested_by_what_it_prints_once_as_it_starts():
@@ -1735,6 +1737,39 @@ def test_test_option_reaches_the_check_as_the_tests_to_run(monkeypatch):
     assert seen["tests"] == ["uart", "ddr"]  # what TestBoard.check reads
 
 
+class _Parsed(Exception):
+    pass
+
+
+@pytest.mark.parametrize(("board", "test"), [
+    pytest.param(b, name, id=f"{b.name}-{name}") for b in (ARTY, NETV2, FOMU, TT) for name in b.tests
+])  # fmt: skip
+def test_every_test_is_given_only_arguments_its_script_takes(board, test, monkeypatch):
+    """An argument the script does not know ends it before it tests anything, and the board fails for it."""
+    t = board.tests[test]
+    if "script" not in t:
+        pytest.skip("no host script")
+    root = pathlib.Path(__file__).parents[1]
+    found = [p for top in ("designs", "verify/src", "packaging") for p in (root / top).rglob(t["script"])]
+    assert len(found) == 1, f"{t['script']}: {found}"
+    monkeypatch.setitem(sys.modules, "gpiod", mock.MagicMock())  # only a Pi has it
+    monkeypatch.setitem(sys.modules, "gpiod.line", mock.MagicMock())
+    spec = importlib.util.spec_from_file_location("a_host_script", found[0])
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    parse = cli.argparse.ArgumentParser.parse_args
+
+    def parse_then_stop(self, args=None, namespace=None):
+        parse(self, args, namespace)  # exits 2 on an argument it does not know
+        raise _Parsed
+
+    monkeypatch.setattr(cli.argparse.ArgumentParser, "parse_args", parse_then_stop)
+    monkeypatch.setattr("sys.argv", [t["script"], *(a.format(port="/dev/x") for a in t.get("args", []))])
+    with pytest.raises(_Parsed):
+        script.main()
+
+
 def test_debug_list_shows_every_test_and_whether_the_boot_check_runs_it(tmp_path, capsys):
     args = cli.argparse.Namespace(command="list", images=_install(tmp_path, ARTY), variant=None, port=None)
     assert debug.run(ARTY, args) == 0
@@ -1744,8 +1779,37 @@ def test_debug_list_shows_every_test_and_whether_the_boot_check_runs_it(tmp_path
     assert "(not installed)" not in out
 
 
+def test_the_fomu_has_a_pin_test_of_its_own_header_and_no_pmod_loopback():
+    """The EVT's Pmod pads reach no Pi pin, so a loopback over them could never pass (#202)."""
+    assert "pmod" not in FOMU.tests and "pmod" not in FOMU.abouts
+    assert FOMU.tests["pmod-pin-id"]["args"] == ["--board", "fomu"] and not FOMU.tests["pmod-pin-id"].get("verify")
+
+
+def _fomu_pin_test(monkeypatch, tmp_path, live):
+    monkeypatch.setattr(debug, "_live", live)
+    monkeypatch.setattr(debug, "_load", lambda board, argv: live(argv))
+    args = _fomu_debug(monkeypatch, "test", test="pmod-pin-id", extra=[])
+    args.images = _install(tmp_path, FOMU)
+    return debug.run(FOMU, args)
+
+
+def test_the_pi_lets_go_of_the_fomus_lines_before_a_design_drives_them(monkeypatch, tmp_path):
+    """GPIO7 is the Pi's SPI0 CE1, an output: the design must not be loaded while the Pi drives it."""
+    ran = []
+    assert _fomu_pin_test(monkeypatch, tmp_path, lambda argv: ran.append([str(a) for a in argv]) or 0) == 0
+    free, load = ran.index(["pinctrl", "set", "2,3,4,7,18,22", "ip"]), [a[0] for a in ran].index("openFPGALoader")
+    assert ran[0][0] == "rmmod" and free < load
+
+
+def test_a_line_the_pi_would_not_let_go_of_stops_the_load(monkeypatch, tmp_path, capsys):
+    ran = []
+    live = lambda argv: ran.append(argv[0]) or (1 if argv[0] == "pinctrl" else 0)  # noqa: E731
+    assert _fomu_pin_test(monkeypatch, tmp_path, live) == 1
+    assert "openFPGALoader" not in ran and "could not be set to inputs" in capsys.readouterr().out
+
+
 def test_debug_check_finds_a_damaged_bitstream(tmp_path, capsys):
-    images = _install(tmp_path, FOMU, corrupt="gpio-loopback-fomu-evt/kosagi_fomu_evt.bin")
+    images = _install(tmp_path, FOMU, corrupt="pmod-pin-id-fomu-evt/kosagi_fomu_evt.bin")
     args = cli.argparse.Namespace(command="check", images=images, variant=None, port=None)
     assert debug.run(FOMU, args) == 1
     assert "BAD" in capsys.readouterr().out

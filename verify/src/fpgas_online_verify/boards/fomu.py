@@ -34,7 +34,7 @@ from .. import host_tests, identity
 from ..core import Problem, is_pi, pin_states, run, tail, usb_devices, usb_matching
 from ..testbench import TestBoard
 
-PMOD_PRE = [["rmmod", "spidev", "spi_bcm2835"]]
+SPI_PRE = [["rmmod", "spidev", "spi_bcm2835"]]  # GPIO7, its DBG_6, is the Pi's SPI0 CE1
 FOBOOT = ("1209", "5bf0")
 CRESET, CDONE = 27, 17
 HEADER_GPIOS = (8, 9, 10, 11, 17, 24, 25, 27)  # the lines fomu_header_id.py takes
@@ -198,7 +198,7 @@ class Fomu(TestBoard):
     variants: ClassVar[dict] = {"evt": "evt"}
     label_fields = ("flash_uid",)  # --identify takes it from the boot report: reading it resets the FPGA
     one_per_host = True  # on the Pi's header
-    user_bus = False  # the header lines it takes (HEADER_GPIOS, CRESET, CDONE) and the UART: no GPIO2/3
+    user_bus = True  # DBG_1 and DBG_2 of its header are GPIO2/3 (identify_pmod_pins.BOARDS["fomu"], #392)
     yields_to = ("netv2",)  # GPIO17 is the NeTV2's TMS and GPIO27 its TDI: a NeTV2 found by its IDCODE explains it
     yield_reason = "GPIO17 high is the NeTV2's TMS, not a Fomu's CDONE"
     port = "/dev/serial0"
@@ -223,7 +223,7 @@ class Fomu(TestBoard):
         # First, as it needs no foboot: with a broken USB path it still says whether the FPGA loads and runs. The
         # uart test's design, so the load is proved by a design that answers, not by CDONE alone (#367).
         HEADER_LOAD: {"artifact": "uart-test-fomu/kosagi_fomu_evt.bin", "script": "test_uart.py",
-                      "args": ["--port", "{port}", "--board", "fomu", "--skip-banner"], "verify": True,
+                      "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "UART:",
                       "needs": ("header",)},
         "uart": {"artifact": "uart-test-fomu/kosagi_fomu_evt.bin", "script": "test_uart.py",
                  "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "UART:",
@@ -234,11 +234,11 @@ class Fomu(TestBoard):
         "flash": {"artifact": "spiflash-test-fomu/kosagi_fomu_evt.bin", "script": "test_spiflash.py",
                   "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "SPIFLASH:",
                   "needs": ("header", "foboot")},
-        "pmod": {"artifact": "gpio-loopback-fomu-{v}/kosagi_fomu_evt.bin", "script": "test_pmod_loopback.py",
-                 "args": ["--board", "fomu"], "pre": PMOD_PRE, "needs": ("foboot",)},
-        # The Pmod pin-ID scan, -debug only (#202: it cannot pass on the EVT). Its `wiring` is derived (derives).
+        # The six DBG lines of its header, against identify_pmod_pins.BOARDS["fomu"]; -debug only. The EVT's Pmod
+        # pads reach no Pi pin, so it has no Pmod test (#202). Its `wiring` is derived (derives).
         "pmod-pin-id": {"artifact": "pmod-pin-id-fomu-{v}/kosagi_fomu_evt.bin", "script": "identify_pmod_pins.py",
-                   "args": [], "pre": PMOD_PRE, "needs": ("foboot",)},
+                        "args": ["--board", "fomu"], "pre": SPI_PRE, "inputs": (2, 3, 4, 7, 18, 22),
+                        "needs": ("foboot",)},
     }  # fmt: skip
     closing_test = "foboot-after"
     # what the closing step runs, for docs/verify/checks.md (finish() below)
@@ -258,8 +258,7 @@ class Fomu(TestBoard):
         "uart": "a design loaded over DFU echoes printable text back over the header's UART",
         "flash": "a test design loaded over DFU reads the SPI flash's JEDEC ID: the EVT's W25Q128JV (ef7018)",
         "foboot-after": "the closing reset brings foboot back on USB, so the next user can load a design",
-        "pmod": "the Pmod loopback wiring reads back (-debug only)",
-        "pmod-pin-id": "the Pmod pin-ID scan (-debug only: it cannot pass on the EVT, #202)",
+        "pmod-pin-id": "each of the six DBG lines on the Pi's header sends its iCE40 pin's number (-debug only)",
     }
     cannot: ClassVar[dict] = {
         "evt": {

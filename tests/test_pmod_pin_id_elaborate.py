@@ -151,7 +151,7 @@ def _connector_balls(platform, connectors):
     return [ball for name in connectors for ball in table[name]]
 
 
-@pytest.mark.parametrize("board", ["arty", "fomu", "tt"])
+@pytest.mark.parametrize("board", ["arty", "fomu", "tt"])  # the Fomu: its `dbg` header pins
 def test_a_connector_target_sends_every_ball_of_its_connectors(board):
     e = _elaborate(board, *TARGETS[board][0])
     balls = [label.removesuffix("\r\n") for _resource, label in e.pin_list]

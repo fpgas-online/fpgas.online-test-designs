@@ -8,6 +8,7 @@ unprogrammed board must never be scored PASS.
 
 import importlib.util
 import pathlib
+import sys
 
 import pytest
 
@@ -157,7 +158,7 @@ def _main(monkeypatch, argv, decoded):
     monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
     monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
     monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
-    def scan(gpios, chip, shared=(), shared_s=0):
+    def scan(gpios, chip, shared=(), shared_s=0, names=()):
         scanned.extend(gpios)
         return dict(decoded)
 
@@ -345,7 +346,7 @@ def test_both_labels_are_heard_when_two_pins_take_turns_and_a_stray_one_is_not()
 def test_board_mode_listens_longer_on_the_shared_gpios_and_prints_the_coverage(monkeypatch, capsys):
     seen = {}
 
-    def scan(gpios, chip, shared=(), shared_s=0):
+    def scan(gpios, chip, shared=(), shared_s=0, names=()):
         seen["gpios"], seen["shared"] = list(gpios), set(shared)
         return _tt_good()
 
@@ -462,7 +463,7 @@ def test_board_mode_prints_the_routing_line_for_the_boot_check(monkeypatch, caps
     monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
     monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
     monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
-    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(), shared_s=0: dict(WELLAND_P12))
+    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(), shared_s=0, names=(): dict(WELLAND_P12))
     try:
         ident.main()
         code = 0
@@ -503,7 +504,7 @@ def test_the_shared_wires_of_an_unplugged_ribbon_are_named_as_silent():
 def test_a_discovery_scan_listens_for_the_longest_cycle_and_shows_every_name(monkeypatch, capsys):
     seen = {}
 
-    def scan(gpios, chip, shared=(), shared_s=0):
+    def scan(gpios, chip, shared=(), shared_s=0, names=()):
         seen.update(shared=set(shared), shared_s=shared_s)
         return {8: ("G13",), 10: ("B11", "E16"), 9: None, 11: "?x", 19: ("D13",), 21: None, 20: None, 18: None}
 
@@ -517,3 +518,50 @@ def test_a_discovery_scan_listens_for_the_longest_cycle_and_shows_every_name(mon
     out = capsys.readouterr().out
     assert e.value.code == 0 and seen == {"shared": set(ident.PMOD_HAT_PORTS["JA"]), "shared_s": 2.0}
     assert "B11 and E16" in out and "3/8 pins identified (1 garbled)." in out
+
+
+FOMU_GOOD = {2: "20", 3: "12", 4: "11", 18: "25", 22: "10", 7: "9"}
+
+
+def test_fomu_board_map_is_the_evts_header():
+    """The EVT's schematic (J1): DBG_1 to DBG_6, the iCE40 pins that reach the Pi and are no other test's (#202)."""
+    assert {gpio: ball for gpio, ball, _label in ident.BOARDS["fomu"]["pins"]} == FOMU_GOOD
+    assert ident.evaluate_board("fomu", FOMU_GOOD)[0]
+    assert not ident.evaluate_board("fomu", {**FOMU_GOOD, 7: None})[0]
+    assert not ident.evaluate_board("fomu", {**FOMU_GOOD, 2: "12", 3: "20"})[0]
+
+
+def test_a_board_on_the_pis_own_header_is_not_described_by_the_pmod_hats_pins(monkeypatch, capsys):
+    """GPIO2 is HAT JB pin 10 only where there is a Pmod HAT; the Fomu and the Acorn have none."""
+    monkeypatch.setattr(ident, "GpioReader", _NoReader)
+    monkeypatch.setattr(ident, "identify_pin", lambda reader: FOMU_GOOD[reader.gpio_num])
+    monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
+    monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
+    monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
+    monkeypatch.setattr(sys, "argv", ["identify_pmod_pins.py", "--board", "fomu"])
+    with pytest.raises(SystemExit) as e:
+        ident.main()
+    out = capsys.readouterr().out
+    assert e.value.code == 0 and "6/6 pins match" in out and "header pin 3 <- DBG_1" in out
+    assert "HAT" not in out and "All 6 signal wires" in out
+
+
+class _NoReader:
+    def __init__(self, gpio_num, chip_path):
+        self.gpio_num = gpio_num
+
+    def open(self):
+        pass
+
+    close = open
+
+
+@pytest.mark.parametrize(("stderr", "said"), [
+    ("rmmod: ERROR: Module spidev is not currently loaded\n", "No kernel modules needed unloading."),
+    ("rmmod: ERROR: Module spidev is in use\n", "Could not unload spidev: rmmod: ERROR: Module spidev is in use"),
+])  # fmt: skip
+def test_a_module_that_would_not_unload_is_said(monkeypatch, capsys, stderr, said):
+    monkeypatch.setattr(ident, "_MODULES_TO_UNLOAD", ["spidev"])
+    monkeypatch.setattr(ident.subprocess, "run", lambda *a, **k: ident.subprocess.CompletedProcess(a, 1, "", stderr))
+    ident.release_kernel_gpio_drivers()
+    assert capsys.readouterr().out.strip() == said

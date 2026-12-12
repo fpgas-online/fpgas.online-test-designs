@@ -203,7 +203,7 @@ which it cannot set back, is reported), a node's pins are left to their kernel d
 (`skipped: rpi-hwid too old`): 0.0.post597's `--user-bus` applied the `i2c_arm` dtparam at runtime and left a Pi 5's
 GPIO2/3 muxed and two i2c modules loaded while saying it had put everything back (17 Oct 2026). The read is the
 whole `--pi-only` read again, bounded by the same 120 s. It does so after finding the boards and before taking any board's lock, and only where no board is wired
-to GPIO2/3: neither a board it found nor the one the host is set up for (`fpga-board = <board>`, found or not).
+to GPIO2/3 (the NeTV2 is the one exception, below): neither a board it found nor the one the host is set up for (`fpga-board = <board>`, found or not).
 Each board's definition says whether it is (`Board.user_bus`), held by a test to the board's wiring source; a board
 that does not say counts as wired:
 
@@ -212,8 +212,8 @@ that does not say counts as wired:
 | Sqrl Acorn | yes: P2's J5 is GPIO3 | `designs/_shared/acorn_p2.py` |
 | Digilent Arty A7 | yes: the Pmod HAT's JB9/JB10 | `identify_pmod_pins.BOARDS["arty"]` |
 | TT FPGA Demo Board | yes: the Pmod HAT's JB9/JB10 | `identify_pmod_pins.BOARDS["tt"]` |
-| Fomu EVT | no | `boards/fomu.py` `HEADER_GPIOS`, CRESET, CDONE, the UART |
-| Kosagi NeTV2 | no | `boards/netv2.py` `JTAG_GPIOS`, the UART |
+| Fomu EVT | yes: DBG_1 and DBG_2 of its header | the header table in [the Fomu EVT's pin mapping](hardware/fomu-pin-mapping.md#the-pis-header) |
+| Kosagi NeTV2 | yes: MCU_INT0 and MCU_INT1 of its header; **scanned all the same**, or its hosts would have no Pi label ([#392](https://github.com/fpgas-online/fpgas.online-test-designs/issues/392)) | the header table in [the NeTV2's pin mapping](hardware/netv2-pin-mapping.md#the-pis-header) |
 
 A Pi with no board (the check's result is `missing`) is scanned, unless the host is set up for a wired board. A
 Compute Module is never scanned, as rpi-hwid leaves it alone by itself: its header pins are the carrier's (a Compute

@@ -227,6 +227,14 @@ class TestBoard(Board):
             steps += self.uart_pre(host)
         return steps
 
+    def free_pins(self, test, runner):
+        """Set the Pi pins that the test's design will drive (its `inputs`) to inputs, before it is loaded. A
+        Problem when that fails: then nothing is loaded, or two outputs could meet on a wire."""
+        pins = ",".join(str(gpio) for gpio in self.tests[test].get("inputs", ()))
+        if pins and runner(["pinctrl", "set", pins, "ip"], 30)[0] != 0:
+            raise Problem("error", f"GPIO {pins} could not be set to inputs, so the design, which drives those "
+                                   "lines, was not loaded")  # fmt: skip
+
     def test_argv(self, test, host, bitstream):
         t = self.tests[test]
         script = [sys.executable, host_tests.path(t["script"]), *(a.format(port=host["port"]) for a in t["args"])]
@@ -264,6 +272,7 @@ class TestBoard(Board):
             for step in self.pre_steps(test, host):
                 with contextlib.suppress(Problem):
                     runner(step, 30)
+            self.free_pins(test, runner)
             if t.get("runner") != "tt-bridge":  # the bridge loads the design itself
                 program = self.program_argv(bitstream, host, test)
                 rc, text = self.over_jtag(runner, program, PROGRAM_TIMEOUT, load=True)

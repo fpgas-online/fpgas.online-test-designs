@@ -333,7 +333,8 @@ def test_the_board_the_host_is_set_up_for_counts_whether_found_or_not():
     have = boards()
     assert pi_identity.wired_boards(have, "arty", []) == ["Digilent Arty A7"]
     assert pi_identity.wired_boards(have, "tt-fpga", []) == ["TT FPGA Demo Board"]  # by slug too
-    assert pi_identity.wired_boards(have, "fomu", []) == []
+    assert pi_identity.wired_boards(have, "fomu", []) == ["Fomu EVT"]
+    assert pi_identity.wired_boards(have, "netv2", []) == []
     assert pi_identity.wired_boards(have, "auto", []) == []
     found = [(have["acorn"], {}, {}), (have["netv2"], {}, {})]
     assert pi_identity.wired_boards(have, "auto", found) == ["Sqrl Acorn"]
@@ -347,24 +348,44 @@ def _pin_id_map():
     return {name: {gpio for gpio, *_ in b["pins"]} for name, b in module.BOARDS.items()}
 
 
+def _header(page):
+    """The GPIOs a board on the Pi's header reaches: the BCM column of the header table in its pin mapping page."""
+    page = pathlib.Path(__file__).resolve().parents[1] / "docs" / "hardware" / page
+    table = page.read_text().split("| Pi pin | BCM | Net | Goes to |\n", 1)[1].split("\n\n", 1)[0]
+    return {int(line.split("|")[2].split()[0]) for line in table.splitlines()[1:]}
+
+
+FOMU_HEADER, NETV2_HEADER = _header("fomu-pin-mapping.md"), _header("netv2-pin-mapping.md")
+SCANNED_ALL_THE_SAME = {"netv2"}  # wired to GPIO2/3, and said not to be: only until #392 scans it safely
+
+
+def test_the_header_tables_have_every_line_the_code_and_the_pin_tests_use():
+    from fpgas_online_verify.boards import fomu, netv2
+
+    used = {*fomu.HEADER_GPIOS, fomu.CRESET, fomu.CDONE, 14, 15}
+    assert used | _pin_id_map()["fomu"] == FOMU_HEADER
+    assert {*netv2.JTAG_GPIOS, 14, 15} < NETV2_HEADER
+
+
 def test_each_boards_user_bus_flag_follows_its_wiring_source():
     """Board.user_bus says whether the board is wired to GPIO2/3; each is held to the source of its wiring, so a
     board rewired onto them cannot be scanned by mistake. A new board must be added here."""
     from fpgas_online_verify.board import installed as boards
-    from fpgas_online_verify.boards import fomu, netv2
 
     pins = _pin_id_map()
     wiring = {
         "acorn": pins["acorn"],  # its P2 header (acorn_p2.py): J5 is GPIO3
         "arty": pins["arty"],  # its Pmods on the Digilent Pmod HAT: JB9/JB10 are GPIO3/2
         "tt": pins["tt"],  # uio on the Pmod HAT's JB
-        "fomu": {*fomu.HEADER_GPIOS, fomu.CRESET, fomu.CDONE, 14, 15},  # the header's SPI, reset, done, UART
-        "netv2": {*netv2.JTAG_GPIOS, 14, 15},  # JTAG on the header, and the UART
+        "fomu": FOMU_HEADER,  # DBG_1 and DBG_2
+        "netv2": NETV2_HEADER,  # MCU_INT0 and MCU_INT1
     }
     have = boards()
     assert set(have) == set(wiring)
     for name, board in have.items():
-        assert board.user_bus is bool(wiring[name] & {2, 3}), name
+        wired = bool(wiring[name] & {2, 3})
+        assert board.user_bus is (wired and name not in SCANNED_ALL_THE_SAME), name
+        assert wired or name not in SCANNED_ALL_THE_SAME, f"{name} is no exception: it is not wired to GPIO2/3"
 
 
 def test_the_scan_is_after_find_and_before_the_lock(monkeypatch):

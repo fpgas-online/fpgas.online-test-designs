@@ -27,7 +27,7 @@ Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/
 
 ## Programming Interface (JTAG)
 
-The NeTV2 is programmed via JTAG through RPi GPIO pins on the 40-pin header. The two hosts use different tools due to their RPi models.
+The NeTV2 is programmed via JTAG through RPi GPIO pins on the 40-pin header ([every line it reaches](#the-pis-header)). The two hosts use different tools due to their RPi models.
 
 ### JTAG Pin Mapping (RPi → FPGA)
 
@@ -90,6 +90,29 @@ The FPGA's UART pins connect to the RPi's GPIO UART via the 40-pin stacking head
 | Baud rate | 115200 |
 | Test args | `--port /dev/ttyAMA0 --board netv2` |
 | Boot output | Never seen: the Pi's UART only receives while it is open, and it is opened after the load. The test asks the BIOS for its `ident` instead |
+
+## The Pi's header
+
+The NeTV2 stacks on the first 20 pins of the Pi's 40-pin header. Its connector (P11C, "Rpi Vertical Stack Header",
+sheet 2 of [the schematic](https://github.com/AlphamaxMedia/netv2-mainboard/blob/master/netv2mvp-pvt1.pdf)) faces
+down, so its own pin numbers are mirrored; this table gives the Pi's.
+
+| Pi pin | BCM | Net | Goes to |
+|---|---|---|---|
+| 3 | 2 | MCU_INT0 | FPGA ball D15 |
+| 5 | 3 | MCU_INT1 | FPGA ball G13 |
+| 7 | 4 | FPGA_TCK | the FPGA's JTAG |
+| 8 | 14 (TXD) | UART0_RX | FPGA ball E13, the design's serial RX |
+| 10 | 15 (RXD) | UART0_TX | FPGA ball E14, the design's serial TX |
+| 11 | 17 | FPGA_TMS | the FPGA's JTAG |
+| 12 | 18 | FPGA_DONE | the FPGA's DONE |
+| 13 | 27 | FPGA_TDI | the FPGA's JTAG |
+| 15 | 22 | FPGA_TDO | the FPGA's JTAG |
+| 16 | 23 | FPGA_INIT | the FPGA's INIT |
+| 18 | 24 | FPGA_PROGRAM_B | the FPGA's PROGRAM_B (OpenOCD's `srst`) |
+
+Pins 2 and 4 (5 V) power the board, pins 6, 9, 14 and 20 are ground, and pins 1, 17 and 19 are not connected. Pi pins
+21 to 40 are beyond the connector. None of our designs uses MCU_INT0 or MCU_INT1.
 
 ## PMOD / GPIO Loopback
 

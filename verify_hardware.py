@@ -305,11 +305,6 @@ DESIGNS = {
                 "artifact": "gpio-loopback-netv2-a7-35t/kosagi_netv2.bit",
                 "test_args": "--board netv2",
             },
-            "fomu": {
-                "artifact": "gpio-loopback-fomu-evt/kosagi_fomu_evt.bin",
-                "test_args": "--board fomu",
-                "pre_test": "rmmod spidev spi_bcm2835 2>&1; true",
-            },
             "tt": {
                 "artifact": "gpio-loopback-tt-fpga/tt_fpga_platform.bin",
                 "test_args": "--board tt",
