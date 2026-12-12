@@ -918,16 +918,36 @@ def light_report():
         print(f"  {ratio:5.2f}  {fill} on {bg}: {count} texts in {len(names)} drawings, e.g. {example!r}")
 
 
+def stale_pngs(files, out):
+    """What is wrong with the PNGs in `out`, a line each: png-sources.sha256 (render.py) must hold the hash of every
+    SVG of `files` and of the PNG rendered from it, and the committed PNG must be that file. No other PNG belongs."""
+    listed = out / "png-sources.sha256"
+    recorded = {}
+    for line in listed.read_text().splitlines() if listed.exists() else ():
+        digest, name = line.split()
+        recorded[name] = digest
+    svgs = [f for f in files if f.endswith(".svg")]
+    bad = []
+    for svg in svgs:
+        png = svg[:-4] + ".png"
+        if recorded.get(svg) != hashlib.sha256(files[svg].encode()).hexdigest():
+            bad.append(f"{png} (rendered from an older {svg}; run render.py)")
+        elif not (out / png).exists():
+            bad.append(f"{png} (missing; run render.py)")
+        elif recorded.get(png) != hashlib.sha256((out / png).read_bytes()).hexdigest():
+            bad.append(f"{png} (not the file render.py wrote; run render.py)")
+    expected = {svg[:-4] + ".png" for svg in svgs}
+    bad += [f"{p.name} (no drawing of that name)" for p in out.glob("*.png") if p.name not in expected]
+    return bad
+
+
 def main(argv):
     files = build(search="--search" in argv)
     light_report()
     if "--check" in argv:
         stale = [f for f, text in files.items() if not (OUT / f).exists() or (OUT / f).read_text() != text]
         stale += [p.name for p in OUT.glob("*") if p.suffix in (".svg", ".md") and p.name not in files]
-        rendered = (OUT / "png-sources.sha256").read_text() if (OUT / "png-sources.sha256").exists() else ""
-        for f, text in files.items():
-            if f.endswith(".svg") and f"{hashlib.sha256(text.encode()).hexdigest()}  {f}" not in rendered.splitlines():
-                stale.append(f"{f[:-4]}.png (rendered from an older {f}; run render.py)")
+        stale += stale_pngs(files, OUT)
         if stale:
             raise SystemExit(
                 "generated/ is out of date with wiring.toml or the generator; run `uv run gen.py` and commit:\n  "

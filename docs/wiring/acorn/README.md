@@ -30,7 +30,8 @@ $ git add docs/wiring/acorn
 
 Edit `wiring.toml`, never a generated file or the picture. The `Wiring sheets`
 workflow runs the tests, and `gen.py --check`, which fails if `generated/` is
-not what `wiring.toml` produces, or if a PNG was rendered from an older SVG.
+not what `wiring.toml` produces, if a PNG was rendered from an older SVG, or if a PNG is not
+the file `render.py` wrote (`generated/png-sources.sha256` records each one's hash).
 
 The sheet generator fails the build if any label leaves its box or the canvas,
 overlaps another label, sits on a wire, or a pad leaves its header. Pillow and
