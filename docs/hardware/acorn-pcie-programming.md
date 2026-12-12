@@ -264,7 +264,7 @@ If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on bo
    echo 1 | sudo tee /sys/bus/pci/rescan                                      # otherwise
    lspci -nn -s 0001:01:00.0                                                  # must show the card
    ```
-   Binding has not been tried after such a load. If the card stays away, leave the power on and ask.
+   Binding has not been tried after such a load. If the card stays away, leave the Pi running and ask.
    Then load the litepcie kernel module:
    ```bash
    modprobe litepcie
@@ -386,7 +386,7 @@ lspci -nn -s 0001:01:00.0                                    # expect 10ee:7021,
 
 This brought back one card, twice, whose design ran at boot
 ([test-designs issue #328](https://github.com/fpgas-online/fpgas.online-test-designs/issues/328)). It has not been tried
-after a load into a card with an empty flash. If the card stays away, leave the power on and ask.
+after a load into a card with an empty flash. If the card stays away, leave the Pi running and ask.
 
 From here until step 4, **the board must not lose power and the Pi must not restart**: both lose the design. The SoC is only in
 SRAM, and step 3 changes the flash.
@@ -564,7 +564,7 @@ lspci -Dnn | grep -E '1e24|10ee'
 
 The command ends with `RESULT: FAIL`. If it says `this run changed nothing on the card`, the flash is as it was before
 this run: put right what the `error:` line says. If an earlier run stopped half-way, the flash is still incomplete: leave
-the power on, and run the command again. If it says `THE FLASH IS INCOMPLETE`, **leave the power on and do not restart the Pi**. Our design still runs in the
+the Pi running, and run the command again. If it says `THE FLASH IS INCOMPLETE`, **leave the power on and do not restart the Pi**. Our design still runs in the
 FPGA, and it is what writes the flash. Run the same command again; it starts from the beginning. Do the same if your
 ssh connection dropped.
 
@@ -576,7 +576,7 @@ the conversion above, with its part on a card that `lspci` does not show), then 
 **If it fails again**, keep the Pi running and put our own two images back instead: step 3 of the conversion above, without
 its `BACKUP_SHA256` lines. If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
 restore can wait. If that step prints nothing, or `the flash does not answer`, our design is not running or its PCIe link
-is lost: load it over JTAG first (step 1 of the conversion), then repeat. If the writes still fail, leave the power on and
+is lost: load it over JTAG first (step 1 of the conversion), then repeat. If the writes still fail, leave the Pi running and
 ask the card's owner.
 
 If the power was lost, what the card starts depends on how far the restore had got. It replaces the flash in this
