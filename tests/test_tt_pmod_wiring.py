@@ -1106,13 +1106,13 @@ class Pinctrl:
         return 0, ""
 
 
-def _env(monkeypatch, pinctrl):
+def _env(monkeypatch, pinctrl, **how):
     pins = ttw.load_sibling("tt_dip_switches")
     monkeypatch.setattr(pins, "pinctrl", pinctrl)
     calls = []
     monkeypatch.setattr(ttw, "run_quiet", lambda cmd, check=False: calls.append(cmd) or _Done())
     monkeypatch.setattr(ttw.os, "geteuid", lambda: 0)
-    env = ttw.PiEnvironment(manage_daemon=False, log=lambda *_: None, pins=pins)
+    env = ttw.PiEnvironment(manage_daemon=False, log=lambda *_: None, pins=pins, **how)
     return env, calls
 
 
@@ -1132,6 +1132,28 @@ def test_every_hat_gpio_is_set_back_to_its_function_and_pull(monkeypatch):
     assert env.leave() == []
     assert sorted(pinctrl.sets) == sorted([str(g), f, p] for g, (f, p, _) in BEFORE.items())
     assert ["14", "a0", "pn"] in pinctrl.sets
+
+
+def test_a_chip_boards_console_transmit_pin_is_left_an_input(monkeypatch):
+    """#186: the Pi's TXD0 and the chip's uo_out[1] are both outputs on the line of HAT JC pin 2."""
+    pinctrl = Pinctrl(BEFORE)
+    env, _calls = _env(monkeypatch, pinctrl, free_console_tx=True)
+    logged = []
+    env.log = logged.append
+    env.enter()
+    pinctrl.state[14] = ("ip", "pu", "lo")  # the chip drives it low: an input's level is not ours to compare
+    assert env.leave() == []
+    assert [s for s in pinctrl.sets if s[0] == "14"] == [["14", "ip", "pu"]]
+    assert ["15", "a0", "pn"] in pinctrl.sets  # its receive pin is an input already: as it was
+    assert len([line for line in logged if line.startswith("CONSOLE: GPIO14 ")]) == 1
+
+
+def test_a_boot_where_the_pin_is_an_input_already_changes_nothing_of_it(monkeypatch):
+    pinctrl = Pinctrl({**BEFORE, 14: ("ip", "pn", "hi")})
+    env, _calls = _env(monkeypatch, pinctrl, free_console_tx=True)
+    env.enter()
+    assert env.leave() == []
+    assert ["14", "ip", "pn"] in pinctrl.sets
 
 
 def _dt_node(path, **props):
@@ -1251,8 +1273,8 @@ def _main(monkeypatch, capsys, measure, faults=(), heap=60000, mem=None, restore
             raise restore
         return restore if text == "sdk restore" and restore else ["OK"]
 
-    envs = []
-    monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: envs.append(_Env()) or envs[-1])
+    envs, how = [], {}
+    monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: how.update(k) or envs.append(_Env()) or envs[-1])
     monkeypatch.setattr(ttw, "HatGpio", _Hat)
     monkeypatch.setattr(ttw, "load_sibling", lambda name: object())
     monkeypatch.setattr(ttw, "make_pin_id_scanner", lambda pinid: None)
@@ -1270,6 +1292,7 @@ def _main(monkeypatch, capsys, measure, faults=(), heap=60000, mem=None, restore
     assert {sig: ttw.signal.getsignal(sig) for sig in ttw.STOPS} == before  # handlers given back
     out = capsys.readouterr().out.splitlines()
     assert envs[0].left == [True]  # the Pi is put back whatever happened
+    assert how["free_console_tx"]  # a chip board's: #186
     said = [line for line in out if line.startswith("WIRING: ")]
     if mem is not None:
         mem.extend(line for line in out if line.startswith("MEM: "))
