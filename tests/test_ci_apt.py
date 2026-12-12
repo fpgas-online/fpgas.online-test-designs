@@ -1,4 +1,4 @@
-"""CI updates the package lists without Microsoft's server, which is in the runner's image and which no job needs (#400).
+"""CI updates the package lists without Microsoft's server, which is in the runner's image and no job needs (#400).
 
 They fail if a job on GitHub's own image runs a plain `apt-get update`, if .github/apt-update.sh leaves that server in,
 takes out anything else, or hides a failing update.
@@ -28,7 +28,7 @@ def test_every_job_on_the_runners_image_uses_the_script():
                 run = str(step.get("run", ""))
                 using += SCRIPT in run
                 if not job.get("container"):  # a container has its own sources
-                    assert not re.search(r"\bapt(-get)? update\b", run), f"{path.name}, {name}: use {SCRIPT}"
+                    assert not re.search(r"\bapt(-get)?\b[^\n;&|]* update\b", run), f"{path.name}, {name}: use {SCRIPT}"
     assert using
 
 

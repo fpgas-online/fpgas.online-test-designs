@@ -25,6 +25,7 @@ a flash that always works tests none of the checking code.
 
 import contextlib
 import hashlib
+import pathlib
 import signal
 
 import pytest
@@ -784,6 +785,16 @@ def test_the_command_restores_what_dump_saved(bus, chip, restore, tmp_path, monk
     assert chip.mem[:WHOLE] == factory_dump()
 
 
+def test_the_help_page_shows_the_help_the_tool_prints(monkeypatch, capsys):
+    """docs/verify/help.md, from the commands on: the lines before are argparse's, which differ between Pythons."""
+    monkeypatch.setenv("NO_COLOR", "1")
+    with pytest.raises(SystemExit):
+        sf.main(["--help"])
+    out = capsys.readouterr().out
+    page = (pathlib.Path(__file__).resolve().parents[1] / "docs/verify/help.md").read_text()
+    assert out[out.index("\ncommands:\n") :] + "```\n" in page
+
+
 def test_a_link_lost_half_way_through_a_dump_is_no_pass_and_leaves_no_file(bus, chip, tmp_path, monkeypatch, capsys):
     """What is read after that is all ones, as a blank flash is: a dump to restore from later must not end so."""
     chip.mem[0:WHOLE] = factory_dump()
@@ -904,7 +915,8 @@ def test_a_stop_half_way_says_what_state_the_card_is_in(chip, restore, monkeypat
 def test_a_stop_before_the_first_erase_says_nothing_changed(monkeypatch, restore):
     monkeypatch.setattr(sf, "_print_slots", lambda *args: signal.raise_signal(signal.SIGINT))
     status, out = restore()
-    assert status == 1 and out.endswith("error: stopped by SIGINT\nthis run changed nothing on the card\nRESULT: FAIL\n")
+    assert status == 1
+    assert out.endswith("error: stopped by SIGINT\nthis run changed nothing on the card\nRESULT: FAIL\n")
 
 
 def test_any_other_error_half_way_says_what_state_the_card_is_in(chip, restore):
@@ -961,7 +973,8 @@ def test_a_link_lost_after_the_restore_is_no_pass_and_no_blank_slot(bus, restore
 def test_a_link_lost_before_the_restore_is_no_blank_slot(bus, restore, monkeypatch):
     _when(monkeypatch, "before", lambda: setattr(bus, "lost", True))
     status, out = restore()
-    assert status == 1 and "\nbefore, " not in out and out.endswith("this run changed nothing on the card\nRESULT: FAIL\n")
+    assert status == 1 and "\nbefore, " not in out
+    assert out.endswith("this run changed nothing on the card\nRESULT: FAIL\n")
 
 
 def test_a_port_that_fails_before_the_first_erase_is_a_plain_failure(chip, restore, monkeypatch):

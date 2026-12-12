@@ -256,7 +256,16 @@ If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on bo
    openFPGALoader --cable libgpiod --pins 10:9:11:8 golden.bit
    ```
 
-2. **PCIe comes up from the SRAM-loaded bitstream**. Load the litepcie kernel module:
+2. **PCIe comes up from the SRAM-loaded bitstream.** No design started at boot, so the kernel gave up the PCIe slot.
+   If `ls` says "No such file", bind the slot again; otherwise only rescan:
+   ```bash
+   ls -l /sys/bus/platform/devices/1000110000.pcie/driver
+   echo 1000110000.pcie | sudo tee /sys/bus/platform/drivers/brcm-pcie/bind   # only if "No such file"
+   echo 1 | sudo tee /sys/bus/pci/rescan                                      # otherwise
+   lspci -nn -s 0001:01:00.0                                                  # must show the card
+   ```
+   Binding has not been tried after such a load. If the card stays away, leave the power on and ask.
+   Then load the litepcie kernel module:
    ```bash
    modprobe litepcie
    ```
@@ -367,15 +376,15 @@ chip `gpiodetect` lists as `pinctrl-rp1`.
 
 **If `lspci` showed no card before this step** (the flash is blank or half-written, so no design started), the rescan
 finds nothing: without a link at boot the kernel gives up the whole PCIe slot, and there is no bus left to scan. Bind the
-slot again now that a design runs:
+slot again now that a design runs, if `ls` says "No such file":
 
 ```bash
-ls -l /sys/bus/platform/devices/1000110000.pcie/driver      # "No such file": the slot was given up
-echo 1000110000.pcie | sudo tee /sys/bus/platform/drivers/brcm-pcie/bind
+ls -l /sys/bus/platform/devices/1000110000.pcie/driver
+echo 1000110000.pcie | sudo tee /sys/bus/platform/drivers/brcm-pcie/bind    # only if "No such file"
 lspci -nn -s 0001:01:00.0                                    # expect 10ee:7021, subsystem 1e24:021f
 ```
 
-This brought back cards whose design ran at boot
+This brought back one card, twice, whose design ran at boot
 ([test-designs issue #328](https://github.com/fpgas-online/fpgas.online-test-designs/issues/328)). It has not been tried
 after a load into a card with an empty flash. If the card stays away, leave the power on and ask.
 
