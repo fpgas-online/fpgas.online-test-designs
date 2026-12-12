@@ -14,7 +14,8 @@ Only one party ever drives a net:
   ``ASIC_RP_CONTROL`` mode); the Pi only reads. Bits something else holds
   (a DIP switch, the Pi's console UART) are detected first and left alone.
 * ``uio`` nets are driven by the RP2 only once the chip is known not to: the
-  shuttle's ``tt_um_factory_test`` is selected and *confirmed* on-board (the
+  shuttle's ``tt_um_factory_test`` (TT03p5: ``tt_um_test``, which does the
+  same) is selected and *confirmed* on-board (the
   RP2 reads its own ``uo_out`` pins following what it drives on ``uio``).
   Without that confirmation only bits that follow the RP2's weak pulls are
   driven.
@@ -236,6 +237,8 @@ def choose_cabling(observed_ui_in, reverse):
 # READY); WARN lines may precede it. Inputs are requested with an explicit
 # pull=None so the intent (no pull, whatever the SDK had set) is visible.
 # "out" reads the pin back so the Pi can see a lost fight immediately.
+# The lines that start with PART cut it into the pieces it is sent in (firmware_parts).
+PART = "#%%"
 FIRMWARE = r"""
 import gc, sys, time
 from machine import Pin
@@ -276,6 +279,46 @@ def _masks(gs):
         masks[g >> 5] |= 1 << (g & 31)
     return masks
 
+def _group(v, gs):
+    # Drive several pins to one level together (the SIO registers of this chip, SIO above): the level is set while
+    # they are inputs, then their outputs are turned on with one write per register word. Pins in one word (every
+    # pin of an RP2040; GPIO0-31 or GPIO32 up of an RP2350) turn on at the same instant, and change level at the
+    # same instant when they are outputs already. Pins in both words of an RP2350 (uio[6] is GPIO31, uio[7] GPIO32)
+    # take two writes, so their outputs are turned off before the level changes: for one write one of them is
+    # driven and the other is an input, and no two of our outputs ever disagree.
+    import machine
+    for g in gs:
+        if not isinstance(_pins.get(g), Pin):
+            _pins[g] = Pin(g, Pin.IN, None)
+    masks = _masks(gs)
+    if len(SIO) > 1 and masks[0] and masks[1]:
+        for regs, mask in zip(SIO, masks):
+            machine.mem32[regs[3]] = mask
+    for regs, mask in zip(SIO, masks):
+        if mask:
+            machine.mem32[regs[0] if v else regs[1]] = mask
+    if len(SIO) > 1 and masks[0] and masks[1]:
+        lo, hi, mlo, mhi = SIO[0][2], SIO[1][2], masks[0], masks[1]
+        machine.mem32[lo] = mlo
+        machine.mem32[hi] = mhi
+    else:
+        for regs, mask in zip(SIO, masks):
+            if mask:
+                machine.mem32[regs[2]] = mask
+    time.sleep_us(50)
+    _emit('VALS ' + ' '.join(str(Pin(g).value()) for g in gs))
+
+def _ungroup(gs):
+    # All their outputs off, one write per register word (GPIO_OE_CLR), then plain inputs.
+    import machine
+    for regs, mask in zip(SIO, _masks(gs)):
+        if mask:
+            machine.mem32[regs[3]] = mask
+    for g in gs:
+        _pins[g] = Pin(g, Pin.IN, None)
+    _emit('OK')
+
+#%% the SDK's side
 def _clock_stop(t):
     try:
         t.clock_project_stop()
@@ -371,6 +414,7 @@ def _sdk(args):
     else:
         _emit('ERR sdk: unknown op %s' % op)
 
+#%% the pin names
 def _txid(args):
     # Transmit each pin's label as 1200 baud 8N1 frames, like the FPGA
     # pin-id design, until a line arrives on stdin. All pins step together
@@ -414,6 +458,7 @@ def _txid(args):
         p.value(1)
     _emit('OK stopped')
 
+#%% the command loop
 gc.collect()
 _emit('READY mem_free=%d' % gc.mem_free())
 try:
@@ -464,41 +509,9 @@ try:
             elif cmd == 'sdk':
                 _sdk(args)
             elif cmd == 'group':
-                # Drive several pins to one level together (the SIO registers of this chip, SIO above): the level
-                # is set while they are still inputs, then their outputs are turned on with one write per register
-                # word. Pins in one word (every pin of an RP2040; GPIO0-31 or GPIO32 up of an RP2350) turn on at
-                # the same instant. Pins in both words of an RP2350 (uio[6] is GPIO31, uio[7] GPIO32) turn on one
-                # write apart: for that moment one is driven and the other is still an input, so no two of our
-                # outputs ever disagree; the writes are the two statements next to each other, nothing between.
-                import machine
-                v, gs = int(args[0]), [int(a) for a in args[1:]]
-                for g in gs:
-                    if not isinstance(_pins.get(g), Pin):
-                        _pins[g] = Pin(g, Pin.IN, None)
-                masks = _masks(gs)
-                for regs, mask in zip(SIO, masks):
-                    if mask:
-                        machine.mem32[regs[0] if v else regs[1]] = mask
-                if len(SIO) > 1 and masks[0] and masks[1]:
-                    lo, hi, mlo, mhi = SIO[0][2], SIO[1][2], masks[0], masks[1]
-                    machine.mem32[lo] = mlo
-                    machine.mem32[hi] = mhi
-                else:
-                    for regs, mask in zip(SIO, masks):
-                        if mask:
-                            machine.mem32[regs[2]] = mask
-                time.sleep_us(50)
-                _emit('VALS ' + ' '.join(str(Pin(g).value()) for g in gs))
+                _group(int(args[0]), [int(a) for a in args[1:]])
             elif cmd == 'ungroup':
-                # All their outputs off, one write per register word (GPIO_OE_CLR), then plain inputs.
-                import machine
-                gs = [int(a) for a in args]
-                for regs, mask in zip(SIO, _masks(gs)):
-                    if mask:
-                        machine.mem32[regs[3]] = mask
-                for g in gs:
-                    _pins[g] = Pin(g, Pin.IN, None)
-                _emit('OK')
+                _ungroup([int(a) for a in args])
             elif cmd == 'mem':
                 gc.collect()
                 _emit('VAL mem %d' % gc.mem_free())
@@ -523,6 +536,22 @@ def build_firmware(controller):
     table = CONTROLLERS[controller]
     data = table["ui_in"] + table["uio"] + table["uo_out"]
     return FIRMWARE.replace("__DATA__", repr(data)).replace("__SIO__", repr(SIO[controller]))
+
+
+def firmware_parts(firmware):
+    """The command server's text in the pieces the board is given one after the other, without its comment lines.
+
+    The raw REPL holds all it is sent in one block of heap until the Ctrl-D, then compiles all of it at once. Beside
+    the SDK an RP2040 has little heap left, in pieces, and a block that cannot grow stops MicroPython dead
+    (readline has no handler for the MemoryError): the board then answers nothing until its power is cut.
+    """
+    parts = [[]]
+    for line in firmware.splitlines():
+        if line.startswith(PART):
+            parts.append([])
+        elif line.strip() and not line.lstrip().startswith("#"):
+            parts[-1].append(line)
+    return ["\n".join(part) + "\n" for part in parts]
 
 
 # The least free heap the RP2's command server must find once it is loaded, beside the SDK's own objects. Measured
@@ -689,8 +718,34 @@ def open_raw_serial(port):
     return fd
 
 
+def raw_send(link, code, what):
+    """Give the raw REPL *code* to run; it says OK once it has all of it, then compiles and runs it."""
+    data = code.encode()
+    # In small chunks; the classic raw REPL has no flow control.
+    for i in range(0, len(data), 256):
+        link.write(data[i : i + 256])
+        time.sleep(0.01)
+    link.write(b"\x04")
+    if link.wait_for(b"OK", timeout=5.0) is None:
+        raise ProtocolError(f"the board stopped answering while it was sent {what}")
+
+
+def raw_exec(link, code, what):
+    """Run *code* to its end in the raw REPL; return what it printed. An exception on the board is ours."""
+    raw_send(link, code, what)
+    said = link.wait_for(b"\x04", timeout=10.0)
+    error = link.wait_for(b"\x04>", timeout=5.0)
+    if said is None or error is None:
+        raise ProtocolError(f"the board did not finish {what}")
+    if error.strip():
+        raise ProtocolError(
+            f"the board could not run {what}: {error.decode('utf-8', 'replace').strip().splitlines()[-1]}"
+        )
+    return said.decode("utf-8", "replace").strip()
+
+
 def start_firmware(link, firmware):
-    """Enter the raw REPL on *link* and start the command server."""
+    """Enter the raw REPL on *link* and start the command server, a piece at a time (firmware_parts)."""
     # Interrupt anything running (twice, like mpremote), then Ctrl-A.
     link.write(b"\r\x03\x03")
     time.sleep(0.3)
@@ -699,15 +754,12 @@ def start_firmware(link, firmware):
     if link.wait_for(Rp2Link.RAW_REPL_BANNER, timeout=3.0) is None:
         raise ProtocolError("no raw REPL banner; is this a MicroPython board and is the port free?")
     link.wait_for(b">", timeout=1.0)
-    # Feed the script in small chunks; the classic raw REPL has no flow control.
-    code = firmware.encode()
-    for i in range(0, len(code), 256):
-        link.write(code[i : i + 256])
-        time.sleep(0.01)
-    link.write(b"\x04")
-    # The raw REPL acknowledges compilation with "OK" before the script's output.
-    if link.wait_for(b"OK", timeout=5.0) is None:
-        raise ProtocolError("raw REPL did not accept the firmware")
+    *definitions, loop = firmware_parts(firmware)
+    collect = "import gc\ngc.collect()\nprint(gc.mem_free())\n"  # after each piece: what is free for the next
+    free = raw_exec(link, collect, "the request for its free heap")
+    for n, part in enumerate(definitions, 1):
+        free = raw_exec(link, part + collect, f"piece {n} of the command server ({free} bytes of heap free before it)")
+    raw_send(link, loop, f"the command loop ({free} bytes of heap free before it)")
     fields = link.expect(timeout=10.0)
     if fields[:1] != ["READY"]:
         raise ProtocolError(f"unexpected first reply from the RP2: {fields}")
@@ -1786,7 +1838,7 @@ def run_wiring_test(rp2, hat, args, log=print, pin_scanner=None):
         log("\n== uio: probing which bits nothing else holds ==")
         uio_floating = probe.probe_floating("uio")
         candidates = [n for n, ok in uio_floating.items() if ok]
-        log("\n== confirming tt_um_factory_test on-board (uo_out = uio_in, counter = 0) ==")
+        log("\n== confirming " + args.asic_project + " on-board (uo_out = uio_in, counter = 0) ==")
         reason = probe.confirm_factory_test(candidates)
         for name, level in sorted(probe.uo_held.items()):
             notes.append(f"{name} reads {level} whatever its uio bit is set to: its line is held (a ribbon turned "

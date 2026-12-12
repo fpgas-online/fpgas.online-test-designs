@@ -1345,6 +1345,88 @@ def test_the_command_server_never_imports_the_sdk_and_reports_its_heap():
     compile(fw, "firmware", "exec")  # it is valid Python, as MicroPython will parse it
 
 
+class RawRepl:
+    """A board's raw REPL at the other end of a socket pair: it holds what it is sent until the Ctrl-D, in one block
+    of at most `block` bytes, and stops dead when that cannot grow, as MicroPython does beside SDK 1.2.2 (the TT03p5
+    board de636c65c34d6a25, 27 Nov 2026). Each piece runs in the same globals."""
+
+    def __init__(self, sock, block, fail=None):
+        self.sock, self.block, self.fail = sock, block, fail
+        self.pieces, self.hung, self.globals = [], False, {"__name__": "__main__"}
+
+    def run(self):
+        held = b""
+        raw = False
+        try:
+            while data := self.sock.recv(4096):
+                held += data
+                if not raw:
+                    if b"\x01" in held:
+                        raw, held = True, held.split(b"\x01", 1)[1]
+                        self.sock.sendall(b"raw REPL; CTRL-B to exit\r\n>")
+                    else:
+                        continue
+                if len(held.split(b"\x04")[0]) > self.block:
+                    self.hung = True
+                    return
+                while b"\x04" in held:
+                    code, held = held.split(b"\x04", 1)
+                    self.pieces.append(code.decode())
+                    self.sock.sendall(b"OK")
+                    if self.fail is not None and self.fail in code:
+                        self.sock.sendall(b"\x04Traceback (most recent call last):\r\nMemoryError: \r\n\x04>")
+                    elif b"while True:\n        line = sys.stdin" in code:
+                        compile(code, "loop", "exec")
+                        self.sock.sendall(b"TTW READY mem_free=51000\r\n")
+                    else:
+                        self.sock.sendall(b"61000\r\n\x04\x04>")
+        except OSError:
+            return
+
+
+def _started(block, fail=None):
+    ours, theirs = socket.socketpair()
+    board = RawRepl(theirs, block, fail)
+    thread = threading.Thread(target=board.run, daemon=True)
+    thread.start()
+    link = ttw.Rp2Link(ours.fileno())
+    try:
+        return board, ttw.start_firmware(link, ttw.build_firmware("rp2040"))
+    finally:
+        ours.close()
+        thread.join(5)
+        theirs.close()
+
+
+def test_the_command_server_is_sent_in_pieces_a_small_heap_can_hold():
+    """Sent whole (11 kB) it stopped the TT03p5 board dead: MicroPython's raw REPL could not grow its buffer."""
+    board, ready = _started(block=3000)
+    assert ready == ["READY", "mem_free=51000"] and not board.hung
+    assert len(board.pieces) == 5 and all(p.startswith("import gc\n") or "gc.collect()" in p for p in board.pieces)
+    for controller in ttw.CONTROLLERS:
+        whole = ttw.build_firmware(controller)
+        parts = ttw.firmware_parts(whole)
+        assert max(len(p) for p in parts) < 3000
+        # nothing but the comment lines and the blank ones is left out
+        kept = [x for x in whole.splitlines() if x.strip() and not x.lstrip().startswith("#")]
+        assert "".join(parts).splitlines() == kept
+        for part in parts:
+            compile(part, "part", "exec")
+
+
+def test_a_piece_the_board_cannot_run_or_take_is_said_with_the_heap_it_had():
+    with pytest.raises(ttw.ProtocolError, match=r"could not run piece 2 of the command server \(61000 bytes of heap "
+                                                r"free before it\): MemoryError"):  # fmt: skip
+        _started(block=3000, fail=b"def _sdk(args):")
+
+
+def test_a_board_that_stops_while_it_is_sent_a_piece_is_said(monkeypatch):
+    waited = ttw.Rp2Link.wait_for
+    monkeypatch.setattr(ttw.Rp2Link, "wait_for", lambda self, marker, timeout=None: waited(self, marker, 0.5))
+    with pytest.raises(ttw.ProtocolError, match="stopped answering while it was sent piece 1 of the command server"):
+        _started(block=1000)
+
+
 def test_the_board_is_put_back_from_ram_and_a_restore_that_does_not_match_falls_back_to_a_soft_reset(
     monkeypatch, capsys
 ):
@@ -1650,10 +1732,16 @@ def test_on_an_rp2350_uio6_and_uio7_are_in_two_register_words_and_each_gets_its_
     assert (uio6, uio7) == (31, 32)
     board = Rp2Registers(monkeypatch, "rp2350", [f"group 1 {uio6} {uio7}", f"ungroup {uio6} {uio7}"])
     assert board.writes == [
-        (0xD0000018, 1 << 31), (0xD000001C, 1),  # GPIO_OUT_SET, GPIO_HI_OUT_SET: the level, still inputs
+        (0xD0000040, 1 << 31), (0xD0000044, 1),  # GPIO_OE_CLR, GPIO_HI_OE_CLR: inputs while the level is set
+        (0xD0000018, 1 << 31), (0xD000001C, 1),  # GPIO_OUT_SET, GPIO_HI_OUT_SET: the level
         (0xD0000038, 1 << 31), (0xD000003C, 1),  # GPIO_OE_SET, GPIO_HI_OE_SET: the outputs on
         (0xD0000040, 1 << 31), (0xD0000044, 1),  # GPIO_OE_CLR, GPIO_HI_OE_CLR: and off
     ]  # fmt: skip
+    # A change of level with the outputs on: off first, so the two pins are never driven to different levels.
+    change = Rp2Registers(monkeypatch, "rp2350", [f"group 1 {uio6} {uio7}", f"group 0 {uio6} {uio7}"])
+    assert change.writes[6:] == [
+        (0xD0000040, 1 << 31), (0xD0000044, 1), (0xD0000020, 1 << 31), (0xD0000024, 1),
+        (0xD0000038, 1 << 31), (0xD000003C, 1)]  # fmt: skip
     low = Rp2Registers(monkeypatch, "rp2350", ["group 0 25 26"])  # both in the low word: one write each
     assert low.writes == [(0xD0000020, 3 << 25), (0xD0000038, 3 << 25)]
 

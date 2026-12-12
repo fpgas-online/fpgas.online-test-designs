@@ -252,8 +252,9 @@ signal reached and should have reached:
 How it tests:
 
 * **Our code writes nothing to the board.** The board's RP2040 runs a small command server in its memory, sent
-  over its raw REPL; it never imports or builds the SDK (it needs the SDK's own `tt`, which the check's
-  identification start made). Through the SDK it selects the chip's `tt_um_factory_test` project, which copies
+  over its raw REPL in pieces of under 3 kB, since what is sent must fit in one free block of the little heap the
+  SDK leaves; it never imports or builds the SDK (it needs the SDK's own `tt`, which the check's
+  identification start made). Through the SDK it selects the chip's `tt_um_factory_test` project (on a TT03p5 chip its `tt_um_test`, the same logic), which copies
   `uio` to `uo_out` while `ui_in[0]` is low, resets it, and confirms that on the board before relying on it. The
   RP2040 then drives each `ui_in` and `uio` signal in turn while the Pi reads all 21 HAT lines, so a swapped,
   open or shorted wire each show as that. The `uio` walk reaches `uo_out` through the chip, which tests the
@@ -272,7 +273,8 @@ How it tests:
   see past those. They are driven only when the rest of the `uio` ribbon was found in place, the reverse walk
   reached neither of them, the pull probe found them held high (by the Pi's pull-ups, not a short to ground), and
   neither followed another `uio` bit's walk (a chip output on its line); and then
-  together, the two switched at the same instant (the RP2040's SIO registers), so the chip's copy of either can
+  together, the two switched at the same instant (the RP2040's SIO registers; on an RP2350 they are in two
+  registers, so both are inputs while the level changes), so the chip's copy of either can
   only agree with them. They send no names.
 * Every set of readings must agree the first time: a line that changes while nothing is switching fails the
   test, named (a loose contact), with no retry.
@@ -293,6 +295,8 @@ How it tests:
   check, at the identification start, and not again.
 * The test stops itself after 90 s (`--time-limit`) and puts everything back (up to 130 s, every step bounded, and 75 s more for the
   fallback); the boot check's own limit, 300 s, which kills it, is beyond all of that.
+* A board whose microcontroller has too little heap for a piece is an `error` that says which piece and how much
+  heap was free before it.
 * The chip's factory test is enabled with the SDK's `config.ini` turned off (`apply_configs`): applied, it would
   set `ui_in = 1` and a 10 Hz clock, and the chip would drive its counter onto `uio[1:3]`, which the HAT joins to
   `ui_in[1:3]`. The restore turns it on again, as the board had it. The board as it starts drives those three nets

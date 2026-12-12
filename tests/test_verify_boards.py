@@ -1944,8 +1944,19 @@ def test_an_rp2350_board_that_did_not_say_it_is_a_ttdbv3_is_not_wiring_tested_an
         assert done["result"] == "error" and "pin map is the TTDBv3's" in done["reason"], board
     assert run.calls == []
     for board in ("TTDBv3", "TTDBv3 [3.2]"):
-        assert TT.script_values({"mcu": "RP2350", "demoboard": board}) == {"controller": "rp2350"}
-    assert TT.script_values({"mcu": "RP2040", "demoboard": None}) == {"controller": "rp2040"}
+        assert TT.script_values({"mcu": "RP2350", "demoboard": board}) == {
+            "controller": "rp2350", "asic_project": "tt_um_factory_test"}  # fmt: skip
+    assert TT.script_values({"mcu": "RP2040", "demoboard": None})["controller"] == "rp2040"
+
+
+@pytest.mark.parametrize("shuttle,project", [("tt03p5", "tt_um_test"), ("tt04", "tt_um_factory_test"),
+                                             ("tt08", "tt_um_factory_test")])  # fmt: skip
+def test_the_wiring_test_is_told_the_shuttles_loopback_project(shuttle, project):
+    """TT03p5 has no tt_um_factory_test; its tt_um_test is the same logic under another name."""
+    run = Runner([_wiring_said(0, "ok")])
+    TT.run_script_test("wiring", _host(TT), run, {"mcu": "RP2040", "shuttle": shuttle})
+    argv = next(c for c in run.calls if any("tt_pmod_wiring.py" in str(a) for a in c))
+    assert argv[argv.index("--asic-project") + 1] == project
 
 
 @pytest.mark.parametrize("found", [TT_FOUND, {**TT_FOUND, "pi_hat": "Pmod HAT Adaptor"}])
