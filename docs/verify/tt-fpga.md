@@ -174,9 +174,10 @@ The design's page has the details: `designs/spram/README.md`
 
 The first test of every Tiny Tapeout board
 ([#132](https://github.com/fpgas-online/fpgas.online-test-designs/issues/132)). It loads nothing and asks the
-board nothing more: it judges what the board said when it was asked what it is. The chip, the shuttle, the
-microcontroller and the SDK release must be a combination the SDK's releases support, since an SDK that does
-not know the board's chip cannot select a project on it:
+board nothing more: it judges what the board said when it was asked what it is. The chip, the shuttle, its
+die, the microcontroller and the SDK release must be a combination the SDK's releases support, since an SDK that
+does not know the board's chip cannot select a project on it (the die counts because two dies carry the name
+`ttgf0p2`):
 
 | The board carries | Microcontroller | SDK release |
 |---|---|---|
