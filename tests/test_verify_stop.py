@@ -67,8 +67,9 @@ def test_a_stopped_check_lets_its_host_script_put_back_what_it_changed(tmp_path)
 
 
 def _host_script(tmp_path, monkeypatch, path, changes, *args):
-    """The argv of a real host script, with `changes` made to it first (what a Pi has and this machine does not),
-    and a pinctrl that notes what it is told: GPIO15 is the UART's receive pin."""
+    """The argv of a real host script, run as the check runs it but for `changes` made before its last lines start it
+    (what a Pi has and this machine does not), and a pinctrl that notes what it is told: GPIO15 is the UART's receive
+    pin."""
     pinctrl = tmp_path / "pinctrl"
     pinctrl.write_text(f"""#!{sys.executable}
 import pathlib, sys
@@ -83,17 +84,18 @@ elif pathlib.Path(__file__).with_name("broken").exists():
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
     driver = tmp_path / "script.py"
     driver.write_text(f"""
-import importlib.util, pathlib, sys, time, types
+import pathlib, sys, time, types
 sys.modules["gpiod"] = types.ModuleType("gpiod")  # only a Pi has it
-spec = importlib.util.spec_from_file_location("script", {str(pathlib.Path(__file__).parents[1] / path)!r})
-script = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(script)
+__file__ = {str(pathlib.Path(__file__).parents[1] / path)!r}
+body, start = pathlib.Path(__file__).read_text().split('if __name__ == "__main__":')
+exec(compile(body, __file__, "exec"))
+script = sys.modules["__main__"]
 here = pathlib.Path({str(tmp_path)!r})
 def wait():
     (here / "up").touch()
     time.sleep(30)
 {changes}
-sys.exit(script.main())
+exec('if __name__ == "__main__":' + start)
 """)
     return [sys.executable, str(driver), *args]
 
@@ -137,6 +139,40 @@ def test_a_stopped_loopback_test_lets_go_of_the_pins_it_drives(tmp_path, monkeyp
     with _stops():
         core.run(argv, 20)
     assert (tmp_path / "lines").read_text() == "closed\n"
+
+
+@pytest.mark.parametrize(("path", "changes", "args"), [
+    ("designs/pmod-pin-id/host/identify_pmod_pins.py", PIN_ID, ["--gpios", "15", "--no-unload"]),
+    ("designs/pmod-loopback/host/test_pmod_loopback.py", LOOPBACK, []),
+])  # fmt: skip
+def test_a_script_that_was_stopped_itself_does_not_pass(tmp_path, monkeypatch, path, changes, args):
+    """The check judges the exit status, and was not stopped here."""
+    child = subprocess.Popen(_host_script(tmp_path, monkeypatch, path, changes, *args), stdout=subprocess.DEVNULL)
+    while not (tmp_path / "up").exists():
+        time.sleep(0.01)
+    child.terminate()
+    assert child.wait(10) in (1, 2)
+
+
+def test_a_second_stop_does_not_cut_the_putting_back_short(tmp_path, monkeypatch):
+    """systemd signals the script, and so does the check it runs in."""
+    slow = LOOPBACK.replace('close=lambda: note("closed")', 'close=lambda: (note("closing"), time.sleep(0.5), '
+                                                            'note("closed"))')  # fmt: skip
+    argv = _host_script(tmp_path, monkeypatch, "designs/pmod-loopback/host/test_pmod_loopback.py", slow)
+    child = subprocess.Popen(argv, stdout=subprocess.DEVNULL)
+    for seen in ("up", "lines"):
+        while not (tmp_path / seen).exists():
+            time.sleep(0.01)
+        child.terminate()
+    assert child.wait(10) == 1 and (tmp_path / "lines").read_text() == "closing\nclosed\n"
+
+
+def test_a_loopback_test_whose_pins_stay_driven_says_so(tmp_path, monkeypatch):
+    stuck = LOOPBACK.replace('lambda: note("closed")', "lambda: (_ for _ in ()).throw(OSError('line busy'))")
+    argv = _host_script(tmp_path, monkeypatch, "designs/pmod-loopback/host/test_pmod_loopback.py", stuck)
+    _stop_when_up(tmp_path)
+    said = _stopped_in(monkeypatch, tmp_path, lambda: core.run(argv, 20))
+    assert said == f"{core.STOPPED}; not put back: the pins the test drives: line busy"
 
 
 # libgpiod 1.6, as far as the script uses it. The stop comes while the flash is being read.
