@@ -35,11 +35,13 @@ from .core import (
     pi_model,
     publish,
     sigterm_exits,
-    tail,
+    stop_faults,
+    uninterrupted,
     usb_devices,
     worst,
 )
 from .core import run as run_command
+from .testbench import start_services
 
 SCHEMA_VERSION = 2
 REPORT = pathlib.Path("/run/fpgas-online/verify.json")
@@ -531,22 +533,6 @@ def write(report, where):
     return str(out)
 
 
-def start_services(units):
-    """Start the units the boards' checks stopped (testbench.services_stopped); what could not be queued.
-
-    --no-block, as there: from inside fpgas-verify.service a blocking start of a unit ordered after it would
-    wait on the verify's own start job."""
-    failed = []
-    for unit in units:
-        try:
-            rc, text = run_command(["systemctl", "start", "--no-block", unit], 60)
-        except Problem as p:
-            rc, text = 1, p.reason
-        if rc != 0:
-            failed.append(f"{unit} was not started again: {' '.join(tail(text, 2))}")
-    return failed
-
-
 # Which directories were read is the caller's business (config.publish); the fleet's file is named as the example.
 NO_FILE = f"no file says `{config.PUBLISH} = on` (the fpgas.online Pi root has {config.ADMIN_DIR}/fleet.ini)"
 
@@ -554,11 +540,27 @@ NO_FILE = f"no file says `{config.PUBLISH} = on` (the fpgas.online Pi root has {
 STOPPED = "the check was stopped (SIGTERM) before it finished"
 
 
+def _following(event, during):
+    """event, and `during` kept to the test that runs now, for the report of a check that is stopped."""
+
+    def follow(stage, details):
+        if stage == "fpga-test-started":
+            during[:] = [f"in the {details.get('board', 'board')}'s {details['test']} test"]
+        elif stage == "fpga-test-finished":
+            during.clear()
+        event(stage, details)
+
+    return follow
+
+
 def run(options, prog="fpgas-verify"):
     """The check, its report and its events: the exit status. Stopped by SIGTERM (`systemctl stop fpgas-verify`,
     or the unit's time limit), it still puts back what it changed, and reports an error that says so."""
-    with sigterm_exits():
-        return _run(options, prog)
+    try:
+        with sigterm_exits():
+            return _run(options, prog)
+    except Terminated as e:  # while the finished result was written or sent: that was done first
+        return e.code
 
 
 def _run(options, prog):
@@ -584,17 +586,22 @@ def _run(options, prog):
             unreadable, published = p, {"on": False, "why": "the setting could not be read"}
     if not options.get("tests") and "read_pi" not in options and is_pi(pi_model()):
         options = {**options, "read_pi": pi_identity.read}  # the whole check on a Pi: its facts too (#76)
-    if publishing:
-        # The site hears the check has started, and says the board is being verified until the result follows.
-        working = publish("fpga-verifying", {"started_at": _now()}, prog=prog, timeout=EVENT_TIMEOUT)
-        options = {**options, "event": _Progress(prog, working)}
     # The services the checks stop are started here, after the report is written: one that reads the report
     # when it starts (the TT site's bridge) must find this run's, not the one before.
     stopped = []
+    during = []  # the test that runs: " in the netv2's ddr test"
     options = {**options, "restart_later": stopped}
     to_stdout, stopped_by = kept_in == "-", None
+    not_started = None
     try:
         try:
+            event = options.get("event") or _quiet
+            if publishing:
+                # The site hears the check has started, and says the board is being verified until the result follows.
+                with uninterrupted():
+                    working = publish("fpga-verifying", {"started_at": _now()}, prog=prog, timeout=EVENT_TIMEOUT)
+                event = _Progress(prog, working)
+            options["event"] = _following(event, during)
             if unreadable:
                 report = {"schema_version": SCHEMA_VERSION, "result": unreadable.result, "checked_at": _now(),
                           "boards": [], "reason": unreadable.reason}  # fmt: skip
@@ -606,20 +613,26 @@ def _run(options, prog):
         except Terminated as e:
             stopped_by = e.code
             report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
-                      "reason": STOPPED}  # fmt: skip
-        report["publish"] = published
-        if not to_stdout:
-            kept_in = write(report, kept_in)
+                      "reason": "; ".join([", ".join([STOPPED, *during]), *stop_faults()])}  # fmt: skip
+        # The result is there: a stop that comes now counts once it has been written and sent.
+        with uninterrupted():
+            report["publish"] = published
+            try:
+                if not to_stdout:
+                    kept_in = write(report, kept_in)
+            finally:
+                not_started = start_services(stopped, run_command)
+            if not_started:  # the service may be left down: the result says so, and a report file is written again
+                report["services_failed"] = not_started
+                report["result"] = worst([report["result"], "error"])
+                report["reason"] = "; ".join([*([report["reason"]] if report.get("reason") else []), *not_started])
+            if to_stdout or not_started:  # stdout gets one document, after the starts: nothing reads it as a file
+                kept_in = write(report, kept_in)
+            print(summary(report, kept_in), file=sys.stderr)
+            if publishing:
+                publish("fpga-verified", details(report), kept_in, prog)
     finally:
-        # However the check or the write ended (an interrupt, a full disk), a stopped service is not left down.
-        not_started = start_services(stopped)
-    if not_started:  # the service may be left down: the result says so, and a report file is written again
-        report["services_failed"] = not_started
-        report["result"] = worst([report["result"], "error"])
-        report["reason"] = "; ".join([*([report["reason"]] if report.get("reason") else []), *not_started])
-    if to_stdout or not_started:  # stdout gets one document, after the starts: nothing reads it as a file
-        kept_in = write(report, kept_in)
-    print(summary(report, kept_in), file=sys.stderr)
-    if publishing:
-        publish("fpga-verified", details(report), kept_in, prog)
+        # However the check ended (an interrupt, a crash), a stopped service is not left down.
+        if not_started is None:
+            start_services(stopped, run_command)
     return stopped_by or (0 if report["result"] == "pass" else 1)

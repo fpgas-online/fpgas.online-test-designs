@@ -18,7 +18,7 @@ import json
 import subprocess
 
 from . import bitstreams, identify, runner
-from .core import Problem, hold_lock, pci_devices, sigterm_exits, usb_devices
+from .core import Problem, end, hold_lock, pci_devices, sigterm_exits, uninterrupted, usb_devices
 from .core import run as run_command
 from .testbench import TestBoard
 
@@ -27,10 +27,14 @@ def _live(argv):
     argv = [str(a) for a in argv]
     print("$ " + " ".join(argv), flush=True)
     try:
-        return subprocess.run(argv, check=False).returncode
+        p = subprocess.Popen(argv)
     except FileNotFoundError:
         print(f"{argv[0]} is not installed", flush=True)
         return 127
+    try:
+        return p.wait()
+    finally:
+        _ended(p, argv)
 
 
 def _load(board, argv):
@@ -62,10 +66,15 @@ def _live_load(argv, said):
             print(line, end="", flush=True)
             said.append(line)
         return p.wait()
-    finally:  # interrupted: the load does not run on while the board's services are started again
-        if p.poll() is None:
-            p.terminate()
-            p.wait()
+    finally:
+        _ended(p, argv)
+
+
+def _ended(p, argv):
+    """Interrupted: the program does not run on while the pins are put back and the board's services started again."""
+    if p.poll() is None:
+        with uninterrupted():
+            end(p, argv)
 
 
 def _find(board, host):
@@ -199,13 +208,14 @@ def run(board, args):
     host = board.facts(getattr(args, "port", None))
     func = commands(board)[args.command][0]
     try:
-        if args.command in ("program", "test", "reset"):
-            with sigterm_exits(), hold_lock(board.lock, board.title):  # stopped: what it changed is put back
+        with sigterm_exits():  # stopped: what it changed is put back
+            if args.command not in ("program", "test", "reset"):
+                return func(board, host, args)
+            with hold_lock(board.lock, board.title):
                 rc = func(board, host, args)
-            if getattr(args, "loaded", False) and getattr(board, "by_name_note", ""):
-                print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)
-            return rc
-        return func(board, host, args)
+        if getattr(args, "loaded", False) and getattr(board, "by_name_note", ""):
+            print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)
+        return rc
     except Problem as p:
         print(f"fpgas-{board.slug}-debug: {p.result}: {p.reason}", flush=True)
         return 1

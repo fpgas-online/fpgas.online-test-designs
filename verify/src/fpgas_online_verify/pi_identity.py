@@ -29,7 +29,7 @@ import math
 import shutil
 import subprocess
 
-from . import identity
+from . import core, identity
 from .core import Problem
 
 TOOL = "rpi-hwid"
@@ -138,6 +138,10 @@ def run_apart(argv, timeout):
         for pipe in (p.stdout, p.stderr):
             pipe.close()
         raise Problem("error", f"{' '.join(argv)} did not finish within {timeout} s; {how}") from None
+    except BaseException:  # the check is being stopped
+        with core.uninterrupted():
+            core.end(p, argv)
+        raise
     return p.returncode, out, err
 
 

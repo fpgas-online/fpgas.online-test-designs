@@ -45,11 +45,51 @@ class Terminated(SystemExit):
     """SIGTERM arrived (sigterm_exits). Not an Exception, so nothing that reports a crash takes it for one."""
 
 
+# uninterrupted() blocks entered, whether a SIGTERM came inside them, whether one has stopped the check, and what could
+# not be put back since: a fault that nobody is left to report but the one who reports the stop (stop_faults).
+_stop = {"held": 0, "waiting": False, "stopped": False, "faults": []}
+
+
 def _terminated(signum, frame):
     """Leave through every finally, so pins, locks, services and the PCI COMMAND register are put back. A second
     SIGTERM is ignored meanwhile, so it cannot cut the putting back short."""
+    if _stop["held"]:
+        _stop["waiting"] = True
+        return
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    _stop["stopped"] = True
     raise Terminated(128 + signum)
+
+
+def keep_if_stopped(faults):
+    """Keep the faults of a putting back for the report of the stopped check; returns them as they are."""
+    if _stop["stopped"] or _stop["waiting"]:
+        _stop["faults"] += [f for f in faults if f not in _stop["faults"]]
+    return faults
+
+
+def stop_faults():
+    return list(_stop["faults"])
+
+
+@contextlib.contextmanager
+def uninterrupted():
+    """For putting something back, or sending the result: a SIGTERM (under sigterm_exits) counts when it is done."""
+    _stop["held"] += 1
+    try:
+        yield
+    finally:
+        _stop["held"] -= 1
+        if _stop["waiting"] and not _stop["held"]:
+            _stop["waiting"] = False
+            _terminated(signal.SIGTERM, None)
+
+
+def again_if_stopped(call):
+    """call() -> a return code first; once more when SIGTERM killed the program: systemd signals every process of
+    the unit, so also one that was just putting something back."""
+    result = call()
+    return call() if result[0] == -signal.SIGTERM else result
 
 
 @contextlib.contextmanager
@@ -60,6 +100,7 @@ def sigterm_exits():
     except ValueError:  # not the main thread: signals are not ours to handle
         yield
         return
+    _stop.update(waiting=False, stopped=False, faults=[])
     try:
         yield
     finally:
@@ -78,18 +119,51 @@ def tail(text, n=OUTPUT_TAIL):
     return [line for line in (text or "").splitlines() if line.strip()][-n:]
 
 
+# How long a program may take to end after SIGTERM, when the check itself is stopped, before it is killed. A host test
+# script puts back what it changed: the longest is tt_pmod_wiring.py's teardown and its fallback. The unit's
+# TimeoutStopSec leaves room for this and for what the check puts back after it.
+SCRIPT_GRACE = 215
+TOOL_GRACE = 5  # openocd, openFPGALoader, pinctrl, systemctl: nothing of their own to put back
+
+
+def stop_grace(argv):
+    if argv[0] == "timeout":  # it ends its own program after --kill-after=30, and must not be killed before that
+        return 35
+    return SCRIPT_GRACE if argv[0] == sys.executable else TOOL_GRACE
+
+
+def end(child, argv):
+    """End a child that still runs, because the check is being stopped, and wait until it has: SIGTERM, its grace,
+    then SIGKILL. It must not drive anything once the check starts to put things back."""
+    child.terminate()  # nothing when it has ended
+    try:
+        child.communicate(timeout=stop_grace(argv))  # its output is read on, or a full pipe would hold it up
+    except subprocess.TimeoutExpired:
+        child.kill()
+        child.wait()
+
+
 def run(argv, timeout, **kw):
     """Run argv, returning (returncode, combined output). A missing program or a timeout is a Problem."""
     argv = [str(a) for a in argv]
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, **kw)
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, **kw)
     except FileNotFoundError:
         raise Problem("error", f"{argv[0]} is not installed") from None
-    except subprocess.TimeoutExpired as e:
-        out = e.stdout or b""
-        out = out.decode(errors="replace") if isinstance(out, bytes) else out
-        raise Problem("fail", f"{pathlib.Path(argv[0]).name} did not finish within {timeout} s: {out[-500:]}") from None
-    return r.returncode, (r.stdout or "") + (r.stderr or "")
+    with p:
+        try:
+            out, err = p.communicate(timeout=timeout)
+        except subprocess.TimeoutExpired as e:
+            p.kill()
+            out = e.stdout or b""
+            out = out.decode(errors="replace") if isinstance(out, bytes) else out
+            why = f"{pathlib.Path(argv[0]).name} did not finish within {timeout} s: {out[-500:]}"
+            raise Problem("fail", why) from None
+        except BaseException:  # the check is being stopped
+            with uninterrupted():
+                end(p, argv)
+            raise
+    return p.returncode, out + err
 
 
 # -- the host ---------------------------------------------------------------------------------------------
@@ -201,18 +275,20 @@ def restore_pins(run, saved, exact=True):
     otherwise to an input. A pull that could not be read is not set: it is left as it is, and nothing that
     uses this (a JTAG scan, load or read, a pin walk) sets a pull. Returns the faults."""
     faults = []
-    for gpio, (func, pull, level) in sorted(saved.items()):
-        pulls = [] if pull == UNREAD_PULL else [pull]
-        args = [func, *pulls]
-        if func == "op":
-            args = [func, *pulls, "dh" if level == "hi" else "dl"] if exact else ["ip", *pulls]
-        try:
-            rc, out = run(["pinctrl", "set", str(gpio), *args], 10)
-        except Problem as p:
-            rc, out = 1, p.reason
-        if rc != 0:
-            faults.append(f"could not put GPIO{gpio} back to {' '.join(args)}: {out.strip()[:200]}")
-    return faults
+    with uninterrupted():
+        for gpio, (func, pull, level) in sorted(saved.items()):
+            pulls = [] if pull == UNREAD_PULL else [pull]
+            args = [func, *pulls]
+            if func == "op":
+                args = [func, *pulls, "dh" if level == "hi" else "dl"] if exact else ["ip", *pulls]
+            argv = ["pinctrl", "set", str(gpio), *args]
+            try:
+                rc, out = again_if_stopped(lambda argv=argv: run(argv, 10))
+            except Problem as p:
+                rc, out = 1, p.reason
+            if rc != 0:
+                faults.append(f"could not put GPIO{gpio} back to {' '.join(args)}: {out.strip()[:200]}")
+        return keep_if_stopped(faults)
 
 
 # -- one user of a board at a time ----------------------------------------------------------------------------
@@ -343,7 +419,13 @@ def publish(stage, details, kept_in=None, prog="fpgas-verify", timeout=60):
     """Send a fleet-event. A failure is reported loudly but does not change the result: the hardware is what
     it is whether or not the broker heard about it, and `kept_in` (when given) still holds the report."""
     try:
-        subprocess.run(fleet_event_argv(stage, details), check=True, timeout=timeout)
+        argv = fleet_event_argv(stage, details)
+
+        def send():
+            p = subprocess.run(argv, check=False, timeout=timeout)
+            return p.returncode, p
+
+        again_if_stopped(send)[1].check_returncode()
     except (OSError, subprocess.SubprocessError) as e:
         where = f"; the report is in {kept_in}" if kept_in else ""
         print(f"{prog}: could not publish {stage} ({e}){where}", file=sys.stderr)

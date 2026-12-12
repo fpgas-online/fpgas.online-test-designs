@@ -180,6 +180,8 @@ class Stopped(Exception):
 
 
 def _stop(signum, frame):
+    for sig in STOPS:  # systemd signals this script, and so does the check it runs in: once is enough
+        signal.signal(sig, signal.SIG_IGN)
     raise Stopped(f"signal {signum}")
 
 

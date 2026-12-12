@@ -30,6 +30,9 @@ ExecStart=/usr/bin/fpgas-verify $FPGAS_VERIFY_ARGS
 # Each test loads a bitstream (openocd over GPIO JTAG on a Pi 3 takes a minute or more) and waits for its BIOS,
 # and the Arty and NeTV2 flash is read back after.
 TimeoutStartSec=1800
+# Stopped (a shutdown, or the limit above), the check lets a host script put back what it changed, then puts back the
+# pins and services and sends its result: core.SCRIPT_GRACE and what comes after it.
+TimeoutStopSec=360
 
 [Install]
 WantedBy=multi-user.target

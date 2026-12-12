@@ -629,6 +629,18 @@ def test_a_check_stopped_during_the_read_puts_the_pis_pins_back_and_says_so_as_a
     assert (signal.getsignal(signal.SIGTERM), signal.getsignal(signal.SIGINT)) == before
 
 
+def test_a_second_stop_while_the_dip_switch_check_is_stopping_is_ignored():
+    """systemd signals the script, and so does the check it runs in."""
+    before = {sig: signal.signal(sig, dip._stop) for sig in dip.STOPS}
+    try:
+        with pytest.raises(dip.Stopped):
+            dip._stop(signal.SIGTERM, None)
+        assert {signal.getsignal(sig) for sig in dip.STOPS} == {signal.SIG_IGN}
+    finally:
+        for sig, handler in before.items():
+            signal.signal(sig, handler)
+
+
 def test_a_pi_that_cannot_read_an_outputs_level_is_refused_too():
     run = FakeRun(get=(0, PINCTRL_GET.replace("op -- pu | hi", "op -- pu | --")))
     code, line = dip.check("/dev/ttyACM0", run)

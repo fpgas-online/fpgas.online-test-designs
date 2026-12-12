@@ -31,7 +31,18 @@ import time
 from typing import ClassVar
 
 from .. import host_tests, identity
-from ..core import Problem, is_pi, pin_states, run, tail, usb_devices, usb_matching
+from ..core import (
+    Problem,
+    Terminated,
+    is_pi,
+    keep_if_stopped,
+    pin_states,
+    run,
+    tail,
+    uninterrupted,
+    usb_devices,
+    usb_matching,
+)
 from ..testbench import TestBoard
 
 SPI_PRE = [["rmmod", "spidev", "spi_bcm2835"]]  # GPIO7, its DBG_6, is the Pi's SPI0 CE1
@@ -381,7 +392,12 @@ class Fomu(TestBoard):
 
     def run_test(self, test, variant, host, images, manifest, runner=run):
         """As every board's, and after a load over the header each of its lines is checked to be an input again."""
-        entry = super().run_test(test, variant, host, images, manifest, runner)
+        try:
+            entry = super().run_test(test, variant, host, images, manifest, runner)
+        except Terminated:  # stopped in the load or its test: the report of that says what was left driven
+            with uninterrupted():
+                keep_if_stopped(self.left_by_load(test, runner))
+            raise
         faults = self.left_by_load(test, runner)
         if not faults:
             return entry

@@ -36,7 +36,7 @@ from typing import ClassVar
 
 from . import bitstreams, checks, dna, host_tests, idcode, identity
 from .board import Board
-from .core import Problem, host_facts, run, tail, usb_matching, worst
+from .core import Problem, again_if_stopped, host_facts, run, tail, uninterrupted, usb_matching, worst
 
 PROGRAM_TIMEOUT = 300
 TEST_TIMEOUT = 300
@@ -54,6 +54,24 @@ JEDEC_RE = re.compile(r"JEDEC ID: 0x([0-9A-Fa-f]{2}) 0x([0-9A-Fa-f]{2}) 0x([0-9A
 
 # openFPGALoader's last line after loading a 7-series FPGA over JTAG: "ir: 1 isc_done 1 isc_ena 0 init 1 done 1".
 DONE_RE = re.compile(r"^ir: [0-9a-f]+ isc_done [01] isc_ena [01] init [01] done ([01])\s*$", re.M)
+
+
+def start_services(units, runner=run):
+    """Start the units the boards' checks stopped (services_stopped); what could not be queued.
+
+    --no-block: from inside fpgas-verify.service a blocking start of a unit ordered after it would wait on the
+    verify's own start job."""
+    failed = []
+    with uninterrupted():
+        for unit in units:
+            argv = ["systemctl", "start", "--no-block", unit]
+            try:
+                rc, text = again_if_stopped(lambda argv=argv: runner(argv, 60))
+            except Problem as p:
+                rc, text = 1, p.reason
+            if rc != 0:
+                failed.append(f"{unit} was not started again: {' '.join(tail(text, 2))}")
+    return failed
 
 
 class TestBoard(Board):
@@ -165,29 +183,24 @@ class TestBoard(Board):
         runs as soon as the verify is done. At boot the bridge is not running yet (its start waits for the
         verify), so nothing is stopped."""
         held = {"stopped": [], "failed": []}
-        for unit in self.services:
-            try:
-                if runner(["systemctl", "is-active", "--quiet", unit], 30)[0] != 0:
-                    continue
-                rc, text = runner(["systemctl", "stop", unit], 60)
-            except Problem as p:
-                rc, text = 1, p.reason
-            if rc == 0:
-                held["stopped"].append(unit)
-            else:
-                held["failed"].append(f"{unit} would not stop: {' '.join(tail(text, 2))}")
         try:
+            for unit in self.services:
+                try:
+                    if runner(["systemctl", "is-active", "--quiet", unit], 30)[0] != 0:
+                        continue
+                    held["stopped"].append(unit)  # before it is: the check may be stopped in the middle of it
+                    rc, text = runner(["systemctl", "stop", unit], 60)
+                except Problem as p:
+                    rc, text = 1, p.reason
+                if rc != 0:
+                    held["stopped"] = [u for u in held["stopped"] if u != unit]
+                    held["failed"].append(f"{unit} would not stop: {' '.join(tail(text, 2))}")
             yield held
         finally:
             if later is not None:
                 later.extend(unit for unit in held["stopped"] if unit not in later)
-            for unit in held["stopped"] if later is None else ():
-                try:
-                    rc, text = runner(["systemctl", "start", "--no-block", unit], 60)
-                except Problem as p:
-                    rc, text = 1, p.reason
-                if rc != 0:
-                    held["failed"].append(f"{unit} was not started again: {' '.join(tail(text, 2))}")
+            else:
+                held["failed"] += start_services(held["stopped"], runner)
 
     # -- detection -----------------------------------------------------------------------------------------
 

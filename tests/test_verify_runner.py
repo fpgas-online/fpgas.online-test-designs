@@ -708,7 +708,7 @@ def test_a_check_stopped_by_sigterm_puts_everything_back_and_says_so(opts, tmp_p
     monkeypatch.setattr(runner, "pci_devices", lambda: [])
     sent, started = [], []
     monkeypatch.setattr(runner, "publish", lambda stage, details, *a, **k: sent.append((stage, details)))
-    monkeypatch.setattr(runner, "start_services", lambda units: started.extend(units) or [])
+    monkeypatch.setattr(runner, "start_services", lambda units, _runner: started.extend(units) or [])
     before, out = signal.getsignal(signal.SIGTERM), tmp_path / "r.json"
     assert runner.run({**opts, "board": "arty", "report": str(out), **_fleet(tmp_path)}) == 128 + signal.SIGTERM
     assert board.put_back and started == ["fpgas-tt.service"]
