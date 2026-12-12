@@ -40,9 +40,10 @@ A kernel driver holding BAR0 (litepcie.ko) is unbound for the check, only when a
 and bound again after it. No events are sent while it is unbound: they are held and sent once it is bound
 again.
 
-A board that resets during the check (#327) is one fault, not one per test: when a test that uses BAR0 does not
-pass, the identifier is read again, and if it is gone the test says the board reset, what it read is dropped (it
-is not the board's flash or DNA), and the later tests that need BAR0 are not run.
+A board that resets or leaves PCIe during the check (check.lost, #327) is one fault, not one per test. Whenever a
+test does not pass, the design's identifier is read again; if it is gone and PCI config space shows why, that is the
+test's reason, what it read is dropped (it is not the board's), and no later test is run: each would blame a flash, a
+DRAM or a cable that may be good.
 
 A test that raises something unexpected is recorded as an error with what it raised, and the rest still run.
 """
@@ -116,6 +117,7 @@ class _Suite:
         self.bus = self.csrs = None
         self.bar0 = {}  # what BAR0 gave: identifier, build, dna
         self.gate_problem = self.bar0_problem = None
+        self.lost = None  # why no more tests are run: the board reset or left PCIe (check.lost)
         self.driver = {}  # a kernel driver unbound for the check (check.driver_released)
         self.flash_error = None  # why the flash did not identify itself
 
@@ -140,6 +142,7 @@ class _Suite:
         """Run test `name` if it was asked for and nothing stops it; record it and say so as it goes."""
         if name not in self.wanted:
             return
+        why_not = self.lost or why_not
         if why_not:
             self.not_run[name] = why_not
             return
@@ -150,26 +153,25 @@ class _Suite:
             entry = {"test": name, "result": p.result, "reason": p.reason}
         except Exception as e:  # anything else is the check's own fault: say so, and go on with the rest
             entry = {"test": name, "result": "error", "reason": f"{type(e).__name__}: {e}"}
-        if entry["result"] != "pass" and name in NEEDS_BAR0:
+        if entry["result"] != "pass":
             entry = self._lost(name) or entry
         self.report["tests"].append(entry)
         self.event("fpga-test-finished", {"test": name, "result": entry["result"], "reason": entry.get("reason", "")})
 
     def _lost(self, name):
-        """The entry for test `name` if the board was lost during it, with BAR0 given up for the tests after it."""
-        if self.bus is None:
+        """The entry for test `name` if the board was lost by the time it failed, else None."""
+        why = self.bus and check.lost(self.bus, self.bar0["identifier"], self.found["bdf"], self.root)
+        if not why:
             return None
-        why = check.lost(self.bus, self.bar0["identifier"], self.found["bdf"], self.root)
-        if why is None:
-            return None
-        self.bus = self.csrs = None
-        self.bar0_problem = Problem("fail", f"{why} (found in the {name} test)")
+        self.lost = f"{why} (found in the {name} test)"
         if name == "pcie-bar0":  # it reads the flash's identity and the DNA: neither is the board's
             self.report.pop("flash", None)
             self.bar0.pop("dna", None)
-            self.flash_error = None
+            self.flash_error = f"not read: {why}"
+            if self.bar0["build"] == "golden":  # read before the board was lost, and said nowhere else
+                self.faults.append(("fail", GOLDEN))
         elif name == "flash":
-            self.report["flash"].pop("slots", None)
+            self.report.get("flash", {}).pop("slots", None)
         return {"test": name, "result": "fail", "reason": why}
 
     def _needs_setup(self):
@@ -328,13 +330,13 @@ class _Suite:
         """Leave this boot's marker in the scratch register, so the next boot's check can tell whether the
         FPGA was configured in between. Only after the power-cycle test passed: a board that failed it is
         left as it was found, and fails again until it is power-cycled."""
-        if self.marker is None or self.bus is None:
+        if self.marker is None or self.bus is None or self.lost:
             return
         try:
             addr = self.csrs.addr("ctrl_scratch")
             self.bus.write(addr, self.marker)
             got = self.bus.read(addr)
-            lost = got != self.marker and self._lost("marker")
+            lost = got != self.marker and self._lost(POWER_CYCLE)
             if lost:
                 self.faults.append((lost["result"], lost["reason"]))
             elif got != self.marker:
@@ -421,6 +423,8 @@ class _Suite:
             elif jtag["result"] != "pass":  # the jtag test stopped before it said
                 stopped = jtag.get("reason") or jtag["result"]
                 dna_errors.append(f"not read over P1 JTAG: the jtag test stopped: {stopped}")
+        elif dna is None and self.lost:
+            dna_errors.append(f"not read: {self.lost}")
         if dna is not None:
             out["dna"] = identity.dna(dna)
         elif dna_errors:
@@ -456,40 +460,40 @@ class _Suite:
         with contextlib.ExitStack() as stack:
             stack.callback(self._flush)  # whatever happens, the held events go out once the driver is back
             self._open_bar0(stack)
+            no_bar0 = self._needs_bar0()
             no_uart = self._needs_setup() or (None if self.uart_builds else "the board does not run a known build")
             self.test("pcie-link", self._needs_setup(), self.pcie_link)
-            self.test("pcie-bar0", None if self.gate_problem else self._needs_bar0(), self.pcie_bar0)
+            self.test("pcie-bar0", None if self.gate_problem else no_bar0, self.pcie_bar0)
             if self.power_cycle_check:
-                self.test(POWER_CYCLE, self._needs_bar0(), self.power_cycle)
+                self.test(POWER_CYCLE, no_bar0, self.power_cycle)
             self.test("rp1-pio", self.options.get("rp1_host", links.not_rp1_host)(), self.rp1_pio)
             self.test("jtag", self._needs_setup(), self.jtag)
             self.identified()
             golden = "the golden image has no {}" if self.bar0.get("build") == "golden" else None
             if golden and "pcie-bar0" not in self.wanted:  # pcie-bar0 says so when it runs
                 self.faults.append(("fail", GOLDEN))
-            self.test("flash", self._needs_bar0(), self.flash)
-            self.test("ddr", self._needs_bar0() or (golden and golden.format("DRAM")), self.ddr)
+            self.test("flash", no_bar0, self.flash)
+            self.test("ddr", no_bar0 or (golden and golden.format("DRAM")), self.ddr)
             self.test("p2-uart", no_uart, self.p2_uart)
             no_serial = self._needs_setup() or (
                 None if self.setup.p2_serial else f"J2 and K2 are not wired on the {self.setup.name} setup"
             )
             if not self._needs_setup() and not self.setup.p2_serial:  # no wires to test: not part of `wiring`
                 self.report.setdefault("unwired", []).append("p2-serial")
-            no_serial = no_serial or self._needs_bar0() or (golden and golden.format("P2 serial switch"))
-            self.test("p2-serial", no_serial, self.p2_serial)
-            self.test("scratch", None if self.bus is not None or not no_uart else self._needs_bar0(), self.scratch)
+            self.test("p2-serial", no_serial or no_bar0 or (golden and golden.format("P2 serial switch")),
+                      self.p2_serial)  # fmt: skip
+            self.test("scratch", None if self.bus is not None or not no_uart else no_bar0, self.scratch)
             no_gpio = self._needs_setup() or (
                 None if self.setup.p2_gpio else f"J5 and H5 are not wired on the {self.setup.name} setup"
             )
             if not self._needs_setup() and not self.setup.p2_gpio:
                 self.report.setdefault("unwired", []).append("p2-gpio")
-            no_gpio = no_gpio or self._needs_bar0() or (golden and golden.format("P2 spare GPIO"))
-            self.test("p2-gpio", no_gpio, self.p2_gpio)
+            self.test("p2-gpio", no_gpio or no_bar0 or (golden and golden.format("P2 spare GPIO")), self.p2_gpio)
             self._mark()
         self._flush()
         if self.driver:
             self.report["driver"] = self.driver
-            if "rebind_error" in self.driver:
+            if "rebind_error" in self.driver and not self.lost:  # a driver cannot bind to a board that is gone
                 self.faults.append(("error", self.driver["rebind_error"]))
         return self.finish()
 

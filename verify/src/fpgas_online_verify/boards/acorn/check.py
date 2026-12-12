@@ -264,25 +264,29 @@ def read_identifier(bus):
     return out.decode("ascii", "replace")
 
 
+RESET = "the board reset during the check"
+OFF_PCIE = "the board dropped off PCIe during the check"
+
+
 def lost(bus, identifier, bdf, root=SYSFS_PCI):
-    """What became of a board whose BAR0 no longer reads `identifier`, which it read when the check began; None
-    while it still does. An FPGA that configured itself again starts with its PCI config space cleared: BAR0 has
-    no address, so every read of it returns all ones (#327)."""
-    if read_identifier(bus) == identifier:
+    """What became of a board whose BAR0 read `identifier` when the check began and no longer does, or None.
+
+    Only what PCI config space shows is claimed. An FPGA that configured itself again starts with that space
+    cleared: BAR0 has no address, so every read of it gives all ones (#327). A board that still has its address is
+    not lost: a test that failed on it failed for its own reason."""
+    if any(read_identifier(bus) == identifier for _ in range(3)):  # one bad read is not a reset
         return None
-    path = pathlib.Path(root) / bdf / "config"
     try:
-        with open(path, "rb", buffering=0) as f:
+        with open(pathlib.Path(root) / bdf / "config", "rb", buffering=0) as f:
             config = f.read(64)
     except OSError as e:
-        return f"BAR0 stopped answering during the check, and {path} could not be read to say why: {e}"
-    if len(config) < 0x14:
-        return f"BAR0 stopped answering during the check, and {path} gave {len(config)} bytes, too few to say why"
+        return f"{OFF_PCIE}: its config space cannot be read ({e})"
     if config[:2] == b"\xff\xff":
-        return "the board dropped off PCIe during the check: its config space reads all ones"
-    if not int.from_bytes(config[0x10:0x14], "little") & ~0xF:
-        return "the board reset during the check: its PCI config space is cleared, so BAR0 has no address"
-    return "BAR0 no longer reads the design's identifier, though PCI config space still gives it an address"
+        return f"{OFF_PCIE}: its config space reads all ones"
+    bar0 = config[0x10:0x14]
+    if len(bar0) == 4 and not int.from_bytes(bar0, "little") & ~0xF:  # the low 4 bits are the BAR's type
+        return f"{RESET}: its PCI config space is cleared, so BAR0 has no address"
+    return None
 
 
 SOC_IDENTIFIER_PREFIX = "fpgas-online "  # our SoC's identifier: "fpgas-online Acorn PCIe SoC cle-215+ <date>"
