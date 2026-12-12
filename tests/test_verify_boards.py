@@ -2073,7 +2073,7 @@ def test_the_two_dies_that_say_ttgf0p2_are_told_apart_by_the_rom_commit(tmp_path
     assert gated["tests"][0]["reason"] == "no SDK release is recorded as supporting a ttgf0p2-powergate chip"
     for commit in ("12345678", None):
         other = check(commit)
-        assert other["result"] == "fail" and "tinytapeout_die" not in other["identity"]
+        assert other["result"] == "fail" and other["identity"]["tinytapeout_die"] == "ttgf0p2-unknown"
         assert other["tests"][0]["reason"] == (
             f"the chip's ROM says ttgf0p2, the name of 2 different dies, and its commit is {commit or 'not given'}, "
             "which is neither 7416232b (ttgf0p2) nor ff701baa (ttgf0p2-powergate)")  # fmt: skip

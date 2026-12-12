@@ -198,8 +198,8 @@ def tinytapeout_fields(usb_serial, runner=run):
     unread = [k for k in needed if k in out and out[k] is None]
     if unread:
         return {"tinytapeout_error": f"{command}: rpi-hwid could not read {', '.join(unread)}"}
-    if out.get("shuttle") in DIES and die(out["shuttle"], out.get("commit")):
-        out["tinytapeout_die"] = die(out["shuttle"], out.get("commit"))
+    if out.get("shuttle") in DIES:  # said also when it is not known, so that no page takes it for the usual die
+        out["tinytapeout_die"] = die(out["shuttle"], out.get("commit")) or f"{out['shuttle']}-unknown"
     return out
 
 

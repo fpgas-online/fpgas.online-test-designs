@@ -23,6 +23,7 @@ import threading
 import types
 
 import pytest
+from fpgas_online_verify import conclusion
 
 _MOD_PATH = pathlib.Path(__file__).parents[1] / "designs" / "_host" / "tt_pmod_wiring.py"
 _spec = importlib.util.spec_from_file_location("tt_pmod_wiring", _MOD_PATH)
@@ -1402,8 +1403,9 @@ class RawRepl:
     of at most `block` bytes, and stops dead when that cannot grow, as MicroPython does beside SDK 1.2.2 (the TT03p5
     board de636c65c34d6a25, 27 Nov 2026). Each piece runs in the same globals."""
 
-    def __init__(self, sock, block, fail=None):
+    def __init__(self, sock, block, fail=None, error=b"MemoryError: "):
         self.sock, self.block, self.fail = sock, block, fail
+        self.error = error  # what the piece with `fail` in it ends with; None: it never ends
         self.pieces, self.hung, self.globals = [], False, {"__name__": "__main__"}
 
     def run(self):
@@ -1427,7 +1429,8 @@ class RawRepl:
                     self.pieces.append(code.decode())
                     self.sock.sendall(b"OK")
                     if self.fail is not None and self.fail in code:
-                        self.sock.sendall(b"\x04Traceback (most recent call last):\r\nMemoryError: \r\n\x04>")
+                        if self.error is not None:
+                            self.sock.sendall(b"\x04Traceback (most recent call last):\r\n" + self.error + b"\r\n\x04>")
                     elif b"while True:\n        line = sys.stdin" in code:
                         compile(code, "loop", "exec")
                         self.sock.sendall(b"TTW READY mem_free=51000\r\n")
@@ -1437,9 +1440,9 @@ class RawRepl:
             return
 
 
-def _started(block, fail=None):
+def _started(block, fail=None, error=b"MemoryError: "):
     ours, theirs = socket.socketpair()
-    board = RawRepl(theirs, block, fail)
+    board = RawRepl(theirs, block, fail, error)
     thread = threading.Thread(target=board.run, daemon=True)
     thread.start()
     link = ttw.Rp2Link(ours.fileno())
@@ -1482,6 +1485,36 @@ def test_a_board_that_stops_while_it_is_sent_a_piece_is_said(monkeypatch):
     with pytest.raises(ttw.ProtocolError, match=r"stopped answering while it was sent piece 1 of the command server .*"
                                                 r"and said: FATAL: uncaught exception .* MemoryError"):  # fmt: skip
         _started(block=1000)
+
+
+PIECE, LOOP = b"def _sdk(args):", b"while True:\n        line = sys.stdin"
+MEMORY, STOPPED = "too little free memory", "Power-cycle it with its Raspberry Pi"
+
+
+@pytest.mark.parametrize(
+    "fake,back,not_back",
+    [
+        ({"block": 1000}, None, STOPPED),  # stops dead on a piece
+        ({"block": 3000, "fail": PIECE, "error": None}, None, STOPPED),  # takes a piece and never ends it
+        ({"block": 3000, "fail": PIECE}, MEMORY, MEMORY),
+        ({"block": 3000, "fail": LOOP}, MEMORY, MEMORY),
+        # neither memory nor a board known to be stopped: the line says what there is to say
+        ({"block": 3000, "fail": PIECE, "error": b"SyntaxError: invalid syntax"}, None, None),
+        ({"block": 3000, "fail": LOOP, "error": None}, None, None),
+    ],
+)
+def test_the_advice_fits_each_way_the_set_up_can_fail(monkeypatch, fake, back, not_back):
+    """The lines are the code's own. `back`: the advice when the soft reset afterwards brought the SDK back."""
+    waited, expected = ttw.Rp2Link.wait_for, ttw.Rp2Link.expect
+    monkeypatch.setattr(ttw.Rp2Link, "wait_for", lambda self, marker, timeout=None: waited(self, marker, 0.5))
+    monkeypatch.setattr(ttw.Rp2Link, "expect", lambda self, timeout=None: expected(self, timeout=0.5))
+    with pytest.raises(ttw.ProtocolError) as e:
+        _started(**fake)
+    left = f"the wiring could not be tested: {e.value}; and the board was left in the test's command server; its SDK "
+    for ending, advice in (("was started again by a soft reset", back), ("did not start again (no prompt)", not_back)):
+        line = "wiring error: " + left + ending
+        given = [text for pattern, text in conclusion.ADVICE if re.search(pattern, line)]
+        assert [advice in text for text in given] == ([True] if advice else []), line
 
 
 def test_the_board_is_put_back_from_ram_and_a_restore_that_does_not_match_falls_back_to_a_soft_reset(
