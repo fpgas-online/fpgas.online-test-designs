@@ -85,15 +85,15 @@ note = "over each cut-back wire end"
 #   cut_back: how much of a wire that goes in no cavity is left at the plug.
 #   resistor: how far from its free end a wire is cut to take a series resistor.
 #   strip: how much insulation comes off for a crimp terminal.
-# sources: where a statement of fact on the generated pages comes from, said once here and printed on each
-#   carrier's overview page (`carrier`: on that carrier's only). A statement nobody has checked says so.
+# sources: where a statement of fact on the generated pages comes from, for whoever edits or checks the pages; it is
+#   not printed on them (`carrier`: a fact of that carrier's pages only). A statement nobody has checked says so.
 [[sources]]
 claim = "The order of the pins in the Acorn's two sockets (P1: GND, TCK, TDO, TMS, TDI, VCC; P2: GND, K2, J2, J5, H5, VCC), and that pin 1 is the end nearest the M.2 edge"
 source = "the order: the NiteFury schematic in RHS Research's NiteFury-and-LiteFury repository (Hardware/uEVB.pdf, rev Z2). On page 6, P1's pins 1 to 6 are GND, TCK, TDO, TMS, TDI and +3V3. On page 9, P2's are GND, AIO2_P, AIO2_N, AIO1_P, AIO1_N and +3V3, and AIO2_P, AIO2_N, AIO1_P and AIO1_N are balls K2, J2, J5 and H5. Pin 1 nearest the M.2 edge: the \"Pico-EZmate connectors pinout on Acorn, Nite/LiteFury\" legend on the LiteX Acorn CLE-215 wiki. That legend gives J2 at position 2 and K2 at 3, which is wrong, and these pages followed it until 14 October 2026: a P2 cable built from them before then has J2 and K2 in each other's cavity (`p2-serial` shows J2 arriving on GPIO15 and K2 on GPIO14). Which end of a plug is wire 1 is checked with a meter in the guide before anything is cut"
 
 [[sources]]
 claim = "That pin 6 (VCC) carries 3.3 V from the Acorn"
-source = "the same schematic, which names pin 6 of P1 and of P2 +3V3. Not measured by us. The guide cuts that wire back whatever it carries"
+source = "the same schematic (https://github.com/RHSResearchLLC/NiteFury-and-LiteFury, Hardware/uEVB.pdf, rev Z2, pages 6 and 9): pin 6 of both sockets is on the net +3V3. Not measured by us. The guide cuts that wire back whatever it carries"
 
 [[sources]]
 claim = "That reading the FPGA's IDCODE uses the JTAG wires TCK, TMS and TDO, and reading its device DNA TDI as well"
@@ -145,12 +145,26 @@ claim = "The Compute Blade's Extension Port and UART header (which pin is which)
 source = "read off Uptime Lab's board photo and their GPIO table; no Compute Blade has been wired this way by us yet"
 
 [[sources]]
+carrier = "blade"
+claim = "That the pin printed 5 of the Extension Port is ground (it is pin 9 of the Raspberry Pi pinout)"
+source = "the table of this file's Extension Port header: Uptime Lab's GPIO guide says the port carries pins 1 to 10 of the Raspberry Pi GPIO pinout, in which pins 6 and 9 are ground, and the printed numbers 1 to 5 down the left column and 6 to 10 down the right were read off their board photo. Not verified by us on a blade: the guide has the reader probe the shell against this pin before the housings go on"
+
+[[sources]]
+carrier = "blade"
+claim = "That the metal shell of the USB socket next to the SD card on the Compute Blade is ground"
+source = "not verified by us: no document we have read says so. The guide has the reader check it against the Extension Port's ground pin before the housings go on"
+
+[[sources]]
 claim = "The Molex cable (part 0369200601: six circuits, a plug at each end, all six wires black, contacts 1.2 mm apart)"
 source = "not verified by us for this guide: from the part's description and the cables in use at welland"
 
 [[sources]]
 claim = "The Molex cable's length, 100 mm (part 0369200601)"
 source = "DigiKey's page for the part (https://www.digikey.fi/en/products/detail/molex/0369200601/10233018), opened by us on 11 October 2026: \"Length: 0.328' (100.00mm, 3.94\")\". RS Components' page for the part, 36920-0601 (https://uk.rs-online.com/web/p/wire-to-board-cables/1907923): its search listing gives it as a 6 way to 6 way Pico-EZmate cable, 100mm; its page refused our request (HTTP 403, 11 October 2026), so we have not read its length line ourselves. Not measured by us on a cable in the hand: the guide has the reader measure the cable before cutting it"
+
+[[sources]]
+claim = "That a distributor lists the Molex cable (part 0369200601) as socket to socket, where this guide says plug for its ends"
+source = "DigiKey's page for the part (https://www.digikey.fi/en/products/detail/molex/0369200601/10233018): \"Connector type: Socket to Socket\". Which word Molex's own drawing uses for the cable's end has not been read by us"
 
 [[sources]]
 claim = "That an Acorn CLE-215+, CLE-215 and CLE-101 are the same card, also sold as NiteFury and LiteFury, so that a LiteFury photo can stand for an Acorn"
@@ -167,8 +181,8 @@ source = "Uptime Lab's GPIO guide says the Extension Port carries pins 1 to 10 o
 
 [[sources]]
 carrier = "blade"
-claim = "The resistor's 470 Ω and 1/8 W"
-source = "our choice, not measured: 3.3 V across 470 Ω is at most 7 mA and 23 mW, well under 1/8 W (125 mW)"
+claim = "The resistor's 470 Ω, 5 % and 1/8 W"
+source = "our choice, not measured: 3.3 V across 470 Ω is at most 7 mA and 23 mW, well under 1/8 W (125 mW). 5 % is the common tolerance, and a meter reading from 440 to 500 Ω is that, rounded outwards to 10 Ω"
 
 [[sources]]
 carrier = "blade"
@@ -361,7 +375,10 @@ GND1 = ["gpio", 25]
 [carriers.blade]
 name = "Compute Blade"
 host = "blade"
-shell = "the metal shell of a USB socket on the Compute Blade"
+shell = "the metal shell of the USB socket next to the SD card on the Compute Blade"
+# A ground pin that a housing will cover: before the housings go on, the bench check probes it against the shell, so a shell
+# that is not ground is found. [header, pin], numbered as printed.
+shell_control = ["ext", 5]
 power_off = "Ask the site operator, then power off the Compute Blade: unplug its PoE cable, and a USB-C cable if one is plugged in."
 # The only Compute Blades this guide is written for are at ps1: what the guide cannot settle goes to that site's
 # operator. The Raspberry Pi 5 guide is public and keeps the general wording.
@@ -374,6 +391,7 @@ uart = "/dev/ttyAMA0"
 # resistor lets JTAG win if a design drives J2.
 resistors = ["J2"]
 resistor_value = "470 Ω"
+resistor_percent = 5  # its tolerance: what the meter may show is worked out from it
 
 [[carriers.blade.parts]]
 qty = 1

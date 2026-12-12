@@ -581,7 +581,7 @@ def test_the_guides_pages_hold_every_step_of_the_procedure_once_each_numbered_fr
         if has:
             j2 = wiring.CONNECTORS[connector]["pins"].index("J2") + 1  # the resistor is in the J2 wire
             assert n == j2 and f"Wire {j2} is the exception" in body and f"Leave wire {j2} until last" in body
-            assert f"it must read close to {c.resistor_value}" in body and "it must show over-range" in body
+            assert "it must read 440 to 500 Ω" in body and "it must show over-range" in body
             assert "touch the two probes together first" in body
             picture = steps.build()[steps.check_name(c, connector)]
             assert f"Wire {j2} has the" in picture and "It will not beep" in picture
@@ -663,10 +663,12 @@ def test_every_step_of_the_building_pages_has_one_picture_of_its_own(key):
     # the bench check: each housing with its cavity picture, then the beeps with theirs, one picture to a step
     bench = pages[steps.guide_name(c, "bench")]
     assert [light_images(block) for _, block in step_blocks(bench)] == [
+        *([steps.png(steps.shell_control_name(c))] for _ in range(bool(c.shell_control))),
         *([steps.png(steps.file_name(c, k))] for k in wiring.CONNECTORS),
         [steps.png(steps.shell_check_name(c))],
     ]
-    assert [steps.bench_step(c, steps.BENCH_START), steps.bench_step(c, steps.BENCH_BEEP)] == [1, 3]
+    beeps = 4 if c.shell_control else 3  # the shell is checked in a step of its own
+    assert [steps.bench_step(c, steps.BENCH_START), steps.bench_step(c, steps.BENCH_BEEP)] == [1, beeps]
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
@@ -733,6 +735,9 @@ def test_a_quoted_step_number_is_the_step_it_means(key):
     assert fit == [1, 2]
     meant = {f"{part}-2": [[n, n + 1]] for part, _ in steps.GUIDE.values()}
     meant |= {f"{steps.GUIDE[k][0]}-1": [[steps.wire_one_step(c, k)[0]]] for k in wiring.CONNECTORS}
+    for part, _ in steps.GUIDE.values():  # a housing page sends the reader to the cut-back step
+        prepare = pages[steps.guide_name(c, f"{part}-1")].splitlines()
+        meant[f"{part}-1"].append([steps.numbered(prepare, steps.BEFORE_CUT)])
     # the overview quotes the first page's one cut and its reach check; "Step N of that page" is the same page
     first = steps.guide(c)[steps.guide_name(c, "jtag-1")].splitlines()
     cut, reach = steps.numbered(first, steps.CUT_HALF), steps.numbered(first, steps.REACH)
@@ -1056,9 +1061,13 @@ def test_the_pi_5_bench_check_probes_a_ground_pin_no_housing_covers_and_the_blad
     assert "USB" not in prose and "shell" not in prose
     picture = " ".join(words(steps.shell_check(pi)))
     assert "Touch pin 14 of the 40-pin header" in picture and "header pin 14 (GND)" in picture and "USB" not in picture
-    assert blade.shell == "the metal shell of a USB socket on the Compute Blade" and blade.free_ground() is None
-    assert "Put the other on the metal shell of a USB socket on the Compute Blade: it must beep." in " ".join(
-        steps.guide(blade)[steps.guide_name(blade, "bench")].split()
+    assert (
+        blade.shell == "the metal shell of the USB socket next to the SD card on the Compute Blade"
+        and blade.free_ground() is None
+    )
+    assert (
+        "Put the other on the metal shell of the USB socket next to the SD card on the Compute Blade: it must beep."
+        in " ".join(steps.guide(blade)[steps.guide_name(blade, "bench")].split())
     )
     assert any("Raspberry Pi's pinout" in s["source"] and s.get("carrier") == "pi5" for s in wiring.SOURCES)
     assert all(wiring.CARRIERS["pi5"].headers["gpio"].pins[p]["name"] == "GND" for p in (6, 9, 20, 25))
@@ -1073,3 +1082,161 @@ def test_the_molex_cables_length_is_in_the_parts_note_and_its_source_names_both_
     assert "100.00mm" in source["source"]
     for c in wiring.CARRIERS.values():
         assert "100 mm, as listed by DigiKey and RS Components." in tables.bom(c)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_wire_cut_back_is_found_by_its_place_and_checked_against_every_terminal(key):
+    c = wiring.CARRIERS[key]
+    pages = steps.guide(c)
+    for connector, (part, _) in steps.GUIDE.items():
+        cut = [wiring.CONNECTORS[connector]["pins"].index(s) + 1 for s in steps.housing(c, connector).cut]
+        who = steps.number_list(cut)
+        prepare = pages[steps.guide_name(c, f"{part}-1")]
+        assert (
+            "Before you cut, count along the plug from wire 1, the wire the meter check found. "
+            f"{who[0].upper()}{who[1:]} {'is the wire' if len(cut) == 1 else 'are the wires'} at the end of the plug "
+            "farthest from wire 1." in " ".join(prepare.split())
+        )
+        housing = " ".join(pages[steps.guide_name(c, f"{part}-2")].split())
+        contacts = steps.number_list(cut).replace("wire", "contact")
+        cut_check = f"Then, with the meter still on continuity, take {contacts} of the plug, counted from contact 1"
+        assert cut_check in housing
+        # silence proves something only while the meter beeps: this check is before the meter is set to ohms
+        assert "Set the meter to ohms" not in housing[: housing.index(cut_check)]
+        fails = housing.split("## If it fails")[1]
+        assert fails.index("A contact of a wire you cut back beeps: do not fit this housing.") < fails.index(
+            "A terminal is in the wrong cavity"
+        )
+        # the flag's number is compared before the cut
+        flags = who.split(" ", 1)[1]
+        carries = f"{'It carries flag' if len(cut) == 1 else 'They carry flags'} {flags}: if not, cut nothing"
+        flat = " ".join(prepare.split())
+        assert flat.index(carries) < flat.index(f"Cut {who} off about")
+        assert "and the other on every terminal in the housing in turn: it must stay silent each time." in housing
+    bench = " ".join(pages[steps.guide_name(c, "bench")].split())
+    # a beep at contact 6 means the wire is joined to something; a silent one is not proof it is the 3.3 V wire
+    assert "means that wire is joined to something: it was not cut back, or it sits in a housing cavity." in bench
+    assert "A silent contact 6 shows only that 3.3 V is not joined to ground or to another wire." in bench
+    assert f"is checked in step {steps.meter_check_step(c) + 1} of the housing pages." in bench
+    assert "means the 3.3 V wire was not the one cut back" not in bench
+
+
+def test_the_blade_shell_is_probed_against_a_ground_pin_of_the_extension_port_before_a_housing_goes_on():
+    blade, pi = wiring.CARRIERS["blade"], wiring.CARRIERS["pi5"]
+    key, pin = blade.shell_control
+    # the printed number is read in the header's own table: printed 5 is Raspberry Pi pin 9, a ground; not pin 5 (GPIO3)
+    assert (key, pin) == ("ext", 5) and blade.headers[key].printed and blade.headers[key].pins[pin]["name"] == "GND"
+    assert blade.headers[key].pins[pin]["rpi"] == 9 and blade.headers[key].pins[3]["rpi"] == 5
+    assert blade.control == "the pin printed 5 (GND) of the Extension Port"
+    assert any("pin printed 5 of the Extension Port is ground" in s["claim"] for s in wiring.SOURCES)
+    assert any("USB socket next to the SD card" in s["claim"] and "not verified" in s["source"] for s in wiring.SOURCES)
+    bench = " ".join(steps.guide(blade)[steps.guide_name(blade, "bench")].split())
+    control = (
+        f"Put one meter probe on {blade.reference} and the other on {blade.control}, as in the picture: it must beep."
+    )
+    assert control in bench and "use the one that beeps for the rest of this page" in bench
+    # the meter is shown to beep, then the shell is, before any housing is on a header
+    assert bench.index(steps.METER_PROOF) < bench.index(control) < bench.index("Fit the P1 housing")
+    picture = " ".join(words(steps.shell_control_picture(blade)))
+    assert "this USB socket's metal shell: touch its rim" in picture and f"The pin printed {pin} is GND." in picture
+    other = " ".join(steps.guide(pi)[steps.guide_name(pi, "bench")].split())
+    assert pi.shell_control == () and "use the one that beeps" not in other
+    assert other.index(steps.METER_PROOF) < other.index("Then fit the P1 housing")
+
+
+def test_a_silent_contact_1_names_the_turned_housing_first_where_that_takes_its_ground_away():
+    blade, pi = wiring.CARRIERS["blade"], wiring.CARRIERS["pi5"]
+    said = steps.silent_ground(blade, 4)
+    assert "If it was turned, turn it and do step 4 again." in said
+    assert said.index("is turned round") < said.index("ground wire is open")
+    # on the Pi 5 the turned P1 and P2 housings are judged each by the wiring
+    off = [
+        k for k, conn in wiring.CONNECTORS.items()
+        if steps.turned(pi, steps.housing(pi, k))[conn["pins"][0]] != "GND"
+    ]  # fmt: skip
+    assert ("is turned round" in steps.silent_ground(pi, 4)) == bool(off)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_a_housing_pages_if_it_fails_sends_nobody_back_to_a_check_that_cannot_be_done_any_more(key):
+    c = wiring.CARRIERS[key]
+    for connector, (part, _) in steps.GUIDE.items():
+        prepare, fill = (steps.guide(c)[steps.guide_name(c, f"{part}-{n}")] for n in (1, 2))
+        fails = fill.split("## If it fails")[1]
+        assert "wire 1 check" not in fails
+        cut = steps.numbered(prepare.splitlines(), steps.BEFORE_CUT)
+        assert f"back as in step {cut} of " in fails and "then fill the housing again from step 1" in fails
+        pins = wiring.CONNECTORS[connector]["pins"]
+        gone = [pins.index(s) + 1 for s in steps.housing(c, connector).cut]
+        assert f"{steps.number_list(gone)} is still long too, cut " in fails
+        n = steps.resistor_wire(c, connector)
+        other = f" other than wire {n}" if n else ""
+        assert f"A wire{other} beeps in no cavity: " in fails  # a good resistor wire beeps in none
+        but = f" except wire {n}" if n else ""
+        assert f"{steps.CHECK_CAVITY} For each wire{but}: read the number" in fill
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_a_housing_pages_check_names_the_wire_with_the_resistor_as_read_in_ohms_not_by_the_buzzer(key):
+    c = wiring.CARRIERS[key]
+    meter = steps.meter_check_step(c)
+    for connector, (part, _) in steps.GUIDE.items():
+        page = " ".join(steps.guide(c)[steps.guide_name(c, f"{part}-2")].split())
+        check = page.split("## Check")[1].split("## If it fails")[0]
+        n = steps.resistor_wire(c, connector)
+        if n is None:
+            assert "Each wire beeps from its contact on the plug" in check and "except" not in check
+        else:
+            assert f"Each wire except wire {n} beeps from its contact on the plug" in check
+            assert (
+                f"Wire {n} reads {steps.resistor_reads(c)} in ohms, and shows over-range to every other cavity" in check
+            )
+            assert f"(step {meter + 1})" in check
+            assert steps.resistor_reads(c) == "440 to 500 Ω"  # 470 Ω within wiring.toml's 5 %, outwards to 10 Ω
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_fitting_says_why_the_housings_come_off_before_the_plugs_go_in(key):
+    c = wiring.CARRIERS[key]
+    why = "They come off because the plugs go into the card in your hand, before the card goes in the slot."
+    assert why in steps.fit_actions(c)[1]
+    assert why in " ".join(steps.guide(c)[steps.guide_name(c, "fit")].split())
+    assert why in " ".join(words(steps.fit(c, 1)))  # the picture prints the action as the page does
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_overview_says_which_word_is_a_plug_and_which_a_socket_and_how_a_distributor_lists_the_cable(key):
+    c = wiring.CARRIERS[key]
+    said = (
+        "This guide calls the cable's ends plugs and the Acorn's connectors sockets. "
+        "A distributor lists the cable as socket to socket."
+    )
+    overview = " ".join(steps.guide(c)[steps.guide_name(c, "overview")].split())
+    assert said in overview and said in " ".join(steps.procedure(c).split())
+    assert overview.index(said) < overview.index("## The order of work")
+    assert any("socket to socket" in s["claim"] and "Socket to Socket" in s["source"] for s in wiring.SOURCES)
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_cut_step_says_the_flag_goes_with_the_offcut_and_the_stub_has_none(key):
+    c = wiring.CARRIERS[key]
+    for connector, (part, _) in steps.GUIDE.items():
+        page = " ".join(steps.guide(c)[steps.guide_name(c, f"{part}-1")].split())
+        one = len(steps.housing(c, connector).cut) == 1
+        if one:
+            assert "The flag goes with the offcut: the stub is the only wire at the plug without a flag." in page
+        else:
+            assert "The flags go with the offcuts: the stubs are the only wires at the plug without a flag." in page
+        assert page.index("with the offcut") > page.index("Shrink a piece of the")
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_pages_cite_the_schematic_for_wire_6_and_not_the_wikis_legend(key):
+    # The wiki's legend has two pins of P2 the wrong way round (wiring.toml, the sources), so no step rests on it.
+    link = f"[the NiteFury schematic]({steps.SCHEMATIC})"
+    assert steps.SCHEMATIC.endswith("/Hardware/uEVB.pdf")  # the schematic itself, not the repository that has it
+    for name, body in steps.guide(wiring.CARRIERS[key]).items():
+        flat = " ".join(body.split())
+        assert "LiteX wiki's legend" not in flat, name
+        if name.endswith("-1.md"):  # each cable's first page says it in the wire 1 check and in the cut step
+            assert flat.count(link) == 2, name
