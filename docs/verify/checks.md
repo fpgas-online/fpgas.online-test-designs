@@ -11,9 +11,9 @@ The dashboards show the checks' columns in four groups; each check's section say
 | `basic` | what every board with that hardware gets first: its JTAG, its cabling to the Pi | [`jtag`](#jtag), [`wiring`](#wiring) |
 | `memory` | the board's memories | [`flash`](#flash), [`ddr`](#ddr), [`spram`](#spram) |
 | `peripherals` | the board's other links to the Pi: serial, GPIO, Ethernet | [`p2-uart`](#p2-uart), [`p2-serial`](#p2-serial), [`p2-gpio`](#p2-gpio), [`uart`](#uart), [`ethernet`](#ethernet) |
-| `board-specific` | one board type's own hardware | [`pcie-link`](#pcie-link), [`pcie-bar0`](#pcie-bar0), [`rp1-pio`](#rp1-pio), [`scratch`](#scratch), [`power-cycle`](#power-cycle), [`header`](#header), [`foboot`](#foboot), [`foboot-after`](#foboot-after), [`sdk`](#sdk), [`dip-switches`](#dip-switches) |
+| `board-specific` | one board type's own hardware | [`pcie-link`](#pcie-link), [`pcie-bar0`](#pcie-bar0), [`rp1-pio`](#rp1-pio), [`scratch`](#scratch), [`power-cycle`](#power-cycle), [`header`](#header), [`foboot`](#foboot), [`header-load`](#header-load), [`foboot-after`](#foboot-after), [`sdk`](#sdk), [`dip-switches`](#dip-switches) |
 
-Checks: [Boot check](#boot-check), [Check ran](#check-ran), [`pcie-link`](#pcie-link), [`pcie-bar0`](#pcie-bar0), [`rp1-pio`](#rp1-pio), [`jtag`](#jtag), [`flash`](#flash), [`ddr`](#ddr), [`p2-uart`](#p2-uart), [`p2-serial`](#p2-serial), [`scratch`](#scratch), [`p2-gpio`](#p2-gpio), [`wiring`](#wiring), [`power-cycle`](#power-cycle), [`uart`](#uart), [`ethernet`](#ethernet), [`header`](#header), [`foboot`](#foboot), [`foboot-after`](#foboot-after), [`sdk`](#sdk), [`dip-switches`](#dip-switches), [`spram`](#spram).
+Checks: [Boot check](#boot-check), [Check ran](#check-ran), [`pcie-link`](#pcie-link), [`pcie-bar0`](#pcie-bar0), [`rp1-pio`](#rp1-pio), [`jtag`](#jtag), [`flash`](#flash), [`ddr`](#ddr), [`p2-uart`](#p2-uart), [`p2-serial`](#p2-serial), [`scratch`](#scratch), [`p2-gpio`](#p2-gpio), [`wiring`](#wiring), [`power-cycle`](#power-cycle), [`uart`](#uart), [`ethernet`](#ethernet), [`header`](#header), [`foboot`](#foboot), [`header-load`](#header-load), [`foboot-after`](#foboot-after), [`sdk`](#sdk), [`dip-switches`](#dip-switches), [`spram`](#spram).
 
 ## Boot check
 
@@ -83,7 +83,7 @@ Group on the dashboards: `basic`.
 
 Not for:
 
-* Fomu EVT (`evt`): the iCE40UP5K has no JTAG port: the Fomu is loaded over USB DFU, by foboot
+* Fomu EVT (`evt`): the iCE40UP5K has no JTAG port: it is loaded over the Pi's header by SPI (header-load), and over USB by foboot
 * TT FPGA Demo Board (`tt-fpga`): the iCE40UP5K has no JTAG port: it is loaded through the demo board's RP2350
 * TT FPGA Demo Board (`tt-asic`): a Tiny Tapeout chip is an ASIC, not an FPGA: nothing on it is configured over JTAG
 * TT FPGA Demo Board (not yet known): neither a TT FPGA breakout (an iCE40UP5K, loaded through the RP2350) nor a Tiny Tapeout chip has a JTAG port
@@ -130,7 +130,6 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
-| `fail`: `flash fail: the reset back into foboot before it: foboot (1209:5bf0) did not come back on USB…` (Fomu) | `uart`'s design ran, but the reset through the header between the two DFU loads did not bring foboot back, so `flash`'s design was not loaded. Look at the Fomu's USB path, as for `foboot fail` |
 | `fail`: `flash fail: JEDEC ID mismatch -- expected 0xEF 0x70 0x18, got …` (Fomu) | the test design read another flash than the EVT's W25Q128JV over the FPGA's own SPI pins, while `header` read `ef7018` over the Pi's: the FPGA's path to its flash is faulty |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
@@ -285,7 +284,9 @@ Not for:
 
 When it fails:
 
-Common failures lists no message of this check's own. Under the failed test, the check's summary shows the last lines its test printed, which say what went wrong; `fpgas-<board>-debug test <check>` shows all of them.
+| It says | Meaning, and what to do |
+|---|---|
+| `fail`: `uart fail: the reset back into foboot before it: foboot (1209:5bf0) did not come back on USB…`, or the same for `flash` (Fomu) | the design loaded before it ran, but the reset through the header after that design did not bring foboot back, so this test's design was not loaded. Look at the Fomu's USB path, as for `foboot fail` |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -344,13 +345,31 @@ When it fails:
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
+## header-load
+
+Group on the dashboards: `board-specific`.
+
+| Board | Variants | What it checks | What the check runs |
+|---|---|---|---|
+| Fomu EVT | `evt` | a design loaded into the iCE40 over the Pi's header, with no USB, echoes text back over UART | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
+
+When it fails:
+
+| It says | Meaning, and what to do |
+|---|---|
+| `header-load fail: loading it failed (exit 1)` (Fomu) | openFPGALoader could not load the iCE40 over the Pi's header. Its last lines, under the test, say why: CDONE that did not fall or did not rise, a line another driver holds, or a clock it could not reach. `header` passed before it, so the reset line, CDONE and the flash's lines work: run `sudo fpgas-fomu-debug test header-load` to see the load live |
+| `header-load fail: the test exited 1` (Fomu) | the iCE40 took the design (CDONE rose) and the design did not answer on the UART: look at the header's UART lines (GPIO14 and GPIO15). The `uart` test then fails the same way |
+| `header-load error: … GPIO<n> was left op, not an input` (Fomu) | after the load a line of the header is still driven by the Pi, against the iCE40 and its flash. `sudo pinctrl set <n> ip` frees it. The load itself may have worked: the reason says so when it did not |
+
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+
 ## foboot-after
 
 Group on the dashboards: `board-specific`.
 
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
-| Fomu EVT | `evt` | the closing reset brings foboot back on USB, so the next user can load a design | the last step, after every test, only when header and foboot passed: the iCE40 is reset through the header back into foboot |
+| Fomu EVT | `evt` | the closing reset brings foboot back on USB, so the next user can load a design | the last step, after every test, only when header passed and a design was loaded: the iCE40 is reset through the header back into foboot |
 
 When it fails:
 
