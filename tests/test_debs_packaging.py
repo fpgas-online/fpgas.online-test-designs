@@ -9,6 +9,7 @@
 import importlib.util
 import json
 import pathlib
+import re
 
 import pytest
 
@@ -46,11 +47,31 @@ def test_the_core_has_every_module_but_the_boards_and_every_host_script(tmp_path
             assert pathlib.Path(c["src"]).is_file(), c["src"]
 
 
+def test_a_pip_install_has_the_same_host_scripts_and_each_has_the_helpers_it_imports():
+    listed = re.findall(r'^"\.\./(designs/\S+)" = "fpgas_online_verify/scripts/(\S+)"$',
+                        (bd.REPO / "verify/pyproject.toml").read_text(), re.M)  # fmt: skip
+    assert {name: path for path, name in listed} == bd.host_tests.SCRIPTS
+    helpers = {path.stem for path in (bd.REPO / "designs/_host").glob("*.py")}
+    for name, path in bd.host_tests.SCRIPTS.items():
+        imported = re.findall(r"^(?:from|import) (\w+)", (bd.REPO / path).read_text(), re.M)
+        for helper in helpers & set(imported):
+            assert f"{helper}.py" in bd.host_tests.SCRIPTS, f"{name} imports {helper}"
+
+
 def test_debians_own_openfpgaloader_must_be_new_enough_to_read_the_device_dna():
     """--read-dna is in openFPGALoader from 0.13.0; Debian bookworm's 0.10.0 lacks it, so the Arty and NeTV2
     checks would fail every board."""
     assert bd.OPENFPGALOADER.split(" | ") == [
         "openfpgaloader-fpgasonline", "openfpgaloader-fpgasonline-git", "openfpgaloader (>= 0.13.0)"]  # fmt: skip
+
+
+def test_the_fomu_needs_an_openfpgaloader_that_loads_over_the_header(tmp_path):
+    """#367: only fpgas.online's builds have the fomu_evt_header board, so Debian's own is not enough."""
+    assert "openfpgaloader (" not in bd.FOMU_OPENFPGALOADER
+    assert bd.FOMU_OPENFPGALOADER.split(" | ") == [
+        "openfpgaloader-fpgasonline (>= 1.1.1+fpgasonline.0.0.post140~)",
+        "openfpgaloader-fpgasonline-git (>= 1.1.1.post182+fpgasonline.0.0.post140~)"]  # fmt: skip
+    assert bd.FOMU_OPENFPGALOADER in bd.tools_nfpm(B["fomu"], V, V, tmp_path)["depends"]
 
 
 def test_each_board_tools_package_has_its_module_and_only_its_own_tooling(tmp_path):

@@ -31,12 +31,22 @@ import contextlib
 import json
 import os
 import pathlib
-import signal
 import sys
 
 from . import config, identity, runner
 from .board import installed
-from .core import BUSY, Busy, Problem, hold_lock, pci_devices, usb_devices
+from .core import (
+    BUSY,
+    Busy,
+    Problem,
+    Terminated,
+    hold_lock,
+    pci_devices,
+    sigterm_exits,
+    stop_if_asked,
+    stop_report,
+    usb_devices,
+)
 
 ENV = "FPGAS_VERIFY_IDENTITY"
 LOCK_WAIT = 30  # seconds --identify waits for a board's lock before it says the board is busy
@@ -222,28 +232,6 @@ def _failed(board, problem):
     return _unread(board.name, board, {}, f"{problem.result}: {problem.reason}")
 
 
-def _terminated(signum, frame):
-    """SIGTERM during the read (rpi-hwid stops a slow --identify with SIGTERM, then SIGKILL): leave through every
-    finally, so pins, locks and the PCI COMMAND register are put back. A second SIGTERM is ignored meanwhile, so
-    it cannot cut the putting back short."""
-    signal.signal(signal.SIGTERM, signal.SIG_IGN)
-    raise SystemExit(128 + signum)
-
-
-@contextlib.contextmanager
-def _sigterm_exits():
-    """Make SIGTERM raise SystemExit(143) for the duration; the previous handler is put back afterwards."""
-    try:
-        previous = signal.signal(signal.SIGTERM, _terminated)
-    except ValueError:  # not the main thread: signals are not ours to handle
-        yield
-        return
-    try:
-        yield
-    finally:
-        signal.signal(signal.SIGTERM, previous)
-
-
 def read(options, boards=None, usb=None, pci=None):
     """(the document, [what is not whole, in words]). options["boot_report"]: the boot report (runner.REPORT).
     A SIGTERM meanwhile exits 143, with everything a board's read changed put back.
@@ -253,7 +241,7 @@ def read(options, boards=None, usb=None, pci=None):
     for its read. No two boards' locks are ever held at once."""
     report = options.get("boot_report") or runner.REPORT
     boards = installed() if boards is None else boards
-    with _sigterm_exits():
+    with sigterm_exits():
         locks = _Locks(options.get("lock_wait", LOCK_WAIT))
         out, gaps = [], []
         try:
@@ -275,6 +263,7 @@ def read(options, boards=None, usb=None, pci=None):
             if not (said or (locks.skipped and p.result == "missing")):  # "none found": said by the busy board
                 gaps.append(f"{p.result}: {p.reason}")
         for (board, host, found), key in zip(targets, runner._keys(targets)):
+            stop_if_asked(again=True)
             why = {}
             # configured as in runner.verify: the Acorn reads a card it cannot name by its IDs only then (#155)
             board_options = {**{k: v for k, v in options.items() if k != "event"}, "board_key": key,
@@ -317,7 +306,11 @@ def read(options, boards=None, usb=None, pci=None):
 
 def run(options, prog="fpgas-verify", boards=None):
     """Print the document; 0 if every board's identity is whole, 1 otherwise (and say why on stderr)."""
-    doc, gaps = read(options, boards)
+    try:
+        doc, gaps = read(options, boards)
+    except Terminated as stopped:
+        print(f"{prog} --identify: {stop_report(stopped)}", file=sys.stderr)
+        raise
     sys.stdout.write(dumps(doc))
     for gap in gaps:
         print(f"{prog} --identify: {gap}", file=sys.stderr)

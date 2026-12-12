@@ -10,9 +10,8 @@ No CPU, no UART, no firmware required on the FPGA.
 
 | Board | Interface | Pin Width | Status |
 |-------|-----------|-----------|--------|
-| [Digilent Arty A7](../hardware/arty-a7.md) | PMOD A (input) / PMOD B (output) | 4-bit (of 8) | Active |
+| [Digilent Arty A7](../hardware/arty-a7.md) | PMOD A (input) / PMOD B (output), pins 1 and 7-10 | 5-bit | Active |
 | [Kosagi NeTV2](../hardware/netv2.md) | Serial pins E13 (input) / E14 (output) | 1-bit | Active |
-| [Fomu EVT](../hardware/fomu-evt.md) | Half-PMOD A (input) / Half-PMOD B (output) | 4-bit | Cannot pass on the EVT ([#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)) |
 | [TT FPGA Demo Board](../hardware/tt-fpga.md) | ui_in (input) / uo_out (output) | 8-bit | Active |
 | [Sqrl Acorn CLE-215+](../hardware/acorn.md) | Serial pins K2 (output) / J2 (input) | 1-bit | Active |
 
@@ -41,9 +40,8 @@ The FPGA is loaded with a minimal bitstream containing only:
 output_pins = ~input_pins
 ```
 
-- **Arty A7**: 8-bit inversion from PMOD A to PMOD B
+- **Arty A7**: 5-bit inversion from PMOD A to PMOD B, pins 1 and 7 to 10
 - **NeTV2**: 1-bit inversion from serial RX pin (E13) to serial TX pin (E14)
-- **Fomu EVT**: 4-bit inversion from half-PMOD A to half-PMOD B
 
 No clock domain, CRG, CPU, or bus infrastructure is needed.
 
@@ -61,13 +59,13 @@ No clock domain, CRG, CPU, or bus infrastructure is needed.
 
 Patterns are adapted to the pin width:
 
-| Pattern Type | 8-bit (Arty) | 4-bit (Fomu) | 1-bit (NeTV2) |
-|-------------|--------------|---------------|---------------|
-| All zeros | 0x00 | 0x0 | 0 |
-| All ones | 0xFF | 0xF | 1 |
-| Walking 1 | 0x01..0x80 | 0x1..0x8 | (same as all-ones) |
-| Walking 0 | 0xFE..0x7F | 0xE..0x7 | (same as all-zeros) |
-| Alternating | 0xAA, 0x55 | 0xA, 0x5 | N/A |
+| Pattern Type | 5-bit (Arty) | 1-bit (NeTV2) |
+|-------------|--------------|---------------|
+| All zeros | 0x00 | 0 |
+| All ones | 0x1F | 1 |
+| Walking 1 | 0x01..0x10 | (same as all-ones) |
+| Walking 0 | 0x1E..0x0F | (same as all-zeros) |
+| Alternating | 0x0A, 0x15 | N/A |
 
 ## Pass/Fail Criteria
 
@@ -86,7 +84,7 @@ Patterns are adapted to the pin width:
 | Firmware | None |
 | Toolchain (Arty) | openXC7 (yosys + nextpnr-xilinx) |
 | Toolchain (NeTV2) | openXC7 (yosys + nextpnr-xilinx) |
-| Toolchain (Fomu) | icestorm (yosys + nextpnr-ice40) |
+| Toolchain (TT FPGA) | icestorm (yosys + nextpnr-ice40) |
 
 ## Host-Side Test Script
 
@@ -105,7 +103,6 @@ No `pyserial` or UART communication is needed.
 # Build gateware
 make gateware-arty
 make gateware-netv2
-make gateware-fomu
 
 # Program FPGA
 make program-arty
@@ -113,30 +110,29 @@ make program-arty
 # Run test
 uv run python host/test_pmod_loopback.py --board arty
 uv run python host/test_pmod_loopback.py --board netv2
-uv run python host/test_pmod_loopback.py --board fomu
 ```
 
 ## Pin Mapping Reference
 
 ### Arty A7
 
-**Cable wiring**: RPi PMOD HAT JA -> Arty PMOD A (JA), RPi PMOD HAT JC -> Arty PMOD B (JB).
+**Cable wiring**: RPi PMOD HAT JA -> Arty PMOD A (JA), RPi PMOD HAT JB -> Arty PMOD B (JB), each straight through: pin 1 to pin 1. It is the cabling that the [pin-ID scan](../../designs/pmod-pin-id/) checks at boot.
 
-The FPGA gateware maps all 8 bits (`pmodb[N] = ~pmoda[N]`), but only 4 of the 8
-bit lanes have confirmed end-to-end RPi-to-FPGA-to-RPi connectivity. The test
-currently exercises these 4 empirically verified pairs:
+Any other cabling fails this test, though nothing is broken. On 29 September 2026 the Artys at Welland had HAT JA on Arty JC
+([#58](https://github.com/fpgas-online/fpgas.online-test-designs/issues/58)). So run the pin-ID scan first: it says where
+each connector of the HAT goes.
 
-| Bit | Drive (RPi out) | HAT Port | Read (RPi in) | HAT Port | Verified |
-|-----|-----------------|----------|---------------|----------|----------|
-| 0 | GPIO 8 | JB8 | GPIO 7 | JB7 | Yes |
-| 1 | GPIO 19 | JA3 | GPIO 26 | JA4 | Yes |
-| 2 | GPIO 20 | JA9 | GPIO 3 | JC8 | Yes |
-| 3 | GPIO 21 | JA10 | GPIO 13 | JA2 | Yes |
+The design inverts pins 1 and 7 to 10 (`pmodb = ~pmoda`):
 
-The remaining 4 pairs (to cover all 8 FPGA bit lanes) are not identified
-([#20](https://github.com/fpgas-online/fpgas.online-test-designs/issues/20)). A comprehensive GPIO scan (test_diag16.py) found no additional
-responding pairs, suggesting those pins may not be physically connected
-by the current cable setup.
+| Bit | Pmod pin | Drive (RPi out) | Arty JA | Read (RPi in) | Arty JB |
+|-----|----------|-----------------|---------|---------------|---------|
+| 0 | 1 | GPIO 8 | G13 | GPIO 7 | E15 |
+| 1 | 7 | GPIO 19 | D13 | GPIO 26 | J17 |
+| 2 | 8 | GPIO 21 | B18 | GPIO 13 | J18 |
+| 3 | 9 | GPIO 20 | A18 | GPIO 3 | K15 |
+| 4 | 10 | GPIO 18 | K16 | GPIO 2 | J15 |
+
+Pins 2 to 4 are left out: the HAT joins those of JA to those of JB, so the FPGA would drive the same wire as the Pi.
 
 ### NeTV2
 
@@ -147,12 +143,7 @@ by the current cable setup.
 
 ### Fomu EVT
 
-| Connector | FPGA Pins | Direction |
-|-----------|-----------|-----------|
-| pmoda_n | 28, 27, 26, 23 | Input (RPi drives) |
-| pmodb_n | 48, 47, 46, 45 | Output (RPi reads) |
-
-On the Fomu EVT, which sits on the Pi's header, these tests cannot pass as they are: their designs use `pmoda_n` and `pmodb_n` (iCE40 pins 23, 26-28 and 45-48), which reach no header pin, and their Pi side is the PMOD HAT's. The iCE40 user pins that reach the Pi are the six `dbg` pins (GPIO 2, 3, 4, 18, 22, 7), the UART (GPIO 14, 15), and the SPI pins it shares with its flash (GPIO 8-11, 24, 25; usable only once the iCE40 has loaded a design, and not while the Pi reads the flash) ([the EVT's header](../hardware/fomu-pin-mapping.md#the-pis-header); [#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
+The Fomu EVT has no loopback: its Pmod pads reach no pin of the Pi's header. `fpgas-fomu-debug test pmod-pin-id` tests the lines of its header instead ([the EVT's header](../hardware/fomu-pin-mapping.md#the-pis-header)).
 
 ### Standard PMOD Pinout (12-pin)
 

@@ -223,11 +223,15 @@ again with `--user-bus`. That repeats the whole read, within the same 120 s, and
 The scan runs after the check has found the boards and before it takes any board's lock. Whether it runs depends on
 the boards:
 
-* It never runs where a board's own wires are on GPIO2/3: the Acorn, the Arty and the Tiny Tapeout demo boards. The
-  Fomu EVT and the NeTV2 have none there.
+* It never runs where a board's own wires are on GPIO2/3: the Acorn, the Arty, the Fomu EVT and the Tiny Tapeout demo
+  boards.
+* The NeTV2 is the one exception. Its wires are there too ([its pin mapping](hardware/netv2-pin-mapping.md#the-pis-header)),
+  and the scan runs all the same, or its Pis would have no label
+  ([#392](https://github.com/fpgas-online/fpgas.online-test-designs/issues/392)).
 * A board whose module does not say whether it is wired there counts as wired (`user_bus` in
   [`verify/src/fpgas_online_verify/boards/`](../verify/src/fpgas_online_verify/boards/)).
-* The board the Pi is set up for counts even when the check did not find it.
+* The board the Pi is set up for counts even when the check did not find it. On a Pi set to `auto`, a board that was not
+  found does not count: a Fomu that runs no design is not found, so the scan runs there.
 * A Pi with no board is scanned, unless it is set up for a wired one.
 
 | `user_bus` | What it means |

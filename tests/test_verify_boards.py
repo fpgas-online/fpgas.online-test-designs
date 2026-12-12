@@ -8,8 +8,12 @@ import hashlib
 import importlib.util
 import json
 import os
+import pathlib
+import signal
 import struct
+import subprocess
 import sys
+from unittest import mock
 
 import pytest
 from fpgas_online_verify import (
@@ -116,8 +120,6 @@ class Runner:
             return 0, "".join(f"{g}: ip    pd | lo // GPIO{g} = input\n" for g in argv[2].split(","))
         if argv[0] == "openFPGALoader" and argv[-1].endswith(".bit"):  # a 7-series JTAG load that configured
             return 0, LOADED
-        if "fpgas_online_verify.listen" in argv and "openFPGALoader" in argv:  # listen.py passes the load's lines on
-            return 0, LOADED + "ok"
         if argv[:3] == TT_LOAD:  # a TT FPGA load that finished
             return 0, TT_LOADED
         return 0, "ok"
@@ -154,13 +156,16 @@ def test_artifact_paths_match_the_collect_bitstreams_bundle():
     assert ARTY.artifact("uart", "a7-35") == "uart-test-arty/digilent_arty.bit"
     assert ARTY.artifact("ethernet", "a7-35") == "ethernet-test-arty-a7-35t/digilent_arty.bit"
     assert NETV2.artifact("ddr", "a7-100") == "ddr-test-netv2-a7-100t/kosagi_netv2.bit"
-    assert FOMU.artifact("pmod", "evt") == "gpio-loopback-fomu-evt/kosagi_fomu_evt.bin"
+    assert FOMU.artifact("pmod-pin-id", "evt") == "pmod-pin-id-fomu-evt/kosagi_fomu_evt.bin"
     assert TT.artifact("wiring", "tt-fpga") == "pmod-pin-id-tt-fpga/tt_fpga_platform.bin"
 
 
-def test_the_fomu_boot_check_runs_uart_then_flash_with_a_reset_to_foboot_between():
-    """A load replaces foboot until the iCE40 is reset (#342): flash, after uart, needs the header to reset it."""
-    assert FOMU.verify_tests == ["uart", "flash"]
+def test_the_fomu_boot_check_loads_over_the_header_then_over_dfu_with_a_reset_to_foboot_between():
+    """A load replaces foboot until the iCE40 is reset (#342): flash, after uart, needs the header to reset it. The
+    load over the header (#367) needs no foboot, so it comes first and needs the header alone."""
+    assert FOMU.verify_tests == ["header-load", "uart", "flash"]
+    assert FOMU.tests["header-load"]["needs"] == ("header",)
+    assert FOMU.artifact("header-load", "evt") == FOMU.artifact("uart", "evt")  # a design that answers
     assert FOMU.tests["flash"]["needs"] == ("header", "foboot") and FOMU.tests["uart"]["needs"] == ("foboot",)
 
 
@@ -303,9 +308,166 @@ def test_the_netv2_is_not_scanned_when_its_pins_cannot_be_put_back():
         NETV2.probe(_host(NETV2), runner=run)
 
 
+class JtagPins(Runner):
+    """A Pi whose openocd and openFPGALoader leave the NeTV2's JTAG outputs driven, as four welland hosts read on
+    12 December 2026 after their boot check (GPIO4, 17 and 27 outputs). `driven` is which are outputs now;
+    `driven_at` what was driven as each other command ran."""
+
+    OUTPUTS = frozenset({"4", "17", "27"})
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.driven, self.driven_at = set(), []
+
+    def __call__(self, argv, timeout, **kw):
+        argv = [str(a) for a in argv]
+        if argv[:2] == ["pinctrl", "get"]:
+            self.calls.append(argv)
+            return 0, "".join(f"{g}: {'op' if g in self.driven else 'ip'}    -- | hi // GPIO{g} = x\n"
+                              for g in argv[2].split(","))  # fmt: skip
+        answer = super().__call__(argv, timeout, **kw)
+        if argv[:2] == ["pinctrl", "set"]:
+            if answer[0] == 0 and argv[3] == "ip":
+                self.driven.discard(argv[2])
+        elif argv[0] in ("openocd", "openFPGALoader"):
+            self.driven |= self.OUTPUTS
+        else:
+            self.driven_at.append((argv, set(self.driven)))
+        return answer
+
+
+@pytest.mark.parametrize("model", [PI3, PI5])
+def test_a_netv2_check_leaves_no_jtag_line_driven_after_a_load_or_the_flash_readback(tmp_path, model):
+    run = JtagPins(flash=b"\0" * NETV2.flash_region["a7-35"])
+    base = None if model == PI5 else 0x3F000000
+    report = NETV2.check(_host(NETV2, model, base), _netv2_found("0x0362d093"),
+                         {"images": _install(tmp_path, NETV2)}, runner=run)  # fmt: skip
+    _passed_what_it_has(report)
+    scripts = [(argv, driven) for argv, driven in run.driven_at if any(a.endswith(".py") for a in argv)]
+    assert scripts and all(not driven for _argv, driven in scripts)  # each test ran with the load's pins put back
+    assert any("--dump-flash" in c for c in run.calls) and not run.driven
+
+
+def test_a_jtag_line_that_cannot_be_put_back_after_a_load_is_an_error_and_its_test_is_not_run(tmp_path):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin"))], flash=b"\0" * NETV2.flash_region["a7-35"])
+    report = _check(NETV2, tmp_path, _netv2_found("0x0362d093"), run)
+    uart = next(t for t in report["tests"] if t["test"] == "uart")
+    assert uart["result"] == "error" and "could not put GPIO17 back to ip" in uart["reason"]
+    assert not [c for c in run.calls if any(a.endswith("test_uart.py") for a in c)]
+    assert "could not put GPIO17 back to ip" in report["flash_error"]
+
+
+@pytest.mark.parametrize(("load", "said"), [
+    ((1, "Error: no device found\n"), "openocd failed (exit 1): Error: no device found"),
+    (core.Problem("fail", "openocd did not finish within 300 s"), "openocd did not finish within 300 s"),
+])  # fmt: skip
+def test_a_load_that_failed_and_left_a_line_driven_says_both(tmp_path, load, said):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin")), ("pld load", load)])
+    report = _check(NETV2, tmp_path, _netv2_found("0x0362d093"), run)
+    uart = next(t for t in report["tests"] if t["test"] == "uart")
+    assert uart["result"] == "error"
+    assert uart["reason"] == f"{said}; after it: could not put GPIO17 back to ip: no such pin"
+
+
+def test_a_load_that_did_not_configure_and_left_a_line_driven_says_both(tmp_path):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin")), (".bit", (0, NOT_LOADED))])
+    report = NETV2.check(_host(NETV2, PI5, None), _netv2_found("0x0362d093"),
+                         {"images": _install(tmp_path, NETV2)}, runner=run)  # fmt: skip
+    uart = next(t for t in report["tests"] if t["test"] == "uart")
+    assert "done 0" in uart["reason"] and "could not put GPIO17 back" in uart["reason"]
+
+
+def test_a_failed_flash_readback_that_left_a_line_driven_says_both(tmp_path):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin")), ("--dump-flash", (1, "unable to open spiOverJtag\n"))])
+    said = _check(NETV2, tmp_path, _netv2_found("0x0362d093"), run)["flash_error"]
+    assert "openFPGALoader failed (exit 1): unable to open spiOverJtag" in said and "could not put GPIO17" in said
+
+
+def test_a_load_by_hand_puts_the_jtag_lines_back_too(monkeypatch, capsys):
+    run = JtagPins()
+    monkeypatch.setattr(debug, "run_command", run)
+    seen = []
+
+    class Load(subprocess.Popen):
+        def __init__(self, argv, **kw):
+            run(argv, None)
+            seen.append(set(run.driven))
+            super().__init__(["echo", "ok"], **kw)
+
+    monkeypatch.setattr(debug.subprocess, "Popen", Load)
+    assert debug._load(NETV2, ["openocd", "-c", "x"]) == 0
+    assert seen == [JtagPins.OUTPUTS] and not run.driven
+    run.answers.append(("pinctrl set 27", (1, "no such pin")))
+    assert debug._load(NETV2, ["openocd", "-c", "x"]) == 1
+    assert "could not put GPIO27 back to ip" in capsys.readouterr().out
+
+
+def test_a_load_by_hand_with_no_loader_still_says_a_line_was_not_put_back(monkeypatch, capsys):
+    monkeypatch.setattr(debug, "run_command", JtagPins([("pinctrl set 27", (1, "no such pin"))]))
+    assert debug._load(NETV2, ["no-such-loader-here"]) == 127
+    out = capsys.readouterr().out
+    assert "no-such-loader-here is not installed" in out and "could not put GPIO27 back to ip" in out
+
+
 def test_an_unknown_part_on_the_chain_is_an_error():
     with pytest.raises(core.Problem, match="0x13636093"):
         NETV2.probe(_host(NETV2), runner=Runner([("init", (0, "tap/device found: 0x13636093"))]))
+
+
+NETV2_PCIE = {"bdf": "0001:01:00.0", "vendor": 0x10EE, "device": 0x7011, "subsystem_vendor": 0, "subsystem_device": 0}
+NVME = {**NETV2_PCIE, "vendor": 0x144D, "device": 0xA808}
+
+
+def _on_pcie(monkeypatch, *devices):
+    monkeypatch.setattr(netv2, "pci_devices", lambda: list(devices))
+
+
+def _reconfigures(argv):
+    """openFPGALoader replaces the design also to reach the flash; its scan and its DNA read do not."""
+    if argv[0] == "openocd":
+        return "pld load" in argv[-1]
+    return argv[0] == "openFPGALoader" and not {"--detect", "--read-dna"} & set(argv)
+
+
+def test_a_netv2_on_the_pis_pcie_is_not_reloaded_under_it(tmp_path, monkeypatch):
+    """#299: the endpoint would vanish from the bus, which the PCIe root of a Pi 5 does not survive."""
+    _on_pcie(monkeypatch, NETV2_PCIE)
+    run = Runner(flash=b"\0" * NETV2.flash_region["a7-100"])
+    report = _check(NETV2, tmp_path, _netv2_found("0x13631093"), run)
+    assert report["result"] == "error" and "0001:01:00.0 (10ee:7011)" in report["reason"]
+    assert run.calls and not [c for c in run.calls if _reconfigures(c)]
+    assert [t["result"] for t in report["tests"] if t["test"] == "jtag"] == ["pass"]
+    assert [c for c in run.calls if "--read-dna" in c]  # what reconfigures nothing is still read
+
+
+def test_another_card_on_the_pis_pcie_does_not_matter_to_a_netv2(tmp_path, monkeypatch):
+    _on_pcie(monkeypatch, NVME)
+    run = Runner(flash=b"\0" * NETV2.flash_region["a7-100"])
+    assert _passed_what_it_has(_check(NETV2, tmp_path, _netv2_found("0x13631093"), run))
+    assert [c for c in run.calls if _reconfigures(c)]
+
+
+def test_a_load_by_hand_does_not_reload_a_netv2_on_pcie_either(monkeypatch):
+    _on_pcie(monkeypatch, NETV2_PCIE)
+    monkeypatch.setattr(debug, "_live_load", lambda argv, said: pytest.fail("it was loaded"))
+    monkeypatch.setattr(debug, "run_command", Runner())
+    with pytest.raises(core.Problem, match="PCIe bus"):
+        debug._load(NETV2, ["openFPGALoader", "x.bit"])
+
+
+@pytest.mark.parametrize(("serial0", "port"), [
+    ("ttyS0", "/dev/ttyS0"),  # a Pi 3 or 4 whose Bluetooth has the other UART, /dev/ttyAMA0
+    ("ttyAMA0", "/dev/ttyAMA0"),  # the same, with Bluetooth off
+    ("ttyAMA10", "/dev/ttyAMA0"),  # a Pi 5: serial0 is its debug connector
+    (None, "/dev/ttyAMA0"),
+])  # fmt: skip
+def test_the_netv2s_uart_is_the_one_on_the_pis_header(tmp_path, monkeypatch, serial0, port):
+    if serial0:
+        (tmp_path / serial0).touch()
+        (tmp_path / "serial0").symlink_to(serial0)
+    monkeypatch.setattr(core, "SERIAL0", tmp_path / "serial0", raising=False)
+    assert NETV2.facts()["port"] == port
+    assert NETV2.facts("/dev/ttyUSB0")["port"] == "/dev/ttyUSB0"  # what --port says goes
 
 
 def test_the_peripheral_base_is_read_from_the_device_tree(tmp_path):
@@ -604,43 +766,30 @@ def test_a_netv2_on_a_pi3_loads_with_openocd_and_frees_its_uart(tmp_path):
     loads = [c for c in run.calls if c[0] == "openocd"]
     assert f"pld load 0 {tmp_path}/images/uart-test-netv2-a7-100t/kosagi_netv2.bit" in loads[0][-1]
     assert ["systemctl", "stop", "serial-getty@ttyAMA0.service"] in run.calls
-    dump = run.calls[-1]
+    (dump,) = [c for c in run.calls if "--dump-flash" in c]
     assert dump[:3] == ["openFPGALoader", "--cable", "libgpiod"] and "xc7a100tfgg484" in dump
     assert report["state"]["idcode"] == "0x13631093"
 
 
-def test_the_netv2_ddr_and_spi_flash_tests_listen_before_their_designs_are_loaded(tmp_path):
-    """Both print what their test needs once, at start, onto ttyAMA0, which keeps nothing while it is closed:
-    the SPI flash test its JEDEC ID (pi-sw1-p10, 2026-09-27), the DDR test's BIOS "Switching SDRAM to software
-    control." (every Welland NeTV2, found 2026-10-08). listen.py; the test's timeout covers openocd's load on a
-    Pi 3. The UART test needs no listening: it skips the banner and echoes."""
-    run = Runner(flash=b"\0" * NETV2.flash_region["a7-35"])
-    _check(NETV2, tmp_path, _netv2_found("0x0362d093"), run)
-    listened = [c for c in run.calls if "fpgas_online_verify.listen" in c]
-    assert len(listened) == 2 and not any("test_uart.py" in a for c in listened for a in c)
-    for argv, script, design in zip(listened, ("test_ddr.py", "test_spiflash.py"), ("ddr-test", "spiflash-test")):
-        assert argv[3] == "/dev/ttyAMA0"
-        test, program = argv[5 : 5 + int(argv[4])], argv[5 + int(argv[4]) :]
-        assert test[1].endswith(script) and test[-2:] == ["--timeout", "180"] and program[0] == "openocd"
-        assert f"{design}-netv2-a7-35t/kosagi_netv2.bit" in program[-1]
+@pytest.mark.parametrize(("test", "script", "prefix"), [("uart", "test_uart.py", "UART"), ("ddr", "test_ddr.py", "DDR"),
+                                                        ("flash", "test_spiflash.py", "SPIFLASH")])  # fmt: skip
+@pytest.mark.parametrize(("board", "found"), [(NETV2, _netv2_found("0x0362d093")), (ARTY, ARTY_FOUND)])
+def test_a_failed_test_gives_its_script_s_own_reason(tmp_path, board, found, test, script, prefix):
+    said = f"FAIL: two\nRESULT: FAIL\n{prefix}: one; two\nRESULT_JSON {{}}"
+    report = _check(board, tmp_path, found, Runner([(script, (1, said))]))
+    entry = next(t for t in report["tests"] if t["test"] == test)
+    assert entry["result"] == "fail" and entry["reason"] == "one; two"
 
 
-def test_listen_loads_the_design_only_once_the_test_has_its_port_open(tmp_path):
-    """The stand-in 'test' opens the port file, then waits for what the 'programmer' appends to it."""
-    from fpgas_online_verify import listen
+# What a board's test may say. `listen` is not one any more (#86).
+TEST_KEYS = {"artifact", "script", "args", "pre", "inputs", "needs", "verify", "says", "runner"}
 
-    port = tmp_path / "ttyFAKE"
-    port.write_text("")
-    test = [
-        sys.executable,
-        "-c",
-        "import sys, time\nf = open(sys.argv[1])\nfor _ in range(200):\n"
-        "    if 'STARTED' in f.read(): sys.exit(0)\n    f.seek(0); time.sleep(0.05)\nsys.exit(1)",
-        str(port),
-    ]
-    program = [sys.executable, "-c", "import sys; open(sys.argv[1], 'a').write('STARTED')", str(port)]
-    assert listen.main([str(port), str(len(test)), *test, *program]) == 0
-    assert listen.main([str(port), str(len(test)), *test, sys.executable, "-c", "raise SystemExit(3)"]) == 3
+
+def test_no_design_is_tested_by_what_it_prints_once_as_it_starts():
+    """A test script is given its port only once the design is loaded, so it has to ask the design (#86): the Pi's own
+    UART (the NeTV2's and the Fomu's) keeps nothing while it is closed."""
+    for board in (ARTY, NETV2, FOMU, TT):
+        assert {key for t in board.tests.values() for key in t} <= TEST_KEYS, board.name
 
 
 def test_a_netv2_on_a_pi5_loads_with_rp1pio_and_muxes_its_uart(tmp_path):
@@ -653,25 +802,6 @@ def test_a_netv2_on_a_pi5_loads_with_rp1pio_and_muxes_its_uart(tmp_path):
     assert report["jtag"]["dna"] == DNA
     assert ["pinctrl", "set", "14", "a4"] in run.calls
     assert any(c[:3] == ["openFPGALoader", "-c", "rp1pio"] and c[-1].endswith("kosagi_netv2.bit") for c in run.calls)
-
-
-def _netv2_pi5_listen(tmp_path, answer):
-    """The NeTV2 on a Pi 5's first listening test, with listen.py answering `answer`."""
-    run = Runner([("fpgas_online_verify.listen", answer)], flash=b"\0" * NETV2.flash_region["a7-35"])
-    report = NETV2.check(_host(NETV2, PI5, None), {"variant": "a7-35"},
-                         {"images": _install(tmp_path, NETV2)}, runner=run)  # fmt: skip
-    return next(t for t in report["tests"] if NETV2.tests.get(t["test"], {}).get("listen"))
-
-
-def test_a_listened_load_that_ends_done_0_fails_as_a_load(tmp_path):
-    test = _netv2_pi5_listen(tmp_path, (0, NOT_LOADED + "PASS"))  # the test passed on stale output
-    assert test["result"] == "fail" and "did not configure" in test["reason"]
-
-
-def test_a_listened_load_that_exits_non_zero_says_so_not_that_the_done_line_is_missing(tmp_path):
-    test = _netv2_pi5_listen(tmp_path, (2, "$ openFPGALoader -c rp1pio\nunable to open /dev/pio0\n"
-                                           "loading the design failed (exit 2)\n"))  # fmt: skip
-    assert test["result"] == "fail" and test["reason"] == "loading it failed (exit 2)"
 
 
 def test_the_tt_board_loads_and_tests_through_the_rp2350_bridge_and_does_not_read_flash(tmp_path, monkeypatch):
@@ -1012,11 +1142,65 @@ def test_a_closing_reset_that_cannot_be_done_is_an_error_not_a_crash(tmp_path, f
     assert "the closing reset could not be done" in after["reason"] and "GPIO27 is busy" in after["reason"]
 
 
-def test_no_closing_reset_when_foboot_did_not_come_back_the_first_time(tmp_path, fomu_usb):
+def test_without_foboot_the_header_load_still_runs_and_the_board_is_reset_after_it(tmp_path, fomu_usb):
+    """#367: the header load needs no USB, so it tells an FPGA that works from a USB path that does not. It leaves
+    its design running, so the closing reset puts the iCE40 back on its flash's design, and says foboot is missing."""
     run = Runner([("fomu_header_id.py", _says(FOMU_READING)), ("journalctl", (0, ""))])
     report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
-    assert sum(1 for c in run.calls if c[-1].endswith("fomu_header_id.py")) == 1
-    assert "foboot-after" not in [t["test"] for t in report["tests"]]
+    assert [(t["test"], t["result"]) for t in report["tests"] if t["test"] != "wiring"] == [
+        ("header", "pass"), ("foboot", "fail"), ("header-load", "pass"), ("foboot-after", "fail")]  # fmt: skip
+    assert report["not_run"]["uart"] == "it needs foboot to pass first" and report["result"] == "fail"
+    (load,) = [i for i, c in enumerate(run.calls) if "openFPGALoader" in c]
+    resets = [i for i, c in enumerate(run.calls) if c[-1].endswith("fomu_header_id.py")]
+    assert len(resets) == 2 and resets[0] < load < resets[1]
+
+
+def test_the_header_load_is_the_uart_design_over_the_header_proved_by_its_echo(tmp_path, fomu_usb):
+    fomu_usb.append(FOBOOT_USB)
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING))])
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
+    entry = next(t for t in report["tests"] if t["test"] == "header-load")
+    assert entry["result"] == "pass" and entry["bitstream"] == "uart-test-fomu/kosagi_fomu_evt.bin"
+    load = next(i for i, c in enumerate(run.calls) if "fomu_evt_header" in c)
+    assert run.calls[load][-1] == str(tmp_path / "images" / entry["bitstream"])
+    # then the design is asked to answer, and the lines the loader drove are checked to be inputs again
+    assert run.calls[load + 1][1].endswith("test_uart.py") and "fomu" in run.calls[load + 1]
+    assert run.calls[load + 2] == ["pinctrl", "get", "8,9,10,11,17,24,25,27"]
+
+
+def test_a_header_load_that_fails_is_its_own_result_and_the_dfu_tests_still_run(tmp_path, fomu_usb):
+    fomu_usb.append(FOBOOT_USB)
+    said = "iCE40 SPI load: CDONE stayed low after the image"
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING)), ("fomu_evt_header", (1, said))])
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
+    results = {t["test"]: t["result"] for t in report["tests"]}
+    assert results["header-load"] == "fail" and results["uart"] == results["flash"] == "pass"
+    entry = next(t for t in report["tests"] if t["test"] == "header-load")
+    assert entry["reason"] == "loading it failed (exit 1)" and said in entry["output"]
+    assert report["result"] == "fail"
+
+
+@pytest.mark.parametrize("load, also", [((0, "ok"), None), ((1, "stopped"), "loading it failed (exit 1)")])
+def test_a_header_line_left_driven_by_the_header_load_is_an_error(tmp_path, fomu_usb, load, also):
+    """A line left driven would fight the iCE40 when it boots from its flash, so it is said, whatever the load did."""
+    fomu_usb.append(FOBOOT_USB)
+    inputs = "".join(f"{g}: ip    pd | lo // GPIO{g} = input\n" for g in (8, 9, 10, 11, 17, 24, 25, 27))
+    driven = inputs.replace("9: ip ", "9: op ", 1)
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING)), ("fomu_evt_header", load),
+                  ("pinctrl get 8,", [(0, inputs), (0, driven), (0, inputs)])])  # fmt: skip
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
+    entry = next(t for t in report["tests"] if t["test"] == "header-load")
+    assert entry["result"] == "error" and "GPIO9 was left op, not an input" in entry["reason"]
+    assert also is None or also in entry["reason"]
+    assert report["result"] != "pass"
+
+
+def test_the_header_load_by_name_needs_no_foboot_even_after_another_test(tmp_path, fomu_usb):
+    """By name nothing resets the iCE40, and a load over the header needs no reset into foboot: openFPGALoader holds
+    the iCE40 in reset itself, and stops if CDONE does not fall."""
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING))])
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run, tests=["uart", "header-load"])
+    assert [(t["test"], t["result"]) for t in report["tests"]] == [("uart", "pass"), ("header-load", "pass")]
 
 
 def test_tests_asked_for_by_name_are_not_followed_by_a_closing_reset(tmp_path, fomu_usb):
@@ -1030,7 +1214,7 @@ def test_a_fomu_is_identified_by_its_flash_over_the_header_and_foboot_is_waited_
     run = Runner([("fomu_header_id.py", _says(FOMU_READING))])
     report = _check(FOMU, tmp_path, {"variant": "evt", "cdone": "hi"}, run)
     assert report["result"] == "pass" and "not_run" not in report, report
-    assert [t["test"] for t in report["tests"]] == ["header", "foboot", "uart", "flash", "foboot-after"]
+    assert [t["test"] for t in report["tests"]] == ["header", "foboot", "header-load", "uart", "flash", "foboot-after"]
     assert report["identity"] == {
         "board": "fomu", "kind": "fomu", "variant": "evt", "usb": "1-1.2", "flash": "W25Q128JV",
         "flash_jedec": "0xef7018", "flash_size_bytes": 16777216, "flash_status": "0x00", "flash_uid": FOMU_UID,
@@ -1042,14 +1226,16 @@ def test_a_fomu_is_identified_by_its_flash_over_the_header_and_foboot_is_waited_
     header = next(i for i, c in enumerate(run.calls) if c[-1].endswith("fomu_header_id.py"))
     assert run.calls[header + 1] == ["pinctrl", "get", "8,9,10,11,17,24,25,27"]
     loads = [i for i, c in enumerate(run.calls) if "openFPGALoader" in c]
-    assert len(loads) == 2 and header < loads[0]
-    # #342: the uart design has no USB, so the iCE40 is reset back into foboot through the header before flash's
-    # DFU load; and (#135) the check ends with that reset again, so foboot is on USB for the next user
+    assert len(loads) == 3 and header < loads[0]
+    # #367: the first load goes over the header, the others over foboot's DFU
+    assert run.calls[loads[0]][-4:-1] == ["openFPGALoader", "-b", "fomu_evt_header"]
+    assert run.calls[loads[1]][:3] == ["openFPGALoader", "-b", "fomu"]
+    # #342: a test design has no USB, so the iCE40 is reset back into foboot through the header before each DFU
+    # load; and (#135) the check ends with that reset again, so foboot is on USB for the next user
     resets = [i for i, c in enumerate(run.calls) if c[-1].endswith("fomu_header_id.py")]
-    assert len(resets) == 3 and loads[0] < resets[1] < loads[1] < resets[2]
-    # flash listens from before its load: its firmware prints the JEDEC ID once, as it starts
-    flash = run.calls[loads[1]]
-    assert "fpgas_online_verify.listen" in flash and flash[flash.index("--board") + 1] == "fomu"
+    assert len(resets) == 4 and loads[0] < resets[1] < loads[1] < resets[2] < loads[2] < resets[3]
+    flash = run.calls[loads[2] + 1]
+    assert flash[1].endswith("test_spiflash.py") and flash[flash.index("--board") + 1] == "fomu"
     after = report["tests"][-1]
     assert after["result"] == "pass" and "foboot (1209:5bf0) back on USB" in after["output"][0]
 
@@ -1057,8 +1243,8 @@ def test_a_fomu_is_identified_by_its_flash_over_the_header_and_foboot_is_waited_
 def test_a_reset_before_flash_that_does_not_bring_foboot_back_is_flashs_result_and_loads_nothing(tmp_path, monkeypatch):
     """#342: after the uart design (no USB) the reset back into foboot must work, or flash's DFU load has no device:
     flash then fails with the reset's reason, nothing is loaded for it, and the check still ends with its own reset."""
-    # before the first reset and its wait; before and after the reset before flash: nothing came back
-    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}]]
+    # before the first reset, and its wait; before the reset after header-load, and its wait; then nothing came back
+    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}], [], [{**FOBOOT_USB, "devnum": "3"}]]
     monkeypatch.setattr(fomu, "usb_devices", lambda: looks.pop(0) if looks else [])
     now = [0.0]
     monkeypatch.setattr(fomu, "_clock", lambda: now[0])
@@ -1068,7 +1254,7 @@ def test_a_reset_before_flash_that_does_not_bring_foboot_back_is_flashs_result_a
     flash = next(t for t in report["tests"] if t["test"] == "flash")
     assert flash["result"] == "fail" and flash["bitstream"] == "spiflash-test-fomu/kosagi_fomu_evt.bin"
     assert flash["reason"].startswith("the reset back into foboot before it: foboot (1209:5bf0) did not come back")
-    assert sum(1 for c in run.calls if "openFPGALoader" in c) == 1  # uart's load only
+    assert sum(1 for c in run.calls if "openFPGALoader" in c) == 2  # header-load's and uart's only
     assert report["result"] == "fail" and report["tests"][-1]["test"] == "foboot-after"
 
 
@@ -1090,13 +1276,15 @@ def test_the_fomu_flash_test_expects_the_evts_w25q128jv():
     spec = importlib.util.spec_from_file_location("test_spiflash", host_tests.path("test_spiflash.py"))
     script = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(script)
-    assert "".join(f"{b:02x}" for b in script.EXPECTED_JEDEC_IDS["fomu"]) == fomu.FLASH_JEDEC == "ef7018"
+    assert "".join(f"{b:02x}" for b in script.BOARDS["fomu"]["jedec"]) == fomu.FLASH_JEDEC == "ef7018"
 
 
 def test_foboot_not_back_after_the_closing_reset_fails_the_board_loud(tmp_path, monkeypatch):
     """#135: a Fomu left without foboot cannot be loaded by the next user; the check says so, not passes."""
-    # before the first reset, and its wait (a new enumeration); nothing after the closing reset
-    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}]]
+    # before each reset and its wait (a new enumeration): at the start, before uart, before flash; nothing after the
+    # closing reset
+    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}], [], [{**FOBOOT_USB, "devnum": "3"}],
+             [], [{**FOBOOT_USB, "devnum": "4"}]]  # fmt: skip
     monkeypatch.setattr(fomu, "usb_devices", lambda: looks.pop(0) if looks else [])
     now = [0.0]
     monkeypatch.setattr(fomu, "_clock", lambda: now[0])
@@ -1106,6 +1294,7 @@ def test_foboot_not_back_after_the_closing_reset_fails_the_board_loud(tmp_path, 
     after = report["tests"][-1]
     assert after["test"] == "foboot-after" and after["result"] == "fail"
     assert "did not come back on USB" in after["reason"] and report["result"] == "fail"
+    assert all(t["result"] == "pass" for t in report["tests"][:-1])
 
 
 def test_the_fomu_label_is_its_flash_unique_id_which_only_the_boot_check_reads():
@@ -1116,15 +1305,53 @@ def test_the_fomu_label_is_its_flash_unique_id_which_only_the_boot_check_reads()
     assert run.calls == []
 
 
-def test_finding_a_fomu_reads_cdone_and_drives_nothing():
-    run = Runner([("pinctrl get 17", (0, "17: ip    -- | hi // GPIO17 = input\n"))])
+# `pinctrl get 17,25` as a Fomu EVT's host and a NeTV2's print it. GPIO17 is the NeTV2's TMS, pulled high by its FPGA;
+# GPIO25 is not on its header, so there it is the Pi's own pull-down.
+FOMU_LINES = "17: ip    -- | hi // GPIO17 = input\n25: ip    -- | hi // GPIO25 = input\n"
+NETV2_LINES = "17: ip    -- | hi // GPIO17 = input\n25: ip    -- | lo // GPIO25 = input\n"
+
+
+def test_finding_a_fomu_reads_two_lines_and_drives_nothing():
+    run = Runner([("pinctrl get 17,25", (0, FOMU_LINES))])
     assert FOMU.probe(_host(FOMU), runner=run) == [{"variant": "evt", "cdone": "hi"}]
-    assert run.calls == [["pinctrl", "get", "17"]]
-    low = Runner([("pinctrl get 17", (0, "17: ip    -- | lo // GPIO17 = input\n"))])
-    assert FOMU.probe(_host(FOMU), runner=low) == []
-    driven = Runner([("pinctrl get 17", (0, "17: op    -- | hi // GPIO17 = output\n"))])
-    assert FOMU.probe(_host(FOMU), runner=driven) == []
+    assert run.calls == [["pinctrl", "get", "17,25"]]
     assert FOMU.probe(_host(FOMU, model="Generic x86"), runner=Runner()) == []
+
+
+@pytest.mark.parametrize("lines", [
+    FOMU_LINES.replace("hi // GPIO17", "lo // GPIO17"),
+    FOMU_LINES.replace("17: ip", "17: op"),
+    FOMU_LINES.replace("25: ip", "25: op"),
+    FOMU_LINES.replace("hi", "lo"),
+])  # fmt: skip
+def test_a_header_with_either_line_low_or_driven_is_no_fomu(lines):
+    assert FOMU.probe(_host(FOMU), runner=Runner([("pinctrl get 17,25", (0, lines))])) == []
+
+
+def test_a_netv2_that_does_not_answer_on_jtag_is_not_taken_for_a_fomu_and_the_report_says_why():
+    """#313: GPIO17 is the NeTV2's TMS, which idles high; GPIO25, the Fomu flash's /HOLD, is not on its header."""
+    host = _host(FOMU)
+    assert FOMU.probe(host, runner=Runner([("pinctrl get 17,25", (0, NETV2_LINES))])) == []
+    assert host["not_taken"] == "GPIO17 is high as a Fomu's CDONE is, but GPIO25, its flash's /HOLD, is low"
+
+
+@pytest.mark.parametrize(("line", "said"), [
+    ("25: ip    pu | hi // GPIO25 = input\n", "is pulled high by the Pi itself, so it says nothing"),
+    ("25: ip    pu | lo // GPIO25 = input\n", "is low"),
+    ("25: op    -- | hi // GPIO25 = output\n", "is driven by the Pi"),
+    ("25: ip    -- | -- // GPIO25 = input\n", "has no level pinctrl could read"),
+])  # fmt: skip
+def test_a_hold_line_that_is_not_the_boards_own_high_is_no_sign_of_a_fomu(line, said):
+    """A NeTV2's header has no GPIO25: with the Pi's pull-up on, it reads high there too."""
+    host = _host(FOMU, PI5, None)
+    lines = "17: ip    pd | hi // GPIO17 = input\n" + line
+    assert FOMU.probe(host, runner=Runner([("pinctrl get 17,25", (0, lines))])) == []
+    assert host["not_taken"].endswith(f"GPIO25, its flash's /HOLD, {said}")
+
+
+def test_a_fomu_is_found_against_the_pis_own_pull_downs():
+    lines = FOMU_LINES.replace("--", "pd")
+    assert FOMU.probe(_host(FOMU, PI5, None), runner=Runner([("pinctrl get 17,25", (0, lines))]))
 
 
 @pytest.mark.parametrize("change, reason", [
@@ -1156,7 +1383,7 @@ def test_foboot_not_coming_back_after_the_reset_fails_foboot_not_the_identity(tm
     assert results["foboot"]["result"] == "fail" and "did not appear on USB within 10 s" in results["foboot"]["reason"]
     # the DFU tests need foboot: they are not run, rather than failing a second time on a load that cannot work
     assert "uart" not in results and report["not_run"]["uart"] == "it needs foboot to pass first"
-    assert not any(c[0] == "openFPGALoader" for c in run.calls)
+    assert not any(c[:3] == ["openFPGALoader", "-b", "fomu"] for c in run.calls)  # over the header only
     assert "usb" not in report["identity"] and report["result"] == "fail"
 
 
@@ -1261,8 +1488,8 @@ def test_a_test_board_says_when_each_test_starts_and_how_it_ended(tmp_path, fomu
     _check(FOMU, tmp_path, {"variant": "evt"}, Runner([("fomu_header_id.py", _says(FOMU_READING))]),
            event=lambda stage, d: events.append((stage, d)))  # fmt: skip
     assert events[0][0] == "fpga-board-identified" and events[0][1]["flash_uid"] == FOMU_UID
-    assert events[1:] == [(stage, {"test": test, **extra}) for test in ("header", "foboot", "uart", "flash",
-                                                                                "foboot-after")
+    assert events[1:] == [(stage, {"test": test, **extra}) for test in ("header", "foboot", "header-load", "uart",
+                                                                                "flash", "foboot-after")
                           for stage, extra in (("fpga-test-started", {}),
                                                ("fpga-test-finished", {"result": "pass", "reason": ""}))]  # fmt: skip
 
@@ -1600,6 +1827,40 @@ def test_test_option_reaches_the_check_as_the_tests_to_run(monkeypatch):
     assert seen["tests"] == ["uart", "ddr"]  # what TestBoard.check reads
 
 
+class _Parsed(Exception):
+    pass
+
+
+@pytest.mark.parametrize(("board", "test"), [
+    pytest.param(b, name, id=f"{b.name}-{name}") for b in (ARTY, NETV2, FOMU, TT)
+    for name, t in (*b.tests.items(), *((f"script_tests/{n}", t) for n, t in b.script_tests.items())) if "script" in t
+])  # fmt: skip
+def test_every_test_is_given_only_arguments_its_script_takes(board, test, monkeypatch):
+    """An argument the script does not know ends it before it tests anything, and the board fails for it."""
+    kind, _, name = test.rpartition("/")
+    t = getattr(board, kind or "tests")[name]
+    root = pathlib.Path(__file__).parents[1]
+    found = [p for top in ("designs", "verify/src", "packaging") for p in (root / top).rglob(t["script"])]
+    assert len(found) == 1, f"{t['script']}: {found}"
+    monkeypatch.setitem(sys.modules, "gpiod", mock.MagicMock())  # only a Pi has it
+    monkeypatch.setitem(sys.modules, "gpiod.line", mock.MagicMock())
+    spec = importlib.util.spec_from_file_location("a_host_script", found[0])
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+
+    parse = cli.argparse.ArgumentParser.parse_args
+
+    def parse_then_stop(self, args=None, namespace=None):
+        parse(self, args, namespace)  # exits 2 on an argument it does not know
+        raise _Parsed
+
+    monkeypatch.setattr(cli.argparse.ArgumentParser, "parse_args", parse_then_stop)
+    values = {"port": "/dev/x", "controller": "rp2350", "asic_project": "tt_um_factory_test"}
+    monkeypatch.setattr("sys.argv", [t["script"], *(a.format(**values) for a in t["args"])])
+    with pytest.raises(_Parsed):
+        script.main()
+
+
 def test_debug_list_shows_every_test_and_whether_the_boot_check_runs_it(tmp_path, capsys):
     args = cli.argparse.Namespace(command="list", images=_install(tmp_path, ARTY), variant=None, port=None)
     assert debug.run(ARTY, args) == 0
@@ -1609,8 +1870,74 @@ def test_debug_list_shows_every_test_and_whether_the_boot_check_runs_it(tmp_path
     assert "(not installed)" not in out
 
 
+def test_the_fomu_has_a_pin_test_of_its_own_header_and_no_pmod_loopback():
+    """The EVT's Pmod pads reach no Pi pin, so a loopback over them could never pass (#202)."""
+    assert "pmod" not in FOMU.tests and "pmod" not in FOMU.abouts
+    assert FOMU.tests["pmod-pin-id"]["args"] == ["--board", "fomu"] and not FOMU.tests["pmod-pin-id"].get("verify")
+
+
+def _fomu_pin_test(monkeypatch, tmp_path, live):
+    monkeypatch.setattr(debug, "_live", live)
+    monkeypatch.setattr(debug, "_load", lambda board, argv: live(argv))
+    args = _fomu_debug(monkeypatch, "test", test="pmod-pin-id", extra=[])
+    args.images = _install(tmp_path, FOMU)
+    return debug.run(FOMU, args)
+
+
+def test_the_pi_lets_go_of_the_fomus_lines_before_a_design_drives_them(monkeypatch, tmp_path):
+    """GPIO7 is the Pi's SPI0 CE1, an output: the design must not be loaded while the Pi drives it."""
+    ran = []
+    assert _fomu_pin_test(monkeypatch, tmp_path, lambda argv: ran.append([str(a) for a in argv]) or 0) == 0
+    free, load = ran.index(["pinctrl", "set", "2,3,4,7,18,22", "ip"]), [a[0] for a in ran].index("openFPGALoader")
+    assert ran[0][0] == "rmmod" and free < load
+
+
+def test_a_line_the_pi_would_not_let_go_of_stops_the_load(monkeypatch, tmp_path, capsys):
+    ran = []
+    live = lambda argv: ran.append(argv[0]) or (1 if argv[0] == "pinctrl" else 0)  # noqa: E731
+    assert _fomu_pin_test(monkeypatch, tmp_path, live) == 1
+    assert "openFPGALoader" not in ran and "could not be set to inputs" in capsys.readouterr().out
+
+
+def test_a_netv2_load_stopped_by_sigterm_puts_the_jtag_pins_back():
+    """systemd stops the check while openocd drives the lines: they must not stay driven (#393)."""
+    calls = []
+
+    def runner(argv, timeout):
+        calls.append([str(a) for a in argv])
+        if argv[0] == "openocd":
+            os.kill(os.getpid(), signal.SIGTERM)
+        return 0, "".join(f"{pin}: ip    -- | lo // GPIO{pin} = input\n" for pin in netv2.JTAG_GPIOS)
+
+    with pytest.raises(core.Terminated), core.sigterm_exits():
+        NETV2.over_jtag(runner, ["openocd", "-c", "init"], 60, load=True)
+    after = calls[[c[0] for c in calls].index("openocd") + 1 :]
+    assert {c[2] for c in after if c[:2] == ["pinctrl", "set"]} == {str(pin) for pin in netv2.JTAG_GPIOS}
+
+
+def test_a_debug_command_stopped_by_sigterm_leaves_through_every_finally(monkeypatch):
+    done = []
+
+    def slow(board, host, args):
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+            core.stop_if_asked()
+            raise AssertionError("SIGTERM did not stop the command")
+        finally:
+            done.append("put back")
+
+    monkeypatch.setattr(ARTY, "facts", lambda port=None: _host(ARTY))
+    monkeypatch.setattr(debug, "hold_lock", lambda *a: _Nothing())
+    monkeypatch.setattr(debug, "commands", lambda board: {"program": (slow, "", True)})
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(SystemExit) as stopped:
+        debug.run(ARTY, cli.argparse.Namespace(command="program", port=None))
+    assert stopped.value.__cause__ is None  # not the AssertionError
+    assert stopped.value.code == 143 and done == ["put back"] and signal.getsignal(signal.SIGTERM) == before
+
+
 def test_debug_check_finds_a_damaged_bitstream(tmp_path, capsys):
-    images = _install(tmp_path, FOMU, corrupt="gpio-loopback-fomu-evt/kosagi_fomu_evt.bin")
+    images = _install(tmp_path, FOMU, corrupt="pmod-pin-id-fomu-evt/kosagi_fomu_evt.bin")
     args = cli.argparse.Namespace(command="check", images=images, variant=None, port=None)
     assert debug.run(FOMU, args) == 1
     assert "BAD" in capsys.readouterr().out
@@ -1662,6 +1989,28 @@ def test_a_by_name_fomu_load_says_how_to_put_foboot_back(tmp_path, monkeypatch, 
     monkeypatch.setattr(debug, "_load", lambda board, argv: debug._live(argv))
     assert debug.run(FOMU, args) == 0
     assert "fpgas-fomu-debug reset" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(("left", "rc"), [([], 0), (["GPIO11 was left op, not an input"], 1)])
+def test_a_by_name_header_load_that_leaves_a_line_driven_fails(tmp_path, monkeypatch, capsys, left, rc):
+    args = _fomu_debug(monkeypatch, "test", test="header-load", extra=[])
+    args.images = _install(tmp_path, FOMU)
+    ran = []
+    monkeypatch.setattr(debug, "_live", lambda argv: ran.append(argv) or 0)
+    monkeypatch.setattr(debug, "_load", lambda board, argv: 0)
+    monkeypatch.setattr(fomu, "lines_left_driven", lambda runner: left)
+    assert debug.run(FOMU, args) == rc
+    assert any("test_uart.py" in str(a) for argv in ran for a in argv) == (not left)
+    assert all(line in capsys.readouterr().out for line in left)
+
+
+def test_a_header_load_is_stopped_by_sigterm_before_the_check_would_kill_it():
+    """openFPGALoader gives the header's lines back on SIGTERM; a SIGKILL leaves them driven and the iCE40 in reset."""
+    argv = FOMU.program_argv("x.bin", _host(FOMU), "header-load")
+    assert argv[0] == "timeout" and "--kill-after=30" in argv
+    limit = int(argv[argv.index("openFPGALoader") - 1])
+    assert limit + 30 < testbench.PROGRAM_TIMEOUT
+    assert FOMU.program_argv("x.bin", _host(FOMU), "uart")[0] == "openFPGALoader"
 
 
 def test_a_failed_by_name_fomu_load_does_not_say_the_design_runs(tmp_path, monkeypatch, capsys):
@@ -2391,7 +2740,7 @@ def test_dip_switches_that_could_not_be_read_are_an_error_with_the_scripts_reaso
 def test_a_pin_id_failure_keeps_the_routing_it_read_as_its_reason(tmp_path):
     """The registry and the board page keep only the reason: "the test exited 1" lost which connector each HAT
     connector reads (every Welland Arty, 2026-10-04; test-designs issue #58)."""
-    said = "PIN-ID: 0/18 pins match: HAT JA reads Arty JC, HAT JB reads Arty JD, HAT JC reads Arty JB"
+    said = "PIN-ID: 0/24 pins match: HAT JA reads Arty JC, HAT JB reads Arty JD, HAT JC reads Arty JB"
     run = Runner([("identify_pmod_pins.py", (1, f"| GPIO8 | ... |\n{said}\nRESULT: FAIL\n"))],
                  flash=b"\x5a" * ARTY.flash_region["a7-35"])  # fmt: skip
     report = _check(ARTY, tmp_path, ARTY_FOUND, run)
@@ -2452,7 +2801,7 @@ def test_a_foboot_that_never_leaves_usb_fails_foboot_and_says_so(tmp_path, monke
     report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
     foboot = next(t for t in report["tests"] if t["test"] == "foboot")
     assert foboot["result"] == "fail" and fomu.STALE in foboot["reason"]
-    assert not any("kosagi_fomu_evt" in " ".join(c) for c in run.calls)  # nothing was loaded over DFU
+    assert not any(c[:3] == ["openFPGALoader", "-b", "fomu"] for c in run.calls)  # nothing was loaded over DFU
 
 
 def test_the_closing_reset_waits_for_a_new_foboot_too(monkeypatch):
@@ -2517,7 +2866,7 @@ def test_jtag_is_planned_on_every_board_with_jtag_and_wiring_on_every_board_with
 def test_the_plans_in_running_order():
     assert ARTY.planned("a7-35") == ["jtag", "uart", "ddr", "flash", "ethernet", "wiring"]
     assert NETV2.planned("a7-100") == ["jtag", "uart", "ddr", "flash", "ethernet", "wiring"]
-    assert FOMU.planned("evt") == ["header", "foboot", "uart", "flash", "wiring", "foboot-after"]
+    assert FOMU.planned("evt") == ["header", "foboot", "header-load", "uart", "flash", "wiring", "foboot-after"]
     assert ACORN.planned(None, {}, {"variant": "cle-215+"})[-1] == "wiring"
     assert TT.planned("tt-fpga") == ["sdk", "dip-switches", "wiring", "uart", "spram"]
     assert TT.planned("tt-asic") == ["sdk", "wiring"] and TT.planned(None) == ["sdk", "wiring"]
@@ -2550,7 +2899,8 @@ def test_a_fomu_whose_header_failed_says_why_its_closing_reset_was_not_run(tmp_p
     fomu_usb.append(FOBOOT_USB)
     run = Runner([("fomu_header_id.py", _says({**FOMU_READING, "cdone_in_reset": 1, "flash": None}))])
     report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
-    assert report["not_run"]["foboot-after"] == "it needs header and foboot to pass first"
+    assert report["not_run"]["foboot-after"] == "it needs header to pass first"
+    assert report["not_run"]["header-load"] == "it needs header to pass first"
 
 
 def test_a_card_the_acorn_module_names_as_another_board_has_no_acorn_plan():

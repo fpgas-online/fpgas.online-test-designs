@@ -8,6 +8,10 @@ unprogrammed board must never be scored PASS.
 
 import importlib.util
 import pathlib
+import subprocess
+import sys
+
+import pytest
 
 # Import the host script directly by path (it lives in a hyphenated design
 # directory that isn't a Python package). The module guards `import gpiod`,
@@ -155,7 +159,11 @@ def _main(monkeypatch, argv, decoded):
     monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
     monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
     monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
-    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(): scanned.extend(gpios) or dict(decoded))
+    def scan(gpios, chip, shared=(), shared_s=0, names=()):
+        scanned.extend(gpios)
+        return dict(decoded)
+
+    monkeypatch.setattr(ident, "scan_gpios", scan)
     try:
         ident.main()
         code = 0
@@ -212,6 +220,14 @@ def test_a_function_whose_name_cannot_be_read_is_not_put_back(capsys):
     assert "pinctrl set 14 a4" in capsys.readouterr().out
 
 
+def test_a_pinctrl_that_hangs_ends_and_the_pin_is_named(capsys):
+    def hangs(argv, timeout, **kw):
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    ident.restore_alt_functions({15: ("a0", "RXD0")}, run=hangs)
+    assert "Not put back: GPIO15 could not be set to a0" in capsys.readouterr().out
+
+
 def test_no_pinctrl_means_nothing_to_restore():
     def missing(argv, **kw):
         raise FileNotFoundError("pinctrl")
@@ -242,12 +258,20 @@ def test_ice40_package_pin_numbers_are_valid_labels():
     assert not ident.is_valid_label("0") and not ident.is_valid_label("100")
 
 
-def test_the_arty_check_leaves_out_the_shared_hat_gpios_and_says_so():
-    """GPIO10/9/11 are HAT JA pins 2-4 and JB pins 2-4 at once, and the Arty design sends on both."""
-    gpios = [gpio for gpio, _ball, _label in ident.BOARDS["arty"]["pins"]]
-    assert not {9, 10, 11} & set(gpios) and len(gpios) == len(set(gpios)) == 18
-    said = ident.coverage("arty")
-    assert said.startswith("18 of the 24 signal wires of this cabling are tested; 6 are NOT tested: HAT JA.2-4 and")
+def test_the_arty_check_covers_all_24_wires_and_listens_to_each_for_a_whole_cycle():
+    """#272: Arty JA.2-4 and JB.2-4 end on GPIO10, 9 and 11; each Pmod sends in a turn of its own."""
+    pins = ident.BOARDS["arty"]["pins"]
+    assert len(pins) == 24 == ident.BOARDS["arty"]["wires"] == len({ball for _gpio, ball, _label in pins})
+    by_gpio = {}
+    for gpio, ball, _label in pins:
+        by_gpio.setdefault(gpio, []).append(ball)
+    two = {g: v for g, v in by_gpio.items() if len(v) > 1}
+    assert two == {10: ["B11", "E16"], 9: ["A11", "D15"], 11: ["D12", "C15"]}
+    assert ident.coverage("arty") == "All 24 signal wires of this cabling are tested."
+    turns, listen_s = ident.board_turns("arty")
+    assert turns == {gpio for port in ident.PMOD_HAT_PORTS.values() for gpio in port} and listen_s == 2.0
+    assert ident.board_turns("tt") == ({9, 10, 11}, ident.SHARED_CAPTURE_SECONDS)
+    assert ident.board_turns("acorn")[0] == set()
 
 
 def test_the_tt_check_covers_all_24_wires_with_two_wires_on_each_shared_gpio():
@@ -331,7 +355,7 @@ def test_both_labels_are_heard_when_two_pins_take_turns_and_a_stray_one_is_not()
 def test_board_mode_listens_longer_on_the_shared_gpios_and_prints_the_coverage(monkeypatch, capsys):
     seen = {}
 
-    def scan(gpios, chip, shared=()):
+    def scan(gpios, chip, shared=(), shared_s=0, names=()):
         seen["gpios"], seen["shared"] = list(gpios), set(shared)
         return _tt_good()
 
@@ -352,16 +376,24 @@ def test_board_mode_listens_longer_on_the_shared_gpios_and_prints_the_coverage(m
     assert ident.SHARED_CAPTURE_SECONDS >= 1.0 + 0.25  # a whole cycle of turns and then some
 
 
+ARTY_SHARED = {10: ("B11", "E16"), 9: ("A11", "D15"), 11: ("C15", "D12")}  # what a good Arty gives there
+
+
 def _decoded(board):
     """What a good board gives on the GPIOs one wire ends on."""
     return {gpio: ball for gpio, ball, _label in ident.BOARDS[board]["pins"] if gpio not in TT_SHARED}
 
 
+def _arty_good():
+    return {**_decoded("arty"), **ARTY_SHARED}
+
+
 def test_a_straight_through_arty_passes_and_welland_p12_as_cabled_fails():
-    assert ident.evaluate_board("arty", _decoded("arty"))[0]
+    assert ident.evaluate_board("arty", _arty_good())[0]
     # pi-sw2-p12, 2026-09-29: HAT JA <- Arty JC, JB <- Arty JD, JC <- Arty JB; Arty JA not cabled.
     p12 = {8: "V12", 19: "U14", 21: "V14", 20: "T13", 18: "U13", 7: "D4", 26: "E2", 13: "D2", 3: "H2", 2: "G2",
-           16: "E15", 14: "E16", 15: "D15", 17: "C15", 4: "J17", 12: "J18", 5: "K15", 6: "J15"}  # fmt: skip
+           16: "E15", 14: "E16", 15: "D15", 17: "C15", 4: "J17", 12: "J18", 5: "K15", 6: "J15",
+           10: ("D3", "U12"), 9: ("F4", "V10"), 11: ("F3", "V11")}  # fmt: skip
     all_ok, rows = ident.evaluate_board("arty", p12)
     assert not all_ok
     assert not any(r["ok"] for r in rows)
@@ -386,15 +418,18 @@ def test_a_tt_cabled_as_the_fleet_passes_and_ja_jc_swapped_fails():
 
 # -- the routing line (the boot check's reason when wiring fails) ----------------------------------------------
 
-# The Welland Artys as the boot check read them on 2026-10-04 (data of fpgas.online-test-designs issue #58).
+# The Welland Artys as the boot check read them on 2026-10-04 (data of fpgas.online-test-designs issue #58), with
+# what their cabling puts on GPIO10, 9 and 11 since each Arty Pmod has a turn there (#272).
 WELLAND_P12 = {8: "V12", 19: "U14", 21: "V14", 20: "T13", 18: "U13", 7: "D4", 26: "E2", 13: "D2", 3: "H2", 2: "G2",
-               16: "E15", 14: "E16", 15: "D15", 17: "C15", 4: "J17", 12: "J18", 5: "K15", 6: "J15"}  # fmt: skip
+               16: "E15", 14: "E16", 15: "D15", 17: "C15", 4: "J17", 12: "J18", 5: "K15", 6: "J15",
+               10: ("D3", "U12"), 9: ("F4", "V10"), 11: ("F3", "V11")}  # fmt: skip
 WELLAND_8415 = {8: "V12", 19: "U14", 21: "V14", 20: "T13", 18: None, 7: "E15", 26: "J17", 13: "J18", 3: "K15",
-                2: "J15", 16: "D4", 14: "D3", 15: "F4", 17: "F3", 4: "E2", 12: "D2", 5: "H2", 6: "G2"}  # fmt: skip
+                2: "J15", 16: "D4", 14: "D3", 15: "F4", 17: "F3", 4: "E2", 12: "D2", 5: "H2", 6: "G2",
+                10: ("E16", "U12"), 9: ("D15", "V10"), 11: ("C15", "V11")}  # fmt: skip
 
 
 def test_the_routing_line_names_the_arty_connector_each_hat_connector_reads():
-    _ok, rows = ident.evaluate_board("arty", _decoded("arty"))
+    _ok, rows = ident.evaluate_board("arty", _arty_good())
     assert ident.routing("arty", rows) == "HAT JA reads Arty JA, HAT JB reads Arty JB, HAT JC reads Arty JC"
     _ok, rows = ident.evaluate_board("arty", WELLAND_P12)
     assert ident.routing("arty", rows) == "HAT JA reads Arty JC, HAT JB reads Arty JD, HAT JC reads Arty JB"
@@ -404,10 +439,10 @@ def test_the_routing_line_names_the_arty_connector_each_hat_connector_reads():
 
 
 def test_the_routing_line_names_mixed_unknown_garbled_and_silent_wires():
-    mixed = {**_decoded("arty"), 8: "E15", 19: "W12", 21: "?\x93", 20: None, 18: None}
+    mixed = {**_arty_good(), 8: "E15", 19: "W12", 21: "?\x93", 20: None, 18: None}
     _ok, rows = ident.evaluate_board("arty", mixed)
     assert ident.routing("arty", rows) == (
-        "HAT JA reads Arty JB and W12 and garbled, HAT JB reads Arty JB, HAT JC reads Arty JC "
+        "HAT JA reads Arty JA and Arty JB and W12 and garbled, HAT JB reads Arty JB, HAT JC reads Arty JC "
         "(no signal on HAT JA.9, HAT JA.10)")
     _ok, rows = ident.evaluate_board("arty", {})
     nothing = "HAT JA reads nothing, HAT JB reads nothing, HAT JC reads nothing (no signal on"
@@ -422,7 +457,9 @@ def test_the_routing_line_for_the_tt_counts_a_shared_gpio_as_each_wire_heard_alo
                16: "13", 14: "19", 15: "18", 17: "21", 4: "23", 12: "25", 5: "26", 6: "27",
                10: ("42",), 9: ("43",), 11: ("44",)}  # fmt: skip
     _ok, rows = ident.evaluate_board("tt", swapped)
-    assert ident.routing("tt", rows) == "HAT JA reads uo_out, HAT JB reads uio and uo_out, HAT JC reads ui_in"
+    assert ident.routing("tt", rows) == (
+        "HAT JA reads uo_out, HAT JB reads uio, HAT JC reads ui_in "
+        "(no signal on HAT JB.2, HAT JB.3, HAT JB.4)")  # fmt: skip
 
 
 def test_the_acorn_map_has_no_routing_line():
@@ -435,7 +472,7 @@ def test_board_mode_prints_the_routing_line_for_the_boot_check(monkeypatch, caps
     monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
     monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
     monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
-    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(): dict(WELLAND_P12))
+    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(), shared_s=0, names=(): dict(WELLAND_P12))
     try:
         ident.main()
         code = 0
@@ -443,4 +480,97 @@ def test_board_mode_prints_the_routing_line_for_the_boot_check(monkeypatch, caps
         code = e.code
     lines = capsys.readouterr().out.splitlines()
     assert code == 1 and lines[-1] == "RESULT: FAIL"
-    assert lines[-2] == ("PIN-ID: 0/18 pins match: HAT JA reads Arty JC, HAT JB reads Arty JD, HAT JC reads Arty JB")
+    assert lines[-2] == ("PIN-ID: 0/24 pins match: HAT JA reads Arty JC, HAT JB reads Arty JD, HAT JC reads Arty JB")
+
+
+def test_an_open_or_shorted_wire_fails_its_own_row():
+    # the JA ribbon's wire 3 is open: before #272 no row could say so
+    all_ok, rows = ident.evaluate_board("arty", {**_arty_good(), 9: ("D15",)})
+    assert not all_ok and [r["label"] for r in rows if not r["ok"]] == ["HAT JA.3 <- Arty JA.3"]
+    # two names on a GPIO one wire ends on: the second is another wire shorted to it
+    all_ok, rows = ident.evaluate_board("arty", {**_arty_good(), 14: ("U12", "V12")})
+    bad = [(r["label"], r["got"]) for r in rows if not r["ok"]]
+    assert not all_ok and bad == [("HAT JC.2 <- Arty JC.2", "U12+V12")]
+
+
+def test_a_name_no_wire_should_bring_to_a_shared_gpio_fails_both_its_rows():
+    """Both expected names are there, and a third: another wire is shorted to these two."""
+    for board, good, extra in (("arty", _arty_good(), "V12"), ("tt", _tt_good(), "38")):
+        assert ident.evaluate_board(board, good)[0], board
+        all_ok, rows = ident.evaluate_board(board, {**good, 10: (*good[10], extra)})
+        assert not all_ok and [r["gpio"] for r in rows if not r["ok"]] == [10, 10], board
+
+
+def test_the_shared_wires_of_an_unplugged_ribbon_are_named_as_silent():
+    """The JB ribbon is off: GPIO10, 9 and 11 still hear JA's pins, which say nothing about JB's."""
+    unplugged = {7: None, 26: None, 13: None, 3: None, 2: None, 10: ("B11",), 9: ("A11",), 11: ("D12",)}
+    _ok, rows = ident.evaluate_board("arty", {**_arty_good(), **unplugged})
+    assert ident.routing("arty", rows) == (
+        "HAT JA reads Arty JA, HAT JB reads nothing, HAT JC reads Arty JC (no signal on HAT JB.1, HAT JB.2, "
+        "HAT JB.3, HAT JB.4, HAT JB.7, HAT JB.8, HAT JB.9, HAT JB.10)")  # fmt: skip
+
+
+def test_a_discovery_scan_listens_for_the_longest_cycle_and_shows_every_name(monkeypatch, capsys):
+    seen = {}
+
+    def scan(gpios, chip, shared=(), shared_s=0, names=()):
+        seen.update(shared=set(shared), shared_s=shared_s)
+        return {8: ("G13",), 10: ("B11", "E16"), 9: None, 11: "?x", 19: ("D13",), 21: None, 20: None, 18: None}
+
+    monkeypatch.setattr(ident.sys, "argv", ["identify_pmod_pins.py", "--hat-port", "JA"])
+    monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
+    monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
+    monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
+    monkeypatch.setattr(ident, "scan_gpios", scan)
+    with pytest.raises(SystemExit) as e:
+        ident.main()
+    out = capsys.readouterr().out
+    assert e.value.code == 0 and seen == {"shared": set(ident.PMOD_HAT_PORTS["JA"]), "shared_s": 2.0}
+    assert "B11 and E16" in out and "3/8 pins identified (1 garbled)." in out
+
+
+FOMU_GOOD = {2: "20", 3: "12", 4: "11", 18: "25", 22: "10", 7: "9"}
+
+
+def test_fomu_board_map_is_the_evts_header():
+    """The EVT's schematic (J1): DBG_1 to DBG_6, the iCE40 pins that reach the Pi and are no other test's (#202)."""
+    assert {gpio: ball for gpio, ball, _label in ident.BOARDS["fomu"]["pins"]} == FOMU_GOOD
+    assert ident.evaluate_board("fomu", FOMU_GOOD)[0]
+    assert not ident.evaluate_board("fomu", {**FOMU_GOOD, 7: None})[0]
+    assert not ident.evaluate_board("fomu", {**FOMU_GOOD, 2: "12", 3: "20"})[0]
+
+
+def test_a_board_on_the_pis_own_header_is_not_described_by_the_pmod_hats_pins(monkeypatch, capsys):
+    """GPIO2 is HAT JB pin 10 only where there is a Pmod HAT; the Fomu and the Acorn have none."""
+    monkeypatch.setattr(ident, "GpioReader", _NoReader)
+    monkeypatch.setattr(ident, "identify_pin", lambda reader: FOMU_GOOD[reader.gpio_num])
+    monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
+    monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
+    monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
+    monkeypatch.setattr(sys, "argv", ["identify_pmod_pins.py", "--board", "fomu"])
+    with pytest.raises(SystemExit) as e:
+        ident.main()
+    out = capsys.readouterr().out
+    assert e.value.code == 0 and "6/6 pins match" in out and "header pin 3 <- DBG_1" in out
+    assert "HAT" not in out and "All 6 signal wires" in out
+
+
+class _NoReader:
+    def __init__(self, gpio_num, chip_path):
+        self.gpio_num = gpio_num
+
+    def open(self):
+        pass
+
+    close = open
+
+
+@pytest.mark.parametrize(("stderr", "said"), [
+    ("rmmod: ERROR: Module spidev is not currently loaded\n", "No kernel modules needed unloading."),
+    ("rmmod: ERROR: Module spidev is in use\n", "Could not unload spidev: rmmod: ERROR: Module spidev is in use"),
+])  # fmt: skip
+def test_a_module_that_would_not_unload_is_said(monkeypatch, capsys, stderr, said):
+    monkeypatch.setattr(ident, "_MODULES_TO_UNLOAD", ["spidev"])
+    monkeypatch.setattr(ident.subprocess, "run", lambda *a, **k: ident.subprocess.CompletedProcess(a, 1, "", stderr))
+    ident.release_kernel_gpio_drivers()
+    assert capsys.readouterr().out.strip() == said

@@ -13,13 +13,30 @@ identification (a PMOD HAT) and Ethernet (a USB Ethernet adapter).
     sudo fpgas-acorn-debug identify               # who the Acorn is: fpgas-acorn-verify --identify
 """
 
+import codecs
 import contextlib
+import io
 import json
+import os
+import select
 import subprocess
 import sys
 
 from . import bitstreams, identify, runner
-from .core import Problem, hold_lock, pci_devices, usb_devices
+from .core import (
+    STOP_POLL,
+    Problem,
+    Terminated,
+    end,
+    finish,
+    hold_lock,
+    pci_devices,
+    sigterm_exits,
+    stop_if_asked,
+    stop_report,
+    usb_devices,
+)
+from .core import run as run_command
 from .testbench import TestBoard
 
 
@@ -27,37 +44,54 @@ def _live(argv):
     argv = [str(a) for a in argv]
     print("$ " + " ".join(argv), flush=True)
     try:
-        return subprocess.run(argv, check=False).returncode
+        p = subprocess.Popen(argv)
     except FileNotFoundError:
         print(f"{argv[0]} is not installed", flush=True)
         return 127
+    finish(p, argv)
+    return p.returncode
 
 
 def _load(board, argv):
     """A load, its output shown as it comes, judged as the boot check judges it: a load that exits 0 but did not
-    configure (board.load_failure) is exit 1, with the reason."""
+    configure (board.load_failure) is exit 1, with the reason. So is one after which the Pi's own JTAG pins (the
+    NeTV2's) could not be put back."""
     argv = [str(a) for a in argv]
     print("$ " + " ".join(argv), flush=True)
-    try:
-        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-    except FileNotFoundError:
-        print(f"{argv[0]} is not installed", flush=True)
-        return 127
-    said = []
-    try:
-        for line in p.stdout:
-            print(line, end="", flush=True)
-            said.append(line)
-        rc = p.wait()
-    finally:  # interrupted: the load does not run on while the board's services are started again
-        if p.poll() is None:
-            p.terminate()
-            p.wait()
+    said, faults = [], []
+    with board.jtag_driven(run_command, faults):
+        rc = _live_load(argv, said)
     why = board.load_failure(argv, "".join(said)) if rc == 0 else None
     if why:
         print(f"loading it failed: {why}", flush=True)
-        return 1
-    return rc
+    for fault in faults:
+        print(fault, flush=True)
+    return rc or (1 if why or faults else 0)
+
+
+def _live_load(argv, said):
+    """Run the load, its output shown as it comes and kept in `said`. Its exit status, 127 if not installed."""
+    try:
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except FileNotFoundError:
+        print(f"{argv[0]} is not installed", flush=True)
+        return 127
+    # Line ends as in the boot check's text, which the same patterns judge.
+    text = io.IncrementalNewlineDecoder(codecs.getincrementaldecoder("utf-8")("replace"), translate=True)
+    while True:
+        try:
+            stop_if_asked()
+            if not select.select([p.stdout], [], [], STOP_POLL)[0]:
+                continue
+            part = os.read(p.stdout.fileno(), 65536)
+            said.append(text.decode(part, final=not part))
+            print(said[-1], end="", flush=True)
+        except BaseException:  # the program does not run on while the pins are put back and the services started
+            end(p, argv)
+            raise
+        if not part:
+            finish(p, argv)
+            return p.returncode
 
 
 def _find(board, host):
@@ -138,18 +172,18 @@ def program(board, host, args, then_test=False):
 def _program(board, host, args, bitstream, then_test):
     for step in board.pre_steps(args.test, host):
         _live(step)
+    board.free_pins(args.test, lambda argv, timeout: (_live(argv), ""))
     if board.tests[args.test].get("runner") == "tt-bridge":  # loads the design and bridges the UART in one go
         if not then_test:
             return _load(board, board.program_argv(bitstream, host, args.test))
         return _live([*board.test_argv(args.test, host, bitstream), *args.extra])
-    if then_test and board.tests[args.test].get("listen"):  # the test listens first: see listen.py
-        test = [*board.test_argv(args.test, host, bitstream), *args.extra]
-        return _live([sys.executable, "-m", "fpgas_online_verify.listen", host["port"], str(len(test)), *test,
-                      *board.program_argv(bitstream, host, args.test)])  # fmt: skip
     rc = _load(board, board.program_argv(bitstream, host, args.test))
+    left = board.left_by_load(args.test)
+    if left:  # the boot check calls this an error too (Fomu.run_test): no test on top of it
+        print("; ".join(left), flush=True)
     args.loaded = rc == 0  # what the board now runs, whatever its test then says (the Fomu's note, #135)
-    if rc != 0 or not then_test:
-        return rc
+    if rc != 0 or left or not then_test:
+        return rc or int(bool(left))
     return _live([*board.test_argv(args.test, host, bitstream), *args.extra])
 
 
@@ -191,13 +225,17 @@ def run(board, args):
     host = board.facts(getattr(args, "port", None))
     func = commands(board)[args.command][0]
     try:
-        if args.command in ("program", "test", "reset"):
+        with sigterm_exits():  # stopped: what it changed is put back
+            if args.command not in ("program", "test", "reset"):
+                return func(board, host, args)
             with hold_lock(board.lock, board.title):
                 rc = func(board, host, args)
-            if getattr(args, "loaded", False) and getattr(board, "by_name_note", ""):
-                print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)
-            return rc
-        return func(board, host, args)
+        if getattr(args, "loaded", False) and getattr(board, "by_name_note", ""):
+            print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)
+        return rc
+    except Terminated as stopped:
+        print(f"fpgas-{board.slug}-debug: {stop_report(stopped)}", file=sys.stderr, flush=True)
+        raise
     except Problem as p:
         print(f"fpgas-{board.slug}-debug: {p.result}: {p.reason}", flush=True)
         return 1

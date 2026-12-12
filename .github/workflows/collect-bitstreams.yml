@@ -29,28 +29,37 @@ env:
   NFPM_SHA256: "0660ca602b2d2d2ae4781a06c692b3eeb9d437ffea05b831d76e41f4a3188783"
   VERIFY_TESTS: >-
     tests/test_verify_runner.py tests/test_verify_conclusion.py tests/test_verify_boards.py tests/test_debs_packaging.py
+    tests/test_verify_stop.py tests/test_pmod_loopback_lines.py
     tests/test_acorn_verify.py tests/test_acorn_links.py tests/test_acorn_setup.py tests/test_acorn_packaging.py
     tests/test_spi_flash.py tests/test_uartbone_link.py tests/test_acorn_pcie_publish_release.py tests/test_pcie_match_mps.py
     tests/test_acorn_bist.py tests/test_acorn_selftest.py tests/test_jtag_idcode.py tests/test_identity.py
     tests/test_identify_label.py tests/test_pi_identity.py tests/test_release.py tests/test_tt_host_scripts.py
-    tests/test_tt_pmod_wiring.py
+    tests/test_tt_pmod_wiring.py tests/test_acorn_pcie_bridge.py
     tests/test_fomu_header_id.py tests/test_ethernet_interface.py tests/test_spram.py tests/test_checks_doc.py
+    tests/test_bios_console.py tests/test_ddr_host.py
+    tests/test_ice40_firmware.py tests/test_uart_host.py tests/test_spiflash_host.py tests/test_ethernet_host.py
   VERIFY_PY: >-
     verify/src packaging/debs/build_debs.py packaging/acorn-pcie/build_debs.py tests/conftest.py
     tests/test_verify_runner.py tests/test_verify_conclusion.py tests/test_verify_boards.py tests/test_debs_packaging.py
+    tests/test_verify_stop.py tests/test_pmod_loopback_lines.py tests/test_pmod_loopback_wiring.py
     tests/test_acorn_verify.py tests/test_acorn_links.py tests/test_acorn_setup.py tests/acorn_fakes.py
-    tests/test_acorn_packaging.py tests/test_spi_flash.py tests/test_uartbone_link.py
+    tests/test_acorn_packaging.py tests/test_spi_flash.py tests/test_uartbone_link.py tests/test_acorn_pcie_bridge.py
     designs/acorn-pcie/host/pcie_match_mps.py tests/test_pcie_match_mps.py
     designs/acorn-pcie/host/selftest.py tests/test_acorn_bist.py tests/test_acorn_selftest.py tests/test_jtag_idcode.py
     tests/test_identity.py tests/test_identify_label.py tests/test_pi_identity.py
     designs/_host/tt_sdk_start.py designs/_host/tt_test_wrapper.py
     designs/_host/tt_main_py.py designs/_host/tt_dip_switches.py designs/_host/tt_pmod_wiring.py tests/test_tt_pmod_wiring.py
     designs/_host/tt_pmod_wrapper.py tests/test_tt_host_scripts.py
-    designs/_host/fomu_header_id.py tests/test_fomu_header_id.py
+    designs/_host/fomu_header_id.py designs/_host/put_back.py tests/test_fomu_header_id.py
     packaging/release.py tests/test_release.py
     designs/ethernet-test/host/test_ethernet.py tests/test_ethernet_interface.py
     designs/spram/host/test_spram.py tests/test_spram.py
     scripts/gen_checks_doc.py tests/test_checks_doc.py
+    designs/_host/bios_console.py designs/ddr-memory/host/test_ddr.py
+    tests/bios_fakes.py tests/test_bios_console.py tests/test_ddr_host.py
+    designs/uart/host/test_uart.py tests/rv32_fakes.py tests/test_ice40_firmware.py tests/test_uart_host.py
+    designs/spi-flash-id/host/test_spiflash.py tests/test_spiflash_host.py
+    designs/ethernet-test/host/test_ethernet.py tests/test_ethernet_host.py
 
 jobs:
   collect:

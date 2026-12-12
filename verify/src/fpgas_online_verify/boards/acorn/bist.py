@@ -24,7 +24,7 @@ import contextlib
 import re
 import time
 
-from ...core import Problem, pin_states, restore_pins
+from ...core import Problem, pin_states, restore_pins, stop_if_asked
 
 # Where the FPGA side of each P2 ball is: (CSR module, bit). designs/_shared/acorn_p2.py: p2_gpio's pins are
 # SPARE_GPIO = ("J5", "H5"); P2SerialSwitch's are SWITCH_BITS = {"J2": 0, "K2": 1}.
@@ -67,6 +67,7 @@ def console(regs, quiet_s=2.0, max_s=60.0, clock=time.monotonic, sleep=None):
     sleep = sleep or time.sleep
     text, start, last = bytearray(), clock(), clock()
     while clock() - last < quiet_s and clock() - start < max_s:
+        stop_if_asked()
         if regs["uart_xover_rxempty"]:
             sleep(0.005)
             continue
@@ -96,6 +97,7 @@ def _run(regs, core, base, length, pattern, timeout_s, sleep, clock):
     regs[f"{core}_start"] = 1
     deadline = clock() + timeout_s
     while not regs[f"{core}_done"]:
+        stop_if_asked()
         if clock() > deadline:
             return None
         sleep(0.01)

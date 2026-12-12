@@ -578,6 +578,9 @@ def mem_free(fields):
     return None
 
 
+WRITE_TIMEOUT = 2.0  # seconds without the board taking anything of what it is sent
+
+
 class ProtocolError(Exception):
     """The RP2 answered with ERR, went silent, or left the command loop."""
 
@@ -615,9 +618,20 @@ class Rp2Link:
     def write(self, data):
         if isinstance(data, str):
             data = data.encode()
+        deadline = time.monotonic() + WRITE_TIMEOUT
         while data:
-            n = os.write(self.fd, data)
+            # A board that stopped dead takes nothing more, and the Pi is put back only after the last write to it.
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([], [self.fd], [], left)[1]:
+                raise ProtocolError("the board stopped reading what it is sent")
+            try:
+                n = os.write(self.fd, data)
+            except BlockingIOError:
+                continue
+            except OSError as e:
+                raise ProtocolError(f"the board left USB: {e}") from e
             data = data[n:]
+            deadline = time.monotonic() + WRITE_TIMEOUT
 
     def _fill(self, deadline):
         """Read more input before *deadline*; return False on timeout/EOF."""
@@ -707,7 +721,7 @@ class Rp2Link:
 
 def open_raw_serial(port):
     """Open a serial port in raw mode at 115200 baud using termios (no pyserial)."""
-    fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)  # so that no write can wait for ever (Rp2Link.write)
     tty.setraw(fd)
     attrs = termios.tcgetattr(fd)
     baud = termios.B115200
@@ -2624,6 +2638,9 @@ TIME_LIMIT = 90
 # it sent), resync 5 s, mem 5 s, sdk restore 30 s, leaving the command server 6 s; putting the Pi back: 22 pinctrl
 # calls at PINCTRL_TIMEOUT (44 s) and 6 commands at COMMAND_TIMEOUT (30 s). Then, only if the board was not put
 # back, the SDK fallback, at most FALLBACK_SECONDS.
+# Closing the port may wait for output the board never took (30 s by Linux's default). That is not in the sum. It is
+# for a board that stopped reading, where the first command that fails skips the ones after it; with every pinctrl call
+# at its limit as well, the check may have to kill the script.
 TEARDOWN_SECONDS = 10 + 5 + 5 + 30 + 6 + 22 * 2 + 6 * 5
 FALLBACK_SECONDS = 75
 # Lines a reader of the boot report needs, which keeps only the end of the output: said again after the report.
@@ -2681,6 +2698,7 @@ def main(argv=None):
             return 2
         pin_scanner = make_pin_id_scanner(pinid)
     result, code, line, back = None, 2, None, []
+    sdk_down = None  # that its SDK did not start after that either, or None
     board_back = None  # why the board could not be put back from RAM, or None
     link, hat, served = None, None, False
     before = {sig: signal.signal(sig, _stop) for sig in STOPS}
@@ -2731,7 +2749,10 @@ def main(argv=None):
 
                 except ProtocolError as e:
                     board_back = f"the board's SDK state could not be put back from RAM: {e}"
-            stop_firmware(link)
+            try:
+                stop_firmware(link)
+            except (ProtocolError, OSError) as e:  # raised here it would take the place of why the test ended
+                board_back = board_back or f"the board could not be taken out of the test's command server ({e})"
             served = board_back is not None
     except Unclear as e:
         code = 1
@@ -2757,7 +2778,7 @@ def main(argv=None):
         try:
             if link is not None:
                 if served:  # stopped part way: leave the command server and the raw REPL, as start-up errors do
-                    with contextlib.suppress(OSError):
+                    with contextlib.suppress(OSError, ProtocolError):
                         link.write(b"\r\x03\x03\x02")
                 os.close(link.fd)
             if hat is not None:
@@ -2769,6 +2790,8 @@ def main(argv=None):
                 back = [f"putting the Pi back failed: {type(e).__name__}: {e}"]
             if link is not None and (served or board_back):
                 why_not = sdk_fallback(args.port)
+                if why_not is not None:
+                    sdk_down = f"the board's SDK did not start again ({why_not})"
                 started = "it was started again" if why_not is None else f"starting it again failed too ({why_not})"
                 out(
                     f"FALLBACK: the board was not put back from RAM, so its SDK was started by a soft reset "
@@ -2796,6 +2819,8 @@ def main(argv=None):
         code, line = 2, f"{line}; and the Pi was not put back as it was ({'; '.join(back)})"
     if board_back:
         code, line = 2, f"{line}; and {board_back}"
+    if sdk_down:
+        print(f"Not put back: {sdk_down}")  # a stopped check reports this line (core.end)
     print("")
     if result is not None and code == 1:
         for reading in result.get("readings", []):

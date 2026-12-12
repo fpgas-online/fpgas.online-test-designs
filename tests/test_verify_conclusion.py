@@ -12,8 +12,8 @@ import pathlib
 import re
 import subprocess
 
-from fpgas_online_verify import checks, conclusion, runner
-from fpgas_online_verify.boards import tt_fpga
+from fpgas_online_verify import checks, conclusion, core, runner
+from fpgas_online_verify.boards import netv2, tt_fpga
 from fpgas_online_verify.boards.acorn import check, links, setup, suite
 
 DATA = pathlib.Path(__file__).parent / "data"
@@ -208,7 +208,11 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
     reasons = [
         *(check.not_ours({"kind": kind, "ids": "", "subsystem": ""}) for kind in ("sqrl-factory", "vendor-xdma")),
         suite.GOLDEN,
+        netv2.ON_PCIE.format("0001:01:00.0 (10ee:7011)"),
         "this host (x) is not an Acorn setup in wiring.toml: y",
+        check.RESET,
+        check.OFF_PCIE,
+        check.SILENT,
         "the FPGA has not restarted since an earlier boot's check",
         GPIOD,
         links.pins_held(BLADE, {14: "1f00030000.serial (uart0)"}),
@@ -241,6 +245,14 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "wiring error: the wiring could not be tested: RP2 heap too low: 9000 bytes free with the command server "
         "loaded (the test needs 27000)",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",
+        core.STOPPED,
+        "GPIO8 was left op, not an input",
+        "the JTAG pins' state could not be read, so it could not be put back: pinctrl is not installed",
+        "the NeTV2's JTAG was not scanned: the state of its pins could not be read, so it could not be put back: x",
+        "cannot open /dev/serial0: [Errno 16] Device or resource busy",
+        "the UART failed while waiting for the prompt",
+        "could not put GPIO27 back to ip pn: no such pin",
+        "no BIOS prompt within 30 s: nothing on the UART answers",
         "openocd is not installed",
         "x does not match its manifest",
         "manifest.json is missing",
@@ -330,6 +342,26 @@ def test_the_conversion_advice_follows_the_setup_the_report_names():
         assert conclusion.ACORN_PROGRAMMING in on_pi5 and "On a Compute Blade" not in on_pi5
         assert conclusion.ACORN_PROGRAMMING not in on_blade and "On a Compute Blade, do not load" in on_blade
         assert conclusion.ACORN_PROGRAMMING in unknown and "On a Compute Blade, do not load" in unknown
+
+
+def test_the_conversion_advice_follows_the_variant_the_report_names():
+    """A CLE-101 on a Pi 5 does not come back on PCIe after the load (issue 329), so it is told to keep its image."""
+
+    def todo(variant, reason, board_setup="Raspberry Pi 5"):
+        board = _acorn("fail", [("pcie-link", "pass", "")], reason=reason, setup=board_setup)
+        board["variant"] = variant
+        return " ".join(line.strip() for line in conclusion.lines(_report("fail", [board])))
+
+    for reason in (UNCONVERTED, "unconverted: runs the vendor XDMA sample image, not the fpgas.online design"):
+        for variant in ("cle-215", "cle-215+"):
+            assert conclusion.ACORN_PROGRAMMING in todo(variant, reason)
+            assert "Leave a CLE-101" not in todo(variant, reason)
+        assert conclusion.ACORN_PROGRAMMING not in todo("cle-101", reason)
+        assert "Leave a CLE-101" in todo("cle-101", reason) and "/329" in todo("cle-101", reason)
+        assert conclusion.ACORN_PROGRAMMING in todo(None, reason) and "Leave a CLE-101" in todo(None, reason)
+        assert "Leave a CLE-101" not in todo("cle-101", reason, conclusion.BLADE)  # the blade's own advice
+    golden = "pcie-bar0 fail: running the golden image: the operational slot did not boot"
+    assert conclusion.ACORN_PROGRAMMING in todo("cle-101", golden)  # it runs our design: its flash can be written
 
 
 def test_a_held_line_gets_the_advice_for_it_and_not_the_ribbon_s():

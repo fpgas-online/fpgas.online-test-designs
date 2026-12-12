@@ -83,9 +83,6 @@ select = [
 "designs/_shared/platform_fixups.py" = ["E402", "F403", "F405", "SIM105"]
 # The wiring sheets print housing sizes such as "2×5" with a real multiplication sign.
 "docs/wiring/acorn/*.py" = ["RUF001", "RUF002"]
-# test_uart.py runs on rpi3-netv2 (Python 3.5) — must use .format() not f-strings.
-"designs/uart/host/test_uart.py" = ["UP032"]
-
 [tool.ruff.lint.isort]
 known-first-party = ["designs"]
 
@@ -94,10 +91,10 @@ quote-style = "double"
 docstring-code-format = true
 
 [tool.pytest.ini_options]
-# Only the pure host-side unit tests. The other designs/*/host/test_*.py are
+# The host-side unit tests, and the HDMI loopback's simulation (which needs the `build` extra). The other designs/*/host/test_*.py are
 # hardware test *scripts* (they import gpiod, take CLI args, define
 # fixture-less test_* functions) and must not be collected.
-testpaths = ["tests", "designs/pmod-pin-id/host"]
+testpaths = ["tests", "designs/pmod-pin-id/host", "designs/hdmi-loopback"]
 python_files = ["test_*.py"]
 
 [tool.uv]

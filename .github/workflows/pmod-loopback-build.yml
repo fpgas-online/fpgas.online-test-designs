@@ -34,7 +34,7 @@ jobs:
 
       - name: Install openXC7 toolchain
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -75,7 +75,7 @@ jobs:
 
       - name: Install openXC7 toolchain
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -116,7 +116,7 @@ jobs:
 
       - name: Install openXC7 toolchain
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -149,36 +149,6 @@ jobs:
             designs/pmod-loopback/build/netv2-a7-100-yosys-nextpnr/gateware/*.bit
           if-no-files-found: error
 
-  build-fomu:
-    name: "Fomu EVT"
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Install iCE40 toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@v4
-
-      - name: Install Python dependencies
-        run: uv sync --extra build
-
-      - name: Build Fomu GPIO Loopback
-        run: |
-          uv run python designs/pmod-loopback/gateware/gpio_loopback_fomu.py \
-            --build
-
-      - name: Upload bitstream
-        uses: actions/upload-artifact@v4
-        with:
-          name: gpio-loopback-fomu-evt
-          path: |
-            designs/pmod-loopback/build/fomu-evt-yosys-nextpnr/gateware/*.bin
-          if-no-files-found: error
-
   build-tt:
     name: "TT FPGA Demo Board"
     runs-on: ubuntu-latest
@@ -187,7 +157,7 @@ jobs:
 
       - name: Install iCE40 toolchain
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
 
       - name: Install uv
@@ -217,7 +187,7 @@ jobs:
 
       - name: Install openXC7 toolchain
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -258,7 +228,7 @@ jobs:
 
       - name: Install openXC7 toolchain
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -299,7 +269,7 @@ jobs:
 
       - name: Install openXC7 toolchain
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap

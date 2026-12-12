@@ -170,7 +170,11 @@ PROGRAM_CMD = {
 # Per-host overrides for programming command
 _NETV2_OPENOCD = "openocd -f ~/netv2/alphamax-rpi.cfg -c 'init; pld load 0 {bitstream_abs}; exit'"
 HOST_PROGRAM_CMD = {
-    "rpi5-netv2": "sudo openFPGALoader -c rp1pio --pins 27:22:4:17 {bitstream}",
+    # Refused while a Xilinx device is on the Pi 5's PCIe bus, as by the boot check: losing it can crash the Pi (#299)
+    "rpi5-netv2": (
+        "if grep -lsx 0x10ee /sys/bus/pci/devices/*/vendor; then echo 'on the PCIe bus: detach it first'; exit 1; fi;"
+        " sudo openFPGALoader -c rp1pio --pins 27:22:4:17 {bitstream}"
+    ),
     "rpi3-netv2": f"sudo {_NETV2_OPENOCD}",
     # NeTV2 pool hosts (RPi 3B+ with GPIO JTAG, same config as rpi3-netv2)
     "welland-pi10": _NETV2_OPENOCD,
@@ -195,7 +199,7 @@ DESIGNS = {
             },
             "netv2": {
                 "artifact": "uart-test-netv2/kosagi_netv2.bit",
-                "test_args": "--port /dev/ttyAMA0 --board netv2 --skip-banner",
+                "test_args": "--port /dev/ttyAMA0 --board netv2",
                 "pre_test": (
                     "sudo systemctl stop 'serial-getty@*' 2>&1;"
                     " test -x /home/pi/n/bin/node"
@@ -209,7 +213,7 @@ DESIGNS = {
             },
             "fomu": {
                 "artifact": "uart-test-fomu/kosagi_fomu_evt.bin",
-                "test_args": "--port /dev/serial0 --board fomu --skip-banner",
+                "test_args": "--port /dev/serial0 --board fomu",
                 "pre_test": (
                     "systemctl mask serial-getty@ttyAMA0 2>&1;"
                     " systemctl stop serial-getty@ttyAMA0 2>&1;"
@@ -220,11 +224,11 @@ DESIGNS = {
             },
             "tt": {
                 "artifact": "uart-test-tt-fpga/tt_fpga_platform.bin",
-                "test_args": "--port /dev/ttyACM0 --board tt --skip-banner",
+                "test_args": "--port /dev/ttyACM0 --board tt",
             },
             "acorn": {
                 "artifact": "uart-test-acorn-cle-215plus/sqrl_acorn.bit",
-                "test_args": "--port /dev/ttyAMA0 --board acorn --skip-banner",
+                "test_args": "--port /dev/ttyAMA0 --board acorn",
                 "pre_test": "systemctl stop serial-getty@ttyAMA0 2>&1; true",
             },
         },
@@ -305,11 +309,6 @@ DESIGNS = {
                 "artifact": "gpio-loopback-netv2-a7-35t/kosagi_netv2.bit",
                 "test_args": "--board netv2",
             },
-            "fomu": {
-                "artifact": "gpio-loopback-fomu-evt/kosagi_fomu_evt.bin",
-                "test_args": "--board fomu",
-                "pre_test": "rmmod spidev spi_bcm2835 2>&1; true",
-            },
             "tt": {
                 "artifact": "gpio-loopback-tt-fpga/tt_fpga_platform.bin",
                 "test_args": "--board tt",
@@ -354,6 +353,21 @@ DESIGNS = {
         },
     },
 }
+
+# Uploaded beside every test script (same directory as test["remote_script"]): the test scripts that talk to a
+# LiteX BIOS import the first, those that change the Pi's pins the second.
+COMMON_UPLOADS = ["designs/_host/bios_console.py", "designs/_host/put_back.py"]
+
+
+def upload_common(test):
+    """Upload COMMON_UPLOADS beside the test script. False, with the reason printed, if one failed."""
+    remote_dir = os.path.dirname(test["remote_script"])
+    for local_rel in COMMON_UPLOADS:
+        remote = f"{remote_dir}/{os.path.basename(local_rel)}"
+        if not ssh_upload(test["host"], os.path.join(REPO_DIR, local_rel), remote):
+            print(f"  FAIL: Could not upload {local_rel} to {remote}")
+            return False
+    return True
 
 # Extra files that certain boards need uploaded
 EXTRA_UPLOADS = {
@@ -621,6 +635,9 @@ def run_single_test(test, skip_upload=False):
             print("  FAIL: Could not upload test script")
             return False
 
+        if not upload_common(test):
+            return False
+
         # Upload extra files if needed
         for local_rel, remote in EXTRA_UPLOADS.get(test["board"], []):
             local_path = os.path.join(REPO_DIR, local_rel)
@@ -670,6 +687,8 @@ def run_single_test(test, skip_upload=False):
                 ssh_upload(test["host"], bitstream_path, test["remote_bitstream"])
                 script_path = os.path.join(REPO_DIR, test["test_script"])
                 ssh_upload(test["host"], script_path, test["remote_script"])
+                if not upload_common(test):
+                    return False
                 # Re-run pre_test (e.g. stop serial-getty, lost on reboot)
                 if test.get("pre_test"):
                     ssh_run(test["host"], test["pre_test"], timeout=30)

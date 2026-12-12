@@ -20,13 +20,34 @@ import functools
 import json
 import os
 import pathlib
+import signal
 import sys
 import tempfile
 
 from . import checks, conclusion, config, identity, pi_identity, state
 from .board import installed
-from .core import Problem, flatten, hold_lock, is_pi, pci_devices, pi_model, publish, tail, usb_devices, worst
+from .core import (
+    Problem,
+    Terminated,
+    flatten,
+    hold_lock,
+    is_pi,
+    pci_devices,
+    pi_model,
+    publish,
+    sigterm_exits,
+    stop_asked,
+    stop_if_asked,
+    stop_if_hidden,
+    stop_report,
+    test_ends,
+    test_starts,
+    uninterrupted,
+    usb_devices,
+    worst,
+)
 from .core import run as run_command
+from .testbench import start_services
 
 SCHEMA_VERSION = 2
 REPORT = pathlib.Path("/run/fpgas-online/verify.json")
@@ -57,6 +78,11 @@ def probing(board):
         yield True
 
 
+def _not_taken(hosts):
+    """What the probes saw that looked like a board and was not taken for it (Board.probe), for the report."""
+    return "".join(f"; {name} not taken: {host['not_taken']}" for name, host in hosts.items() if host.get("not_taken"))
+
+
 def find(boards, mode, options, usb, pci):
     """[(board, host, found)] to check, and how they were chosen. A board that is not there is a Problem.
 
@@ -76,9 +102,8 @@ def find(boards, mode, options, usb, pci):
         with probing_board(board) if board.probes else contextlib.nullcontext(True) as free:
             found = board.find(host, usb, pci) if free else []
         if not found:
-            raise Problem(
-                "missing", f"no {board.title} found: this host is set up for one, and nothing else is looked for"
-            )
+            raise Problem("missing", f"no {board.title} found: this host is set up for one, and nothing else is "
+                                     f"looked for{_not_taken({board.name: host})}")  # fmt: skip
         return [(board, host, f) for f in found], f"configured: {board.name}"
     if not boards:
         raise Problem("error", "fpga-board = auto, but no board module is installed (fpgas-online-<board>-tools)")
@@ -92,27 +117,30 @@ def find(boards, mode, options, usb, pci):
         how = "auto: USB/PCI IDs, probing disabled"
     else:
         try:
-            probed = []
-            for n, b in boards.items():
-                if b.probes:
+            probed, in_use, skipped = [], None, []  # in_use: a board on the header that someone is using
+            probers = [(n, b) for n, b in boards.items() if b.probes]
+            for n, b in sorted(probers, key=lambda item: item[1].probe_drives):  # those that only read first
+                if b.probe_drives and in_use:
+                    skipped.append(n)
+                elif not (b.probe_drives and probed):
                     with probing_board(b) as free:
                         probed += [(b, hosts[n], f) for f in b.probe(hosts[n])] if free else []
+                        in_use = in_use or (None if free or b.probe_drives else n)
         except Problem as p:
             if not spotted:
                 raise
             # The weak claims are still checked (and never pass); the probe's failure is said, not lost.
             return spotted, f"auto: USB/PCI IDs; probing as well failed: {p.reason}"
-        found = {b.name for b, _, _ in spotted + probed}
-        yielded = sorted({(b.name, b.yield_reason) for b, _, _ in probed if set(b.yields_to) & (found - {b.name})})
-        probed = [(b, h, f) for b, h, f in probed if b.name not in {name for name, _ in yielded}]
-        not_taken = "".join(f"; {name} not taken: {why}" for name, why in yielded)
+        not_taken = _not_taken(hosts) + "".join(
+            f"; {n} not looked for: the {in_use} is in use, on the same header" for n in skipped
+        )
         if probed:
             names = ", ".join(sorted({b.name for b, _, _ in probed}))
             how = ("auto: USB/PCI IDs and probed (" if spotted else "auto: probed (") + names + ")"
-            return spotted + probed, how + not_taken
+            return spotted + probed, how
         if spotted:
             return spotted, "auto: USB/PCI IDs, and probing found nothing more" + not_taken
-        how = "auto: USB/PCI IDs, then probing"
+        how = "auto: USB/PCI IDs, then probing" + not_taken
     raise Problem("missing", f"none of the installed boards ({', '.join(boards)}) was found ({how})")
 
 
@@ -280,6 +308,7 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
     for (_, _, found), key in zip(targets, keys):
         event("fpga-board-found", {"board": key, "variant": found.get("variant"), "where": _where(found)})
     for (board, host, found), key in zip(targets, keys):
+        stop_if_asked(again=True)
         identified, kept = [], []  # the identified event sent; the identity the check built (identity.keep())
 
         def board_event(stage, d, key=key, identified=identified):
@@ -544,27 +573,34 @@ def write(report, where):
     return str(out)
 
 
-def start_services(units):
-    """Start the units the boards' checks stopped (testbench.services_stopped); what could not be queued.
-
-    --no-block, as there: from inside fpgas-verify.service a blocking start of a unit ordered after it would
-    wait on the verify's own start job."""
-    failed = []
-    for unit in units:
-        try:
-            rc, text = run_command(["systemctl", "start", "--no-block", unit], 60)
-        except Problem as p:
-            rc, text = 1, p.reason
-        if rc != 0:
-            failed.append(f"{unit} was not started again: {' '.join(tail(text, 2))}")
-    return failed
-
-
 # Which directories were read is the caller's business (config.publish); the fleet's file is named as the example.
 NO_FILE = f"no file says `{config.PUBLISH} = on` (the fpgas.online Pi root has {config.ADMIN_DIR}/fleet.ini)"
 
 
+def _following(event):
+    """event, and core told which test runs. (The Acorn tells it by itself too: it holds events back for a while.)"""
+
+    def follow(stage, details):
+        if stage == "fpga-test-started":
+            test_starts(details.get("board", "board"), details["test"])
+        elif stage == "fpga-test-finished":
+            test_ends(details.get("board", "board"), details["test"])
+        event(stage, details)
+
+    return follow
+
+
 def run(options, prog="fpgas-verify"):
+    """The check, its report and its events: the exit status. Stopped by SIGTERM (`systemctl stop fpgas-verify`,
+    or the unit's time limit), it still puts back what it changed, and reports an error that says so."""
+    try:
+        with sigterm_exits():
+            return _run(options, prog)
+    except Terminated as e:  # while the finished result was written or sent: that was done first
+        return e.code
+
+
+def _run(options, prog):
     if options.get("tests"):
         # Part of the check is not the board's verified result: never published (the site would offer a board
         # on a partial pass), and never written over the boot's report unless --report says where.
@@ -587,41 +623,54 @@ def run(options, prog="fpgas-verify"):
             unreadable, published = p, {"on": False, "why": "the setting could not be read"}
     if not options.get("tests") and "read_pi" not in options and is_pi(pi_model()):
         options = {**options, "read_pi": pi_identity.read}  # the whole check on a Pi: its facts too (#76)
-    if publishing:
-        # The site hears the check has started, and says the board is being verified until the result follows.
-        working = publish("fpga-verifying", {"started_at": _now()}, prog=prog, timeout=EVENT_TIMEOUT)
-        options = {**options, "event": _Progress(prog, working)}
     # The services the checks stop are started here, after the report is written: one that reads the report
     # when it starts (the TT site's bridge) must find this run's, not the one before.
     stopped = []
     recovery = []
     options = {**options, "restart_later": stopped, "recovery": recovery}
-    to_stdout = kept_in == "-"
+    to_stdout, stopped_by = kept_in == "-", None
+    not_started = None
     try:
         try:
+            event = options.get("event") or _quiet
+            if publishing:
+                # The site hears the check has started, and says the board is being verified until the result follows.
+                working = publish("fpga-verifying", {"started_at": _now()}, prog=prog, timeout=EVENT_TIMEOUT)
+                event = _Progress(prog, working)
+            options["event"] = _following(event)
             if unreadable:
                 report = {"schema_version": SCHEMA_VERSION, "result": unreadable.result, "checked_at": _now(),
                           "boards": [], "reason": unreadable.reason}  # fmt: skip
             else:
                 report = verify(options)
-        except Exception as e:  # whatever went wrong, the site still hears a result, and the report says why
+            stop_if_hidden()  # one that came after the last test leaves the result as it is
+        except (Exception, Terminated) as e:  # whatever went wrong, the site still hears a result, and why
+            why = f"fpgas-verify crashed: {type(e).__name__}: {e}"
+            if stop_asked():
+                stopped_by, why = 128 + signal.SIGTERM, stop_report(e)
             report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
-                      "reason": f"fpgas-verify crashed: {type(e).__name__}: {e}"}  # fmt: skip
+                      "reason": why}  # fmt: skip
             if recovery:
                 report["recovery"] = recovery
-        report["publish"] = published
-        if not to_stdout:
-            kept_in = write(report, kept_in)
+        # The result is there: it is written and sent, even if a stop comes now.
+        with uninterrupted():
+            report["publish"] = published
+            try:
+                if not to_stdout:
+                    kept_in = write(report, kept_in)
+            finally:
+                not_started = start_services(stopped, run_command)
+            if not_started:  # the service may be left down: the result says so, and a report file is written again
+                report["services_failed"] = not_started
+                report["result"] = worst([report["result"], "error"])
+                report["reason"] = "; ".join([*([report["reason"]] if report.get("reason") else []), *not_started])
+            if to_stdout or not_started:  # stdout gets one document, after the starts: nothing reads it as a file
+                kept_in = write(report, kept_in)
+            print(summary(report, kept_in), file=sys.stderr)
+            if publishing:
+                publish("fpga-verified", details(report), kept_in, prog)
     finally:
-        # However the check or the write ended (an interrupt, a full disk), a stopped service is not left down.
-        not_started = start_services(stopped)
-    if not_started:  # the service may be left down: the result says so, and a report file is written again
-        report["services_failed"] = not_started
-        report["result"] = worst([report["result"], "error"])
-        report["reason"] = "; ".join([*([report["reason"]] if report.get("reason") else []), *not_started])
-    if to_stdout or not_started:  # stdout gets one document, after the starts: nothing reads it as a file
-        kept_in = write(report, kept_in)
-    print(summary(report, kept_in), file=sys.stderr)
-    if publishing:
-        publish("fpga-verified", details(report), kept_in, prog)
-    return 0 if report["result"] == "pass" else 1
+        # However the check ended (an interrupt, a crash), a stopped service is not left down.
+        if not_started is None:
+            start_services(stopped, run_command)
+    return stopped_by or (0 if report["result"] == "pass" else 1)

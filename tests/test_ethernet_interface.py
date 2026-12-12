@@ -128,7 +128,7 @@ class _Clock:
 
 def test_a_link_that_takes_its_time_is_waited_for(tmp_path):
     """An Arty host, 2026-10-04: its AX88179A brought the link up about 18 s after the design loaded. The test
-    waited 4 s, went on without a link, and reported it as "ARP request got no response"."""
+    waited 4 s, went on without a link, and reported it as "no ARP reply"."""
     clock = _Clock(tmp_path, "eth1", up_at=18)
     took = te.wait_for_link("eth1", 60, sysfs=tmp_path, clock=clock)
     assert took is not None and 18 <= took < 19
@@ -149,26 +149,33 @@ def test_a_carrier_that_cannot_be_read_is_no_link(tmp_path):
 
 # -- the reason the boot check reports ------------------------------------------------------------------------
 # fpgas-verify takes the last "ETHERNET:" line of a failed run as its reason (the test's `says`); without one the
-# reason is only "the test exited 1" (#333). run_test returns the exit: 0 pass, 1 fail, 2 the test could not run.
+# reason is only "the test exited 1" (#333). main() returns the exit: 0 pass, 1 fail, 2 the test could not run.
 
 
-CONFIGURE, READ_MAC = te.configure_interface, te.read_mac_from_bios  # the real ones, before _run stubs them
+CONFIGURE = te.configure_interface  # the real one, before _run stubs it
+
+
+class Port:
+    def close(self):
+        pass
 
 
 def _stub(monkeypatch, *, iface="eth1", why=None, link=1.0, arp=True, ping=True):
     """Every step of run_test replaced by one that gives the result asked for."""
     monkeypatch.setattr(te, "find_usb_ethernet_interface", lambda: (iface, why))
-    monkeypatch.setattr(te, "not_root_reason", lambda i: None)
+    monkeypatch.setattr(te, "not_root_reason", lambda i, euid=None: None)
     monkeypatch.setattr(te, "configure_interface", lambda *a: None)
-    monkeypatch.setattr(te, "read_mac_from_bios", lambda *a: ("10:e2:d5:00:00:00", []))
+    monkeypatch.setattr(te.bios_console, "open_port", lambda port, baud: Port())
+    monkeypatch.setattr(te, "check_bios", lambda bios, board: ("fpgas-online Ethernet Test SoC -- Arty A7", None))
     monkeypatch.setattr(te, "wait_for_link", lambda i, t: link)
-    monkeypatch.setattr(te, "test_arp", lambda ip, i: (arp, "10:e2:d5:00:00:00" if arp else None))
-    monkeypatch.setattr(te, "test_ping", lambda ip, i: (ping, "rtt" if ping else ""))
+    monkeypatch.setattr(te, "test_arp", lambda ip, i, run: (arp, te.LITEX_MAC, None if arp else "no ARP reply"))
+    monkeypatch.setattr(te, "test_ping", lambda ip, i, run: (
+        {"ping_sent": 10, "ping_received": 10 if ping else 0}, None if ping else "0 of 10 pings answered"))  # fmt: skip
 
 
 def _said(capsys):
     """The run's exit and its ETHERNET: lines."""
-    rc = te.run_test("arty", "/dev/ttyUSB1", 115200)
+    rc = te.main(["--board", "arty", "--uart-port", "/dev/ttyUSB1"])
     return rc, [line for line in capsys.readouterr().out.splitlines() if line.startswith("ETHERNET:")]
 
 
@@ -193,24 +200,23 @@ def test_no_link_is_the_reason_not_two_timeouts(monkeypatch, capsys):
 
 def test_every_failed_step_is_in_the_reason(monkeypatch, capsys):
     rc, said = _run(monkeypatch, capsys, arp=False, ping=False)
-    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; ARP request got no response; ICMP ping failed"]
+    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; no ARP reply; 0 of 10 pings answered"]
 
 
 def test_arp_alone_failing_is_the_reason(monkeypatch, capsys):
     rc, said = _run(monkeypatch, capsys, arp=False)
-    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; ARP request got no response"]
+    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; no ARP reply"]
 
 
 def test_ping_alone_failing_is_the_reason(monkeypatch, capsys):
     rc, said = _run(monkeypatch, capsys, ping=False)
-    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; ICMP ping failed"]
+    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; 0 of 10 pings answered"]
 
 
 def test_not_root_is_the_reason(monkeypatch, capsys):
     monkeypatch.setattr(te, "find_usb_ethernet_interface", lambda: ("eth1", None))
-    monkeypatch.setattr(te, "not_root_reason", lambda i: "FAIL - not running as root")
-    assert te.run_test("arty", "/dev/ttyUSB1", 115200) == 1
-    assert "ETHERNET: not running as root" in capsys.readouterr().out.splitlines()
+    monkeypatch.setattr(te, "not_root_reason", lambda i, euid=None: "FAIL - not running as root")
+    assert _said(capsys) == (2, ["ETHERNET: not running as root"])
 
 
 def test_a_failed_ip_command_is_the_reason_and_an_error(monkeypatch, capsys):
@@ -233,25 +239,13 @@ def test_a_failed_ip_command_is_the_reason_and_an_error(monkeypatch, capsys):
 def test_a_uart_that_will_not_open_is_the_reason_and_an_error(monkeypatch, capsys):
     _stub(monkeypatch)
 
-    def no_port(port, *a, **kw):
-        raise te.serial.SerialException(2, f"could not open port {port}: [Errno 2] No such file or directory")
+    def no_port(port, baud):
+        raise FileNotFoundError(2, "No such file or directory", port)
 
-    monkeypatch.setattr(te, "read_mac_from_bios", READ_MAC)
-    monkeypatch.setattr(te.serial, "Serial", no_port)
+    monkeypatch.setattr(te.bios_console, "open_port", no_port)
     rc, said = _said(capsys)
     assert rc == 2
-    assert said == ["ETHERNET: could not read the BIOS on /dev/ttyUSB1: [Errno 2] could not open port /dev/ttyUSB1: "
-                    "[Errno 2] No such file or directory"]  # fmt: skip
-
-
-def _main(monkeypatch, capsys):
-    """main()'s exit, and its ETHERNET: lines."""
-    monkeypatch.setattr(te.sys, "argv", ["test_ethernet.py", "--board", "arty", "--uart-port", "/dev/ttyUSB1"])
-    try:
-        te.main()
-    except SystemExit as e:
-        rc = e.code
-    return rc, [line for line in capsys.readouterr().out.splitlines() if line.startswith("ETHERNET:")]
+    assert said == ["ETHERNET: cannot open /dev/ttyUSB1: [Errno 2] No such file or directory: '/dev/ttyUSB1'"]
 
 
 def test_an_ip_command_that_fails_while_looking_for_the_adapter_is_the_reason(monkeypatch, capsys):
@@ -261,7 +255,7 @@ def test_an_ip_command_that_fails_while_looking_for_the_adapter_is_the_reason(mo
         raise te.subprocess.CalledProcessError(1, ["ip", "-o", "route", "show", "default"])
 
     monkeypatch.setattr(te, "find_usb_ethernet_interface", no_route)
-    rc, said = _main(monkeypatch, capsys)
+    rc, said = _said(capsys)
     assert rc == 2
     assert said == ["ETHERNET: could not run: Command '['ip', '-o', 'route', 'show', 'default']' returned "
                     "non-zero exit status 1."]  # fmt: skip
@@ -270,39 +264,27 @@ def test_an_ip_command_that_fails_while_looking_for_the_adapter_is_the_reason(mo
 def test_a_missing_tool_is_the_reason(monkeypatch, capsys):
     _stub(monkeypatch)
 
-    def no_ping(ip, iface):
+    def no_ping(ip, iface, run):
         raise FileNotFoundError(2, "No such file or directory", "ping")
 
     monkeypatch.setattr(te, "test_ping", no_ping)
-    rc, said = _main(monkeypatch, capsys)
+    rc, said = _said(capsys)
     assert rc == 2 and said == ["ETHERNET: could not run: [Errno 2] No such file or directory: 'ping'"]
 
 
 def test_main_exits_with_run_test_s_exit(monkeypatch, capsys):
     _stub(monkeypatch, ping=False)
-    assert _main(monkeypatch, capsys) == (1, ["ETHERNET: link up after 1.0 s; ICMP ping failed"])
+    assert _said(capsys) == (1, ["ETHERNET: link up after 1.0 s; 0 of 10 pings answered"])
     _stub(monkeypatch)
-    assert _main(monkeypatch, capsys) == (0, [])
+    assert _said(capsys) == (0, [])
 
 
 def test_a_termios_error_from_the_uart_is_the_reason(monkeypatch, capsys):
-    """pyserial wraps termios errors on open, but reset_input_buffer passes termios.error (not an OSError) on."""
-
-    class Port:
-        def __init__(self, *a, **kw):
-            pass
-
-        def __enter__(self):
-            return self
-
-        def __exit__(self, *a):
-            return False
-
-        def reset_input_buffer(self):
-            raise te.termios.error(5, "Input/output error")
-
+    """pyserial wraps the termios errors of open, but can pass a later one (not an OSError) on."""
     _stub(monkeypatch)
-    monkeypatch.setattr(te, "read_mac_from_bios", READ_MAC)
-    monkeypatch.setattr(te.serial, "Serial", Port)
-    rc, said = _main(monkeypatch, capsys)
-    assert rc == 2 and said == ["ETHERNET: could not run: (5, 'Input/output error')"]
+
+    def broken(bios, board):
+        raise te.termios.error(5, "Input/output error")
+
+    monkeypatch.setattr(te, "check_bios", broken)
+    assert _said(capsys) == (2, ["ETHERNET: the UART failed: (5, 'Input/output error')"])

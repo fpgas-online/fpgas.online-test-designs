@@ -10,7 +10,6 @@ No UART or serial communication — purely GPIO-based.
 Usage:
     uv run python host/test_pmod_loopback.py --board arty
     uv run python host/test_pmod_loopback.py --board netv2
-    uv run python host/test_pmod_loopback.py --board fomu
 
 Requirements:
     - Raspberry Pi with appropriate wiring to the FPGA board
@@ -25,6 +24,11 @@ import time
 
 import gpiod
 
+# In the repository the helper is in designs/_host; installed, it is beside this script.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "../../_host"))
+
+from put_back import Stopped, then_put_back
+
 # -- Board-specific pin configurations ----------------------------------------
 # Pin mappings: RPi BCM GPIO numbers.
 # "drive_pins" are RPi outputs that connect to the FPGA input side.
@@ -32,26 +36,18 @@ import gpiod
 
 BOARD_CONFIGS = {
     "arty": {
-        # Empirically confirmed loopback pairs (4-transition verification on pi5):
-        # FPGA does: pmodb = ~pmoda (per-bit inversion, 8-bit)
-        # Cables: HAT JA → Arty JA (pmoda), HAT JB → Arty JB (pmodb).
-        # 6 of 8 pairs confirmed; pins 2-4 shared between JA/JB (SPI bus).
-        #   drive (pmoda): JA7, JC8, JA9, JA8, JA4, JA1
-        #   read  (pmodb): JB7, JA3, JB9, JB8, JA2, JB1
-        "drive_pins": [19, 12, 20, 21, 11, 8],
-        "read_pins": [26, 9, 3, 13, 10, 7],
-        "width": 6,
+        # FPGA does: pmodb = ~pmoda (per-bit inversion), on Pmod pins 1 and 7-10. Not on 2-4: the HAT joins
+        # those of JA and JB, so one wire would have two drivers.
+        # Cables: HAT JA → Arty JA (pmoda), HAT JB → Arty JB (pmodb), as identify_pmod_pins.BOARDS["arty"].
+        #   drive (pmoda): JA1, JA7, JA8, JA9, JA10
+        #   read  (pmodb): JB1, JB7, JB8, JB9, JB10
+        "drive_pins": [8, 19, 21, 20, 18],
+        "read_pins": [7, 26, 13, 3, 2],
+        "width": 5,
     },
     "netv2": {
         "drive_pins": [14],  # RPi GPIO14 (TX) -> FPGA E13 (RX)
         "read_pins": [15],  # RPi GPIO15 (RX) <- FPGA E14 (TX)
-        "width": 1,
-    },
-    "fomu": {
-        # Empirically confirmed: Fomu EVT on pi17/pi21 test jig.
-        # Only 1 of the 4 loopback pairs connects to RPi GPIO.
-        "drive_pins": [27],  # RPi GPIO27 -> Fomu pmoda_n input
-        "read_pins": [9],  # Fomu pmodb_n output -> RPi GPIO9
         "width": 1,
     },
     "tt": {
@@ -122,7 +118,8 @@ class PmodHatGpio:
         self._read_lines = []
 
     def open(self):
-        """Configure drive pins as outputs and read pins as inputs."""
+        """Configure drive pins as outputs and read pins as inputs. Each line is an input until close() can set it
+        back, so that a stop here leaves none driven."""
         if _GPIOD_V2:
             self._open_v2()
         else:
@@ -134,11 +131,16 @@ class PmodHatGpio:
                 self.chip_path,
                 consumer="pmod-loopback-test",
                 config={
+                    tuple(self.drive_pins): gpiod.LineSettings(direction=gpiod.line.Direction.INPUT),
+                },
+            )
+            self._drive_request.reconfigure_lines(
+                config={
                     tuple(self.drive_pins): gpiod.LineSettings(
                         direction=gpiod.line.Direction.OUTPUT,
                         output_value=gpiod.line.Value.INACTIVE,
                     ),
-                },
+                }
             )
         if self.read_pins:
             self._read_request = gpiod.request_lines(
@@ -155,8 +157,9 @@ class PmodHatGpio:
         self._chip = gpiod.Chip(self.chip_path)
         for pin in self.drive_pins:
             line = self._chip.get_line(pin)
-            line.request(consumer="pmod-loopback-test", type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
+            line.request(consumer="pmod-loopback-test", type=gpiod.LINE_REQ_DIR_IN)
             self._drive_lines.append(line)
+            line.set_direction_output(0)
         for pin in self.read_pins:
             line = self._chip.get_line(pin)
             line.request(consumer="pmod-loopback-test", type=gpiod.LINE_REQ_DIR_IN)
@@ -177,8 +180,12 @@ class PmodHatGpio:
                 self._read_request.release()
                 self._read_request = None
         else:
-            for line in self._drive_lines:
-                line.set_direction_input()
+            stuck = []
+            for pin, line in zip(self.drive_pins, self._drive_lines):
+                try:
+                    line.set_direction_input()
+                except OSError as e:
+                    stuck.append(f"GPIO{pin}: {e}")
             for line in self._drive_lines + self._read_lines:
                 line.release()
             self._drive_lines.clear()
@@ -186,6 +193,8 @@ class PmodHatGpio:
             if self._chip:
                 self._chip.close()
                 self._chip = None
+            if stuck:
+                raise OSError("; ".join(stuck))
 
     def write(self, value):
         """Write N-bit value to drive (output) pins. Bit 0 = pin index 0."""
@@ -275,7 +284,8 @@ def run_test(board_name, config):
 
     gpio = PmodHatGpio(config["drive_pins"], config["read_pins"])
 
-    try:
+    def drive():
+        nonlocal total_tests
         gpio.open()
 
         # Write initial value and poll until output settles (confirms
@@ -317,8 +327,23 @@ def run_test(board_name, config):
             else:
                 print("  OK:   0x{:0{}X} -> ~=0x{:0{}X}".format(pattern, hex_w, expected, hex_w))
 
-    finally:
-        gpio.close()
+    left = []
+
+    def close():
+        try:
+            gpio.close()
+        except OSError as e:
+            left.append(str(e))
+            print(f"Not put back: the pins the test drives: {e}")  # a stopped check reports this line (core.end)
+
+    try:
+        then_put_back(drive, close)
+    except Stopped as e:
+        print(f"The test was stopped ({e})")
+        return False
+
+    if left:
+        return False
 
     # Results
     print()

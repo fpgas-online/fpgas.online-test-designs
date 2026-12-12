@@ -26,39 +26,19 @@ Verify bidirectional UART serial communication between the FPGA and the host. Th
 
 ## How It Works
 
-### Step 1: FPGA Boot and Identification
+The host script opens the port after the design is loaded, so it does not rely on what the design printed as it started. It asks:
 
-1. The FPGA runs LiteX BIOS or custom firmware.
-2. On boot, the firmware sends an identification string over UART containing:
-   - Board name
-   - Firmware version
-   - Build timestamp
-3. The host reads and validates this identification string.
-
-### Step 2: Echo Test
-
-1. The host sends an echo command to the FPGA.
-2. The FPGA echoes the command back verbatim.
-3. The host verifies the echoed data matches exactly.
-
-### Step 3: Full Byte Range Test
-
-1. The host sends a test pattern containing all byte values from `0x00` to `0xFF` (256 bytes).
-2. The FPGA echoes each byte back.
-3. The host compares every sent byte against the received byte.
-4. This catches issues with specific bit patterns, flow control problems, or encoding errors.
-
-### Step 4: Result
-
-All three steps must pass for the test to succeed.
+1. **Prompt:** a newline must bring the `litex> ` prompt back, twice. The Arty's, NeTV2's and Acorn's designs run the LiteX BIOS. The Fomu's and TT FPGA's run a small firmware that answers with the same prompt.
+2. **Identity:** the design must say it is the UART test design for this board.
+3. **Echo:** the 95 printable ASCII characters (`0x20` to `0x7E`) are typed one at a time, and each must come back as itself. Control characters are left out: the BIOS acts on many of them (backspace, Ctrl-C, newline) instead of echoing them.
 
 ## Pass/Fail Criteria
 
 | Criterion | Pass | Fail |
 |-----------|------|------|
-| Identification string | Received correctly, matches expected board | Not received or garbled |
-| Echo test | Echoed data matches sent data exactly | Any byte mismatch |
-| Full byte range (0x00-0xFF) | 0% data loss, all 256 bytes echoed correctly | Any missing or incorrect bytes |
+| Prompt | It answers a newline | Nothing, or only an echo of what was typed |
+| Identity | The UART test design for this board | Another design, or another board's |
+| Echo | Every character comes back | Any character is lost or changed |
 
 ## Default Baud Rate
 
@@ -98,24 +78,9 @@ litex_term /dev/ttyUSBx --speed 115200
 
 Source: [litex_term](https://github.com/enjoy-digital/litex/blob/master/litex/tools/litex_term.py)
 
-### Option 2: Python pyserial
+### Option 2: the test script
 
-```python
-import serial
-
-ser = serial.Serial('/dev/ttyUSBx', 115200, timeout=2)
-
-# Read identification string
-ident = ser.readline().decode('utf-8', errors='replace')
-
-# Echo test
-test_data = bytes(range(256))  # 0x00 to 0xFF
-ser.write(test_data)
-response = ser.read(len(test_data))
-assert response == test_data, "Echo test failed"
-```
-
-Source: [pyserial documentation](https://pyserial.readthedocs.io/)
+[`test_uart.py`](../../designs/uart/host/test_uart.py). How to run it and what it prints: [the UART design's README](../../designs/uart/README.md).
 
 ## Serial Device Paths
 

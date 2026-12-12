@@ -1,18 +1,22 @@
 """Fomu EVT (iCE40UP5K): found through the Pi's GPIO header it sits on, identified by its SPI flash read over that
-header, and loaded with openFPGALoader over foboot's DFU on USB (#200).
+header, and loaded with openFPGALoader both over that header and over foboot's DFU on USB (#200, #367).
 
 The EVT plugs onto the Pi's 40-pin header (im-tomu/fomu-hardware, branch evt, tomu-fpga.sch): the iCE40's
 CRESET on GPIO27, its CDONE on GPIO17, and its SPI flash (a W25Q128JV) on the Pi's SPI0 pins, shared with the
 iCE40's configuration port. So:
 
-  * Finding it reads CDONE with pinctrl and drives nothing: high means an iCE40 on the header has loaded a
-    design. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not needed: a Fomu whose USB is
-    being analysed, or that runs a design with no USB, is still the Fomu.
+  * Finding it reads CDONE and the flash's /HOLD with pinctrl and drives nothing: both high means an iCE40 on
+    the header has loaded a design. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not
+    needed: a Fomu whose USB is being analysed, or that runs a design with no USB, is still the Fomu.
   * The check identifies it (port_facts, before any test): fomu_header_id.py holds the iCE40 in reset, reads
     the flash's JEDEC ID and 64-bit unique ID, puts every line back to an input and lets the iCE40 boot from
     its flash again, into foboot, as at power-up. That stops whatever design was running, so only the check
     does it, never finding the board or --identify. The `header` test judges what it read.
   * After the reset the check waits for foboot on USB, which the tests' DFU loads need (the `foboot` test).
+  * `header-load` loads the uart test's design into the iCE40's SRAM over the header, with no USB: openFPGALoader's
+    fomu_evt_header board holds the iCE40 in reset, clocks the design into its SPI configuration port (its SPI_SI is
+    GPIO9, the Pi's MISO, so the GPIO lines are driven one by one, not by the Pi's SPI) and checks CDONE. It writes
+    nothing to the flash, which it only puts to sleep meanwhile. The design's UART echo proves the load.
 
 A DFU load writes the design into the flash's user image, so the flash's contents are not part of the state;
 its IDs are. foboot has no USB serial number (its iSerialNumber is 0), so the label is the flash's unique ID.
@@ -27,12 +31,24 @@ import time
 from typing import ClassVar
 
 from .. import host_tests, identity
-from ..core import Problem, is_pi, pin_states, run, tail, usb_devices, usb_matching
+from ..core import (
+    Problem,
+    Terminated,
+    is_pi,
+    keep_if_stopped,
+    pin_states,
+    run,
+    stop_if_asked,
+    tail,
+    usb_devices,
+    usb_matching,
+)
 from ..testbench import TestBoard
 
-PMOD_PRE = [["rmmod", "spidev", "spi_bcm2835"]]
+SPI_PRE = [["rmmod", "spidev", "spi_bcm2835"]]  # GPIO7, its DBG_6, is the Pi's SPI0 CE1
 FOBOOT = ("1209", "5bf0")
 CRESET, CDONE = 27, 17
+FLASH_HOLD = 25  # the flash's /HOLD (SPI_IO3), which reads high on the EVT
 HEADER_GPIOS = (8, 9, 10, 11, 17, 24, 25, 27)  # the lines fomu_header_id.py takes
 HEADER_TIMEOUT = 60
 FOBOOT_WAIT = 10.0  # s for foboot to appear on USB after the reset
@@ -46,8 +62,20 @@ USB_KERNEL_RE = re.compile(r"\busb (?:usb\d+|\d+-[\d.]+)(?:-port\d+)?:")
 # The EVT's flash, U4: a Winbond W25Q128JV-IM (tomu-fpga.sch), RDID EFh 70h 18h.
 FLASH_JEDEC = "ef7018"
 FLASH_PART, FLASH_BYTES = "W25Q128JV", 16 * 1024 * 1024
+HEADER_LOAD = "header-load"  # the test that loads its design over the header (#367)
+HEADER_LOAD_TIMEOUT = 120  # s; shorter than testbench.PROGRAM_TIMEOUT, which ends a load by SIGKILL
 SAID, SAID_ERROR = "fomu-header: ", "fomu-header-error: "
 _sleep, _clock = time.sleep, time.monotonic  # the wait for foboot (tests replace them)
+
+
+def lines_left_driven(runner):
+    """What is wrong with the header's lines after a tool that drove them, in words: none may be left driven, or it
+    would fight the iCE40, which masters its flash on them when it boots."""
+    try:
+        left = pin_states(runner, HEADER_GPIOS)
+    except Problem as p:
+        return [f"whether the header's lines were left as inputs could not be read: {p.reason}"]
+    return [f"GPIO{g} was left {func}, not an input" for g, (func, _, _) in sorted(left.items()) if func != "ip"]
 
 
 def read_header(host, runner=run):
@@ -55,14 +83,12 @@ def read_header(host, runner=run):
     A Problem (an error) when it could not be run, or a line was left driven."""
     if not is_pi(host["model"]):
         raise Problem("error", "not a Raspberry Pi: there is no header to read the Fomu through")
-    rc, text = runner([sys.executable, host_tests.path("fomu_header_id.py")], HEADER_TIMEOUT)
-    faults = []
     try:
-        left = pin_states(runner, HEADER_GPIOS)
-    except Problem as p:
-        faults.append(f"whether the header's lines were left as inputs could not be read: {p.reason}")
-    else:
-        faults += [f"GPIO{g} was left {func}, not an input" for g, (func, _, _) in sorted(left.items()) if func != "ip"]
+        rc, text = runner([sys.executable, host_tests.path("fomu_header_id.py")], HEADER_TIMEOUT)
+    except Terminated:
+        keep_if_stopped(lines_left_driven(runner))
+        raise
+    faults = lines_left_driven(runner)
     said = [line[len(SAID) :] for line in text.splitlines() if line.startswith(SAID)]
     said_error = [line[len(SAID_ERROR) :] for line in text.splitlines() if line.startswith(SAID_ERROR)]
     if rc != 0 or not said:
@@ -139,6 +165,7 @@ def new_foboot(before):
             return round(_clock() - start, 1), new[0][0]
         if _clock() - start >= FOBOOT_WAIT:
             return None
+        stop_if_asked()
         _sleep(0.5)
 
 
@@ -183,14 +210,13 @@ class Fomu(TestBoard):
     title = "Fomu EVT"
     doc = "fomu-evt.md"
     usb = (FOBOOT,)
-    probes = True  # reads CDONE on the header: nothing is driven
+    probes = True
+    probe_drives = False  # it reads two lines of the header (probe)
     debug_usb: ClassVar[dict] = {("1d50", "607c"): "OpenVizsla OV3"}
     variants: ClassVar[dict] = {"evt": "evt"}
     label_fields = ("flash_uid",)  # --identify takes it from the boot report: reading it resets the FPGA
     one_per_host = True  # on the Pi's header
-    user_bus = False  # the header lines it takes (HEADER_GPIOS, CRESET, CDONE) and the UART: no GPIO2/3
-    yields_to = ("netv2",)  # GPIO17 is the NeTV2's TMS and GPIO27 its TDI: a NeTV2 found by its IDCODE explains it
-    yield_reason = "GPIO17 high is the NeTV2's TMS, not a Fomu's CDONE"
+    user_bus = True  # DBG_1 and DBG_2 of its header are GPIO2/3 (identify_pmod_pins.BOARDS["fomu"], #392)
     port = "/dev/serial0"
     flash_note = "not read back: every verify rewrites the user image by DFU; its IDs are read over the header"
     fact_tests: ClassVar[dict] = {
@@ -207,28 +233,34 @@ class Fomu(TestBoard):
             "reads": "after that reset, the Pi's USB is watched for foboot (1209:5bf0); nothing is loaded",
         },
     }
-    # Every test loads its design over DFU, which needs foboot on USB: when `foboot` did not pass, they are not run.
+    # header-load loads over the header (HEADER_LOAD); every other test loads over DFU, which needs foboot on USB:
+    # when `foboot` did not pass, they are not run.
     tests: ClassVar[dict] = {
+        # First, as it needs no foboot: with a broken USB path it still says whether the FPGA loads and runs. The
+        # uart test's design, so the load is proved by a design that answers, not by CDONE alone (#367).
+        HEADER_LOAD: {"artifact": "uart-test-fomu/kosagi_fomu_evt.bin", "script": "test_uart.py",
+                      "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "UART:",
+                      "needs": ("header",)},
         "uart": {"artifact": "uart-test-fomu/kosagi_fomu_evt.bin", "script": "test_uart.py",
-                 "args": ["--port", "{port}", "--board", "fomu", "--skip-banner"], "verify": True,
+                 "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "UART:",
                  "needs": ("foboot",)},
-        # Its firmware prints the JEDEC ID once, as it starts: the script listens from before the load (listen.py).
         # It runs after uart's design, which has no USB: before_test resets the iCE40 back into foboot first (#342),
-        # through the header, so it needs `header` to have passed too.
+        # through the header, so it needs `header` to have passed too. So does uart, after header-load's design: its
+        # before_test says so when it has not.
         "flash": {"artifact": "spiflash-test-fomu/kosagi_fomu_evt.bin", "script": "test_spiflash.py",
-                  "args": ["--port", "{port}", "--board", "fomu", "--timeout", "120"], "verify": True,
-                  "listen": True, "says": "FAIL:", "needs": ("header", "foboot")},
-        "pmod": {"artifact": "gpio-loopback-fomu-{v}/kosagi_fomu_evt.bin", "script": "test_pmod_loopback.py",
-                 "args": ["--board", "fomu"], "pre": PMOD_PRE, "needs": ("foboot",)},
-        # The Pmod pin-ID scan, -debug only (#202: it cannot pass on the EVT). Its `wiring` is derived (derives).
+                  "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "SPIFLASH:",
+                  "needs": ("header", "foboot")},
+        # The six DBG lines of its header, against identify_pmod_pins.BOARDS["fomu"]; -debug only. The EVT's Pmod
+        # pads reach no Pi pin, so it has no Pmod test (#202). Its `wiring` is derived (derives).
         "pmod-pin-id": {"artifact": "pmod-pin-id-fomu-{v}/kosagi_fomu_evt.bin", "script": "identify_pmod_pins.py",
-                   "args": [], "pre": PMOD_PRE, "needs": ("foboot",)},
+                        "args": ["--board", "fomu"], "pre": SPI_PRE, "inputs": (2, 3, 4, 7, 18, 22),
+                        "needs": ("foboot",)},
     }  # fmt: skip
     closing_test = "foboot-after"
     # what the closing step runs, for docs/verify/checks.md (finish() below)
     closing_runs = (
-        "the last step, after every test, only when header and foboot passed: the iCE40 is reset through the header "
-        "back into foboot"
+        "the last step, after every test, only when header passed and a design was loaded: the iCE40 is reset through "
+        "the header back into foboot"
     )
     # It sits on the Pi's header: its wiring is the header and uart tests' (checks.derive).
     derives: ClassVar[dict] = {
@@ -238,28 +270,48 @@ class Fomu(TestBoard):
     abouts: ClassVar[dict] = {
         "header": "over the Pi's header: CDONE, the iCE40 held in reset, the SPI flash's JEDEC and unique IDs",
         "foboot": "foboot, its USB DFU bootloader, enumerates again after the reset",
+        "header-load": "a design loaded into the iCE40 over the Pi's header, with no USB, echoes text back over UART",
         "uart": "a design loaded over DFU echoes printable text back over the header's UART",
         "flash": "a test design loaded over DFU reads the SPI flash's JEDEC ID: the EVT's W25Q128JV (ef7018)",
         "foboot-after": "the closing reset brings foboot back on USB, so the next user can load a design",
-        "pmod": "the Pmod loopback wiring reads back (-debug only)",
-        "pmod-pin-id": "the Pmod pin-ID scan (-debug only: it cannot pass on the EVT, #202)",
+        "pmod-pin-id": "each of the six DBG lines on the Pi's header sends its iCE40 pin's number (-debug only)",
     }
     cannot: ClassVar[dict] = {
         "evt": {
-            "jtag": "the iCE40UP5K has no JTAG port: the Fomu is loaded over USB DFU, by foboot",
+            "jtag": "the iCE40UP5K has no JTAG port: it is loaded over the Pi's header by SPI (header-load), and over "
+            "USB by foboot",
             "ddr": "the Fomu EVT has no DRAM",
             "ethernet": "the Fomu EVT has no Ethernet",
         }
     }
 
     def probe(self, host, runner=run):
-        """A Fomu on the header: CDONE (GPIO17) high, read with pinctrl, which drives nothing. GPIO17 is also the
-        NeTV2's TMS (and GPIO27 its TDI): on a host with both boards' packages, a NeTV2 whose TMS reads high would
-        be taken for a Fomu too, and fail its `header` test (CDONE does not fall, so its bus is never driven)."""
+        """A Fomu on the header: CDONE (GPIO17) and its flash's /HOLD (GPIO25) both high, read with pinctrl, which
+        drives nothing. CDONE alone is not enough: GPIO17 is also the NeTV2's TMS, which reads high, so a NeTV2
+        that does not answer on JTAG was taken for a Fomu (#313). GPIO25 is Pi pin 22, beyond the NeTV2's 20-pin
+        header, so there it reads the Pi's own pull-down; with the Pi's pull-up on, it says nothing.
+
+        A Fomu whose design holds /HOLD low is not found this way, nor is one with no design running."""
         if not is_pi(host["model"]):
             return []
-        cdone = pin_states(runner, (CDONE,))[CDONE]
-        if cdone[0] != "ip" or cdone[2] != "hi":
+        lines = pin_states(runner, (CDONE, FLASH_HOLD))
+        func, _, level = lines[CDONE]
+        if func != "ip" or level != "hi":
+            return []
+        func, pull, level = lines[FLASH_HOLD]
+        if func != "ip":
+            why = "is driven by the Pi"
+        elif level not in ("hi", "lo"):
+            why = "has no level pinctrl could read"
+        elif level == "lo":
+            why = "is low"
+        elif pull == "pu":
+            why = "is pulled high by the Pi itself, so it says nothing"
+        else:
+            why = None
+        if why:
+            host["not_taken"] = (f"GPIO{CDONE} is high as a Fomu's CDONE is, but GPIO{FLASH_HOLD}, its flash's "
+                                 f"/HOLD, {why}")  # fmt: skip
             return []
         return [{"variant": "evt", "cdone": "hi"}]
 
@@ -304,8 +356,9 @@ class Fomu(TestBoard):
     def finish(self, variant, host, found, report, runner=run):
         """#135: the tests leave a design with no USB running, so the next user could not load one over DFU until
         the Fomu was power-cycled. The check ends by resetting the iCE40 through the header (reset_to_foboot) and
-        fails loud if foboot does not come back. Only when `header` and `foboot` both passed: the reset drives
-        CRESET and SPI0, which must be a Fomu's, and without foboot no design was loaded (the tests need it).
+        fails loud if foboot does not come back. Only when `header` passed, since the reset drives CRESET and SPI0,
+        which must be a Fomu's, and a design was loaded: without foboot that is header-load's alone (#367), and
+        the reset then puts the iCE40 back on its flash's design and says again that foboot did not enumerate.
         Tests asked for by name run without the fact tests, so the header is not known to be a Fomu's: no reset
         then (the safe default), and the report says how to put foboot back."""
         results = {t["test"]: t["result"] for t in report["tests"]}
@@ -313,8 +366,8 @@ class Fomu(TestBoard):
             if any(t["test"] in self.tests for t in report["tests"]):
                 report.setdefault("warnings", []).append(self.by_name_note)
             return None
-        if results["header"] != "pass" or results.get("foboot") != "pass":
-            report.setdefault("not_run", {})[self.closing_test] = "it needs header and foboot to pass first"
+        if results["header"] != "pass":
+            report.setdefault("not_run", {})[self.closing_test] = "it needs header to pass first"
             return None
         return self.reset_to_foboot(host, runner)
 
@@ -323,7 +376,10 @@ class Fomu(TestBoard):
         device. Before each test after the first that loaded a design, the iCE40 is reset back into foboot through
         the header (reset_to_foboot, as at the end of the check), only when `header` and `foboot` passed in this
         check: the reset drives CRESET and SPI0, which must be a Fomu's. A reset that does not bring foboot back is
-        that test's result, with the reason."""
+        that test's result, with the reason. A load over the header needs no foboot, so nothing is done before it:
+        openFPGALoader resets the iCE40 itself, and drives the bus only once CDONE has fallen."""
+        if test == HEADER_LOAD:
+            return None
         if not any(t["test"] in self.tests for t in report["tests"]):
             return None
         entry = {"test": test, "bitstream": self.artifact(test, variant)}
@@ -338,6 +394,23 @@ class Fomu(TestBoard):
             return None
         return {**entry, "result": reset["result"], "output": reset["output"],
                 "reason": f"the reset back into foboot before it: {reset['reason']}"}  # fmt: skip
+
+    def run_test(self, test, variant, host, images, manifest, runner=run):
+        """As every board's, and after a load over the header each of its lines is checked to be an input again."""
+        try:
+            entry = super().run_test(test, variant, host, images, manifest, runner)
+        except Terminated:  # stopped in the load or its test: the report of that says what was left driven
+            keep_if_stopped(self.left_by_load(test, runner))
+            raise
+        faults = self.left_by_load(test, runner)
+        if not faults:
+            return entry
+        said = [entry["reason"]] if "reason" in entry else []
+        return {**entry, "result": "error", "reason": "; ".join([*said, *faults])}
+
+    def left_by_load(self, test, runner=run):
+        """After a load over the header: which of its lines the Pi still drives (fpgas-fomu-debug asks too)."""
+        return lines_left_driven(runner) if test == HEADER_LOAD else []
 
     def reset_to_foboot(self, host, runner=None):
         """Reset the iCE40 through the header with fomu_header_id.py (the same safe reset as before the tests, every
@@ -378,6 +451,12 @@ class Fomu(TestBoard):
         return {**super().identity(found), **{k: found[k] for k in ("flash_jedec", "flash_uid") if k in found}}
 
     def program_argv(self, bitstream, host, test):
+        """A load over the header is ended by SIGTERM, not by the SIGKILL of run()'s own timeout: openFPGALoader
+        gives the header's lines back on SIGTERM, and leaves them driven and the iCE40 in reset on SIGKILL (its
+        doc/vendors/lattice.rst)."""
+        if test == HEADER_LOAD:
+            return ["timeout", "--foreground", "--kill-after=30", str(HEADER_LOAD_TIMEOUT),
+                    "openFPGALoader", "-b", "fomu_evt_header", bitstream]  # fmt: skip
         return ["openFPGALoader", "-b", "fomu", bitstream]
 
 

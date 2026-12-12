@@ -28,11 +28,11 @@ class Arty(TestBoard):
     jtag_loads_7_series = True  # openFPGALoader's `done` line says whether it loaded (#300)
     tests: ClassVar[dict] = {
         "uart": {"artifact": "uart-test-arty/digilent_arty.bit", "script": "test_uart.py",
-                 "args": ["--port", "{port}", "--board", "arty"], "verify": True},
+                 "args": ["--port", "{port}", "--board", "arty"], "verify": True, "says": "UART:"},
         "ddr": {"artifact": "ddr-test-arty/digilent_arty.bit", "script": "test_ddr.py",
-                "args": ["--port", "{port}", "--board", "arty"], "verify": True},
+                "args": ["--port", "{port}", "--board", "arty"], "verify": True, "says": "DDR:"},
         "flash": {"artifact": "spiflash-test-arty/digilent_arty.bit", "script": "test_spiflash.py",
-                     "args": ["--port", "{port}", "--board", "arty"], "verify": True},
+                     "args": ["--port", "{port}", "--board", "arty"], "verify": True, "says": "SPIFLASH:"},
         # The Pi's USB Ethernet adapter cabled to the Arty's RJ45 (a Pi 4's own port is on-board, not USB).
         "ethernet": {"artifact": "ethernet-test-arty-{v}/digilent_arty.bit", "script": "test_ethernet.py",
                      "args": ["--board", "arty", "--uart-port", "{port}"], "verify": True, "says": "ETHERNET:"},
@@ -46,13 +46,11 @@ class Arty(TestBoard):
 
     abouts: ClassVar[dict] = {
         "jtag": "over its FT2232H, the JTAG IDCODE is an XC7A35T's and the device DNA reads",
-        "uart": "the UART test design's BIOS banner arrives and printable text echoes back",
-        "ddr": "the LiteX BIOS calibrates the DDR3 and its memory test passes",
+        "uart": "the UART test design answers at its prompt and every printable character echoes back",
+        "ddr": "the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass",
         "flash": "a test design reads the SPI flash's JEDEC ID",
         "ethernet": "the design answers ARP and ping through the Pi's USB Ethernet adapter cabled to its RJ45",
-        "wiring": (
-            "each Pmod HAT wire but the six on the shared JA/JB pins carries the FPGA pin the cabling map puts there"
-        ),
+        "wiring": "each of the 24 Pmod HAT wires carries the FPGA pin the cabling map puts there",
         "pmod": "the Pmod loopback wiring reads back (-debug only)",
     }
 

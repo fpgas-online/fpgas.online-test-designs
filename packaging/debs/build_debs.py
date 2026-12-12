@@ -66,24 +66,31 @@ TT_OPENFPGALOADER = (
     "openfpgaloader-fpgasonline (>= 1.1.1+fpgasonline.0.0.post105~) | "
     "openfpgaloader-fpgasonline-git (>= 1.1.1.post182+fpgasonline.0.0.post105~)"
 )
+# The Fomu's header-load is openFPGALoader's fomu_evt_header board (an iCE40 loaded over the Pi's GPIO lines), which
+# only fpgas.online's builds have, from the first built from the fork's branches (fpga-tools #20, #23).
+FOMU_OPENFPGALOADER = (
+    "openfpgaloader-fpgasonline (>= 1.1.1+fpgasonline.0.0.post140~) | "
+    "openfpgaloader-fpgasonline-git (>= 1.1.1.post182+fpgasonline.0.0.post140~)"
+)
 ETHERNET = ["iproute2", "iputils-ping", "iputils-arping | arping"]  # no sudo: the test asks to be run as root
 # What each board's verify needs, and nothing it does not. Every test the boot check runs needs its tools here,
 # not in -debug (only Suggested): the Arty's Ethernet test and the Arty's and TT's Pmod pin-ID scan (GPIO reads),
-# and the Acorn's P1 JTAG probe (openFPGALoader, then pinctrl to release the pins) and P2 UART read (pyserial).
+# the Fomu's header (GPIO reads and its reset), and the Acorn's P1 JTAG probe (openFPGALoader, then pinctrl to release
+# the pins) and P2 UART read (pyserial).
 # The Acorn reads its setup's wiring and figures from TOML (tomllib: Python 3.11).
 TOOLS_DEPENDS = {
     "acorn": ["python3 (>= 3.11)", OPENFPGALOADER, "python3-serial"],
     "arty": ["python3-serial", OPENFPGALOADER, "python3-libgpiod", *ETHERNET],
     "netv2": ["python3-serial", OPENFPGALOADER, "openocd"],
-    "fomu": ["python3-serial", OPENFPGALOADER],
+    "fomu": ["python3-serial", "python3-libgpiod", FOMU_OPENFPGALOADER],
     "tt": ["python3-serial", "python3-libgpiod", TT_OPENFPGALOADER],
 }
 # mpremote: in trixie, but only bookworm-backports has it for bookworm. pinctrl (releases the Acorn's and the
-# NeTV2's JTAG pins after their scans; puts back the UART/I2C/SPI functions the PMOD HAT scan takes): Raspberry
-# Pi OS's raspi-utils-core, not in Debian, so not a Depends.
+# NeTV2's JTAG pins after their scans; reads the Fomu's header; puts back the functions the PMOD HAT scan takes):
+# Raspberry Pi OS's raspi-utils-core, not in Debian, so not a Depends.
 PINCTRL = "raspi-utils-core"
 TOOLS_RECOMMENDS = {"tt": ["micropython-mpremote", PINCTRL], "acorn": [PINCTRL], "arty": [PINCTRL],
-                    "netv2": [PINCTRL]}  # fmt: skip
+                    "netv2": [PINCTRL], "fomu": [PINCTRL]}  # fmt: skip
 # What fpgas-<b>-debug needs on top: the Acorn's conversion from SQRL's factory image loads a .bit over JTAG,
 # and fpgas-acorn-flash --uart talks UARTBone; the PMOD tests read GPIOs; the Ethernet test configures a link.
 DEBUG_DEPENDS = {

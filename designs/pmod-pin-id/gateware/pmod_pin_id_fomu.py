@@ -1,13 +1,11 @@
 #!/usr/bin/env python3
-"""PMOD pin identification design for Kosagi Fomu EVT.
+"""Pin identification design for the Kosagi Fomu EVT, on the Pi's header.
 
-Each of the 8 half-PMOD data pins (pmoda_n + pmodb_n) continuously
-transmits its FPGA pin number (e.g. "28\\r\\n") as 1200-baud 8N1 UART.
-Connect any RPi GPIO to any PMOD pin and decode the name to determine
-the cable mapping.
-
-Pin names are extracted from the LiteX platform's connector definitions,
-so the output matches the iCE40 package pin numbers exactly.
+The EVT plugs onto the Pi's 40-pin header. Each of the six DBG lines that join
+the iCE40 to it (the platform's `dbg` connector) continuously transmits its
+iCE40 package pin number (e.g. "20\\r\\n") as 1200-baud 8N1 UART, for
+identify_pmod_pins.py --board fomu to read. The board's Pmod pads reach no Pi
+pin, so they are not driven (#202).
 
 No CPU, no firmware. Pure gateware.
 """
@@ -27,7 +25,7 @@ import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
 from designs._shared.build_helpers import board_dir, flow_suffix
 from designs._shared.platform_fixups import require_timing
 
-CONNECTORS = ["pmoda_n", "pmodb_n"]
+CONNECTORS = ["dbg"]
 
 BAUD_RATE = 1200
 SYS_CLK_FREQ = 48e6
@@ -37,7 +35,7 @@ def build_pin_list(platform):
     """Build list of (resource_pin, label) using FPGA pin names from platform.
 
     Extracts pin names from the platform's connector table so the
-    transmitted label is the actual iCE40 package pin number (e.g. "28").
+    transmitted label is the actual iCE40 package pin number (e.g. "20").
     """
     pins = []
     for connector_name in CONNECTORS:
@@ -72,7 +70,7 @@ class PMODPinIdentifier(Module):
 
 
 def design(toolchain="icestorm"):
-    """The platform with one output per Pmod pin, the pin list and the module: everything main() builds but the
+    """The platform with one output per DBG line, the pin list and the module: everything main() builds but the
     build. tests/test_pmod_pin_id_elaborate.py elaborates it without a toolchain."""
     platform = Platform(toolchain=toolchain)
     pin_list = build_pin_list(platform)
@@ -84,14 +82,14 @@ def design(toolchain="icestorm"):
 
 def main():
     import argparse
-    parser = argparse.ArgumentParser(description="PMOD Pin Identification for Fomu EVT")
+    parser = argparse.ArgumentParser(description="Pin Identification for the Fomu EVT")
     parser.add_argument("--build", action="store_true")
     args = parser.parse_args()
 
     platform, pin_list, module = design()
 
     # Print the pin mapping for reference
-    print(f"PMOD Pin ID: {len(pin_list)} pins")
+    print(f"Pin ID: {len(pin_list)} pins")
     for resource_pin, label in pin_list:
         print(f"  {resource_pin:12s} -> {label.strip()!r}")
 

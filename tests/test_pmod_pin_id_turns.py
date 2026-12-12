@@ -24,6 +24,7 @@ def _load(name):
 
 pin_id = _load("pmod_pin_id")
 tt = _load("pmod_pin_id_tt")
+arty = _load("pmod_pin_id_arty")
 
 DIV = 4  # clock cycles to a bit
 
@@ -115,3 +116,61 @@ def test_only_the_six_wires_that_share_a_pi_gpio_take_turns_and_the_two_ends_of_
     # the pin numbers the host expects on GPIO10, 9 and 11 (identify_pmod_pins.BOARDS["tt"])
     assert [labels[f"tt_input:{i}"].strip() for i in (1, 2, 3)] == ["19", "18", "21"]
     assert [labels[f"tt_bidir:{i}"].strip() for i in (1, 2, 3)] == ["4", "3", "6"]
+
+
+# -- the Arty: each Pmod in its own turn (#272) -----------------------------------------------------------------
+
+
+def _host():
+    path = GATEWARE.parent / "host/identify_pmod_pins.py"
+    spec = importlib.util.spec_from_file_location("identify_pmod_pins", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_every_pin_of_an_arty_pmod_sends_in_the_turn_of_its_pmod():
+    """Whichever Pmods are cabled to HAT JA and JB, and either way round, the pins that meet on GPIO10, 9 and 11 are
+    in different turns: pins 7-10 too, which a ribbon turned over puts where pins 1-4 belong."""
+    _platform, pins, _module = arty.design()
+    turns = [arty.turn_of(resource) for resource, _label in pins]
+    assert [resource.split(":")[0] for resource, _label in pins] == [c for c in arty.CONNECTORS for _ in range(8)]
+    assert turns == [0] * 8 + [1] * 8 + [2] * 8 + [3] * 8
+    assert max(len(label) for _resource, label in pins) * 11 / arty.BAUD_RATE < arty.GAP_S  # no label outlasts a gap
+    host = _host()
+    listened, listen_s = host.board_turns("arty")
+    assert listened == {gpio for port in host.PMOD_HAT_PORTS.values() for gpio in port}
+    assert listen_s >= arty.CYCLE_S + arty.TURN_S  # a whole turn of each, from any start
+
+
+def test_the_scanner_hears_both_arty_pins_on_a_shared_wire_for_every_pair_of_pmods():
+    """The design's own turns and senders, simulated; every two Pmods put on one wire, as the Pmod HAT does; what
+    the Pi's pull-up and the two pads give is decoded by the scanner itself, from several starts in the cycle."""
+    host = _host()
+    clock = 6000  # Hz: 5 cycles a bit, 6 a millisecond
+    turns = tt.Turns(clock // 1000, int(arty.TURN_S * 1000), int(arty.GAP_S * 1000), groups=4)
+    labels = ["B11\r\n", "E16\r\n", "U12\r\n", "D3\r\n"]  # each Pmod's ball that lands on a HAT pin 2
+    senders = [pin_id.UARTTxIdentifier(Signal(), label, clock, run=run) for label, run in zip(labels, turns.run)]
+    for i, tx in enumerate(senders):
+        setattr(turns.submodules, f"tx{i}", tx)
+    listen = int(host.BOARDS["arty"]["listen_s"] * clock)
+    samples = []
+
+    def bench():
+        for _ in range(listen + int(arty.CYCLE_S * clock)):
+            yield
+            row = []
+            for tx in senders:
+                row.append((yield tx.pin) if (yield tx.sending) else None)
+            samples.append(row)
+
+    run_simulation(turns, bench())
+    assert all(sum(level is not None for level in row) <= 1 for row in samples), "two senders at once"
+    for a in range(4):
+        for b in range(a + 1, 4):
+            wire = [next((row[i] for i in (a, b) if row[i] is not None), 1) for row in samples]
+            for start in range(0, int(arty.CYCLE_S * clock), 1700):
+                heard = wire[start : start + listen]
+                edges = [(heard[i], i * 10**9 // clock) for i in range(1, len(heard)) if heard[i] != heard[i - 1]]
+                got = host.labels_from_frames(host.decode_edges(edges, max_start_candidates=24))
+                assert got == tuple(sorted(labels[i].strip() for i in (a, b))), (a, b, start)

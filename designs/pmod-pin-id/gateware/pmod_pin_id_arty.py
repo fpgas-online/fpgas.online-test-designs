@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """PMOD pin identification design for Digilent Arty A7.
 
-Each of the 32 PMOD data pins continuously transmits its FPGA pin name
+Each of the 32 PMOD data pins transmits its FPGA pin name
 (e.g. "G13\\r\\n") as 1200-baud 8N1 UART. Connect any RPi GPIO to
 any PMOD pin and decode the name to determine the cable mapping.
 
 Pin names are extracted from the LiteX platform's connector definitions,
 so the output matches the FPGA package ball names exactly.
+
+The four Pmods take turns (#272). The Digilent Pmod HAT joins its JA pins 2-4 and JB pins 2-4 on the same three
+Raspberry Pi GPIOs (10, 9, 11), so two Arty pins end on each of those, and two senders there at once collide.
+Which two depends on the cabling, and the fleet's differs: so every Pmod has a turn of its own, in which its
+eight pins send for TURN_S while the other three Pmods are high impedance; then nobody drives for GAP_S. All
+eight, not only pins 2-4: a ribbon turned over puts pins 7-10 where pins 1-4 belong.
 
 No CPU, no firmware. Pure gateware.
 """
@@ -20,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 from litex.build.generic_platform import IOStandard, Pins
 from litex_boards.platforms.digilent_arty import Platform
 from migen import *
-from pmod_pin_id import UARTTxIdentifier
+from pmod_pin_id import Turns, UARTTxIdentifier
 
 import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
 from designs._shared.build_helpers import board_dir, flow_suffix
@@ -32,6 +38,13 @@ CONNECTORS = ["pmoda", "pmodb", "pmodc", "pmodd"]
 
 BAUD_RATE = 1200
 SYS_CLK_FREQ = 100e6
+
+# A turn is at least five labels ("G13\r\n" is 5 characters, 46 ms at 1200 baud with the idle bit between
+# characters). The gap is longer than a label, so the Pmod whose turn ended has finished its last label, and
+# released its pins, before the next one starts.
+TURN_S = 0.3
+GAP_S = 0.1
+CYCLE_S = len(CONNECTORS) * (TURN_S + GAP_S)
 
 
 def build_pin_list(platform):
@@ -51,6 +64,11 @@ def build_pin_list(platform):
     return pins
 
 
+def turn_of(resource_pin):
+    """Whose turn a pin sends in: its Pmod's place in CONNECTORS."""
+    return CONNECTORS.index(resource_pin.split(":")[0])
+
+
 def build_io_extensions(pin_list):
     """Build IO extensions: one single-bit output per pin."""
     return [
@@ -61,10 +79,17 @@ def build_io_extensions(pin_list):
 
 class PMODPinIdentifier(Module):
     def __init__(self, platform, pin_list):
-        for i, (_resource_pin, label) in enumerate(pin_list):
+        self.submodules.turns = turns = Turns(int(SYS_CLK_FREQ // 1000), int(TURN_S * 1000), int(GAP_S * 1000),
+                                              groups=len(CONNECTORS))  # fmt: skip
+        for i, (resource_pin, label) in enumerate(pin_list):
             pin = platform.request(f"pin_id_{i}")
-            tx = UARTTxIdentifier(pin, label, int(SYS_CLK_FREQ), baud=BAUD_RATE)
+            # Driven only while this pin sends a label, in its Pmod's turn.
+            pad = TSTriple()
+            self.specials += pad.get_tristate(pin)
+            tx = UARTTxIdentifier(pad.o, label, int(SYS_CLK_FREQ), baud=BAUD_RATE,
+                                  run=turns.run[turn_of(resource_pin)])
             self.submodules += tx
+            self.comb += pad.oe.eq(tx.sending)
 
 
 def design(variant="a7-35", toolchain="openxc7"):

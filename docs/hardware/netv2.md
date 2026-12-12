@@ -54,13 +54,13 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | System clock         | 50 MHz (pin J19, LVCMOS33)                        |
 | DDR3 SDRAM           | 512 MB (32-bit wide, 4 byte lanes)                |
 | Ethernet             | RMII PHY, 100Base-T (independent of host network) |
-| HDMI                 | 2x HDMI In + 2x HDMI Out (TMDS_33)                |
+| HDMI                 | 2x HDMI In + 2x HDMI Out (TMDS_33). The second output is a micro (Type D) socket, the other three are Type A |
 | PCIe                 | x1 / x2 / x4                                      |
-| SD Card              | Full-size SD slot (SPI and 4-bit modes)           |
+| SD Card              | micro-SD slot (SPI and 4-bit modes)               |
 | SPI Flash            | Quad SPI                                          |
 | User LEDs            | 6 (M21, N20, L21, AA21, R19, M16)                 |
 
-Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
+Sources: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py), and for the HDMI and card sockets the maker's layout, `netv2mvp-pvt1b.PCBDOC` in [netv2-mainboard](https://github.com/AlphamaxMedia/netv2-mainboard)
 
 ## FPGA Device Variants
 
@@ -105,6 +105,8 @@ The NeTV2 JTAG interface is directly wired to specific Raspberry Pi GPIO pins. T
 openFPGALoader is the primary tool for programming the NeTV2. It supports multiple JTAG transports over the same GPIO wiring.
 
 The boot check itself loads with OpenOCD on a Raspberry Pi 3 or 4, and with openFPGALoader's `rp1pio` cable on a Raspberry Pi 5 ([what the NeTV2 check does](../verify/tests.md#the-netv2-check-at-boot)). The openFPGALoader commands below are for loading by hand.
+
+**On a Raspberry Pi 5, first run `lspci -d 10ee:`.** If it prints a line, the FPGA is on the Pi's PCIe bus, and loading any design under it can crash the Pi. [Detach it first](https://docs.fpgas.online/en/latest/boards/netv2/setup/load-pi-5.html) (steps 1 and 2). The boot check and `fpgas-netv2-debug` refuse to load then.
 
 #### RPi 3B+ (GPIO bitbang)
 
@@ -162,7 +164,7 @@ This is tracked in the openFPGALoader fork: [mithro/openFPGALoader (feature/rp1-
 | FPGA TX | E14      | GPIO15 (RXD) | Pin 10         | LVCMOS33     |
 | FPGA RX | E13      | GPIO14 (TXD) | Pin 8          | LVCMOS33     |
 
-The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On the RPi, this serial port is available as `/dev/ttyAMA0` or `/dev/serial0`.
+The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On a Pi 5 set up with `dtoverlay=uart0-pi5`, and on a Pi 3 or 4 with Bluetooth off, this serial port is `/dev/ttyAMA0`. On a Pi 3 or 4 with Bluetooth on it is `/dev/ttyS0`, and `/dev/ttyAMA0` is the Bluetooth chip's. `fpgas-verify` takes the right one by itself: `/dev/ttyS0` when `/dev/serial0` points to it. With no `/dev/serial0` at all the Pi's serial port is off (`enable_uart=1` in `config.txt` turns it on), and the `uart` test then fails whatever the board does.
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 
@@ -177,7 +179,9 @@ These auxiliary pins on the PCIe connector provide a second serial channel. They
 
 ## DDR3 SDRAM
 
-- Capacity: 512 MB (32-bit wide bus, 4 byte lanes)
+- Capacity: 512 MiB (32-bit wide bus, 4 byte lanes): two 2 Gbit, 16-bit chips. LiteDRAM module
+  `K4B2G1646F` (14 row address bits, as the board routes A[13:0]); a 4 Gbit module such as
+  `MT41K256M16` builds a 1 GiB SoC whose top half is the bottom half again
 - I/O Standard: SSTL15_R (1.5V)
 
 | Signal        | FPGA Pins                                      |

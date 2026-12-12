@@ -54,7 +54,7 @@ class BaseSoC(SoCCore):
         kwargs["uart_name"] = "serial"
         # BIOS lives in EBR-based ROM (initialized via bitstream).
         # SPRAM is used for SRAM/main_ram only (cannot be initialized).
-        kwargs["integrated_rom_size"]  = 1*kB   # Custom firmware is <200 bytes
+        kwargs["integrated_rom_size"]  = 1*kB   # ice40_firmware.py's firmware fits
         kwargs["integrated_sram_size"] = 0
         # Use VexRiscv "minimal" variant: smallest footprint for iCE40.
         kwargs.setdefault("cpu_variant", "minimal")

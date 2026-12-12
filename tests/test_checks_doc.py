@@ -132,3 +132,10 @@ def test_a_common_failures_row_naming_a_check_the_page_lacks_stops_the_generator
     monkeypatch.setattr(gen, "FAILURES", tmp_path / "common-failures.md")
     with pytest.raises(gen.GapError, match="'jtagg', which has no section here"):
         gen.page()
+
+
+def test_no_common_failures_row_names_a_check_in_a_form_the_generator_passes_over():
+    """`header error` with no colon is no message: the row was then in no check's section, and nothing said so."""
+    messages = "\n".join(re.findall(r"^\| (.*?) \| ", gen.FAILURES.read_text(), re.M))  # each row's first cell
+    for check in re.findall(r"`([a-z0-9-]+) (?:fail|error)`", messages):
+        assert check not in headings(), f"write `{check} error: <message>`, as the report says it"

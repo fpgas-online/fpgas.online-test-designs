@@ -31,7 +31,8 @@ ls -l /etc/apt/keyrings/apt.gpg
 
 **2.** Add the fpgas.online-fpga-tools repository, before installing. On bookworm every board needs it: Debian
 bookworm's openFPGALoader cannot read the device DNA. On any release the TT FPGA board needs it, since only its
-build has the `tt_fpga` board that loads the demo board's FPGA, and so does a NeTV2 on a Raspberry Pi 5, since only
+build has the `tt_fpga` board that loads the demo board's FPGA; so does the Fomu EVT, since only its build has the
+`fomu_evt_header` board that loads the Fomu over the Pi's header; and so does a NeTV2 on a Raspberry Pi 5, since only
 its build has the `rp1pio` cable. On 32-bit Raspberry Pi OS (`ID=raspbian`) the suite is
 `raspbian-<release>`, which is built for every Pi down to the Pi 1 and Zero.
 
@@ -39,8 +40,8 @@ As in step 1, the step is safe to run again. Its last line lists the key: `fpgas
 1.2 kB (1174 bytes). If it is missing or its size is far from that, run the `curl` line again.
 
 ```bash
-# fpgas.online's openFPGALoader; add it before installing. A NeTV2 on a Pi 5 needs it. Elsewhere Debian's own
-# works from 0.13.0 on (trixie), but bookworm's (0.10.0) is too old: it cannot read the device DNA.
+# fpgas.online's openFPGALoader; add it before installing. A TT FPGA board, a Fomu EVT and a NeTV2 on a Pi 5 need
+# it. Elsewhere Debian's own works from 0.13.0 on (trixie), but bookworm's (0.10.0) is too old: it cannot read the device DNA.
 sudo curl -fsSL --remove-on-error -o /etc/apt/keyrings/fpgas.online-fpga-tools.gpg \
   https://fpgas.online/fpgas.online-fpga-tools/fpgas.online-fpga-tools.gpg
 echo "deb [signed-by=/etc/apt/keyrings/fpgas.online-fpga-tools.gpg] https://fpgas.online/fpgas.online-fpga-tools/$(. /etc/os-release; if [ "$ID" = raspbian ]; then echo "raspbian-$VERSION_CODENAME"; else echo "$VERSION_CODENAME"; fi)/ ./" \
@@ -94,7 +95,7 @@ Where step 2 applies, `dpkg -l 'openfpgaloader*'` lists `openfpgaloader-fpgasonl
   (step 1 for `apt.fpgas.online`, step 2 for `fpgas.online-fpga-tools`), check its `ls` line, then run step 3.
 - `apt` cannot find a package: the repository line of step 1 is missing, or step 3 was not run after it.
 - On bookworm, `apt` reports an unmet dependency on `openfpgaloader (>= 0.13.0)`, or on any release
-  `fpgas-online-tt-fpga-tools` reports one on `openfpgaloader-fpgasonline`: step 2 was not done. Do steps 2 and 3,
+  `fpgas-online-tt-fpga-tools` or `fpgas-online-fomu-tools` reports one on `openfpgaloader-fpgasonline`: step 2 was not done. Do steps 2 and 3,
   then step 4 again.
 - On trixie, Debian's own openFPGALoader was installed because step 2 came after step 4; it does not have the
   `rp1pio` cable a NeTV2 on a Raspberry Pi 5 needs. Run step 3, then
@@ -110,7 +111,7 @@ Where step 2 applies, `dpkg -l 'openfpgaloader*'` lists `openfpgaloader-fpgasonl
 * `fpgas-online-<board>-debug` adds `fpgas-<board>-debug` and the tools for the tests the boot check skips.
 * Installing does not run the check. It runs at the next boot, or when you run it.
 * The packages are `Architecture: all`. On bookworm every board's packages, and on any release the TT FPGA
-  board's, need openFPGALoader from the fpga-tools repository. It is built for arm64 and armhf only, so those
+  board's and the Fomu's, need openFPGALoader from the fpga-tools repository. It is built for arm64 and armhf only, so those
   packages do not install on x86. The NeTV2
   and the Acorn need a Pi's GPIO header, and so does the Fomu EVT, which sits on it; the Arty and TT FPGA board
   need only USB.
@@ -131,7 +132,7 @@ Where step 2 applies, `dpkg -l 'openfpgaloader*'` lists `openfpgaloader-fpgasonl
 
 The tools package depends on one exact bitstreams version. Which release that is comes from [`packaging/acorn-pcie/release.toml`](../../packaging/acorn-pcie/release.toml), and a new release reaches hosts only when a reviewed PR moves that pin. Every package is built, and its install rules are checked in clean Debian bookworm and trixie, by [`collect-bitstreams.yml`](../../.github/workflows/collect-bitstreams.yml).
 
-`fpgas-online-acorn-debug` adds `fpgas-acorn-debug`. It brings openFPGALoader for loading the `.bit` over GPIO JTAG, which is how a card still on the image it was sold with is converted, and `python3-serial` for `fpgas-acorn-flash --uart`.
+`fpgas-online-acorn-debug` adds `fpgas-acorn-debug`. It brings openFPGALoader for loading the `.bit` over GPIO JTAG, which is how a card still on the image it was sold with is converted (this does not work on a CLE-101: [test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)), and `python3-serial` for `fpgas-acorn-flash --uart`.
 
 The [fpgas.online-fpga-tools repository](https://github.com/fpgas-online/fpgas.online-fpga-tools#debian-packages-bookworm-trixie-sid-arm64-armhf) has the fpgas.online openFPGALoader build, with the RP1 PIO JTAG cable and SPI flash info. Add it **before** installing. Otherwise apt installs Debian's own package (bookworm 0.10.0, trixie 0.13.1). Adding the repository afterwards does not replace it: run `sudo apt install openfpgaloader-fpgasonline` to switch.
 
@@ -162,7 +163,7 @@ On a Raspberry Pi 5 the [fpgas.online-fpga-tools repository](https://github.com/
 | Package | Installs |
 |---------|----------|
 | `fpgas-online-fomu` | installs everything below to check a Fomu, and turns the boot check (`fpgas-verify.service`) on for it |
-| `fpgas-online-fomu-tools` | the Fomu's module of `fpgas_online_verify`, and `fpgas-fomu-verify`; with `python3-serial` and openFPGALoader |
+| `fpgas-online-fomu-tools` | the Fomu's module of `fpgas_online_verify`, and `fpgas-fomu-verify`; with `python3-serial`, `python3-libgpiod` (the `header` test) and fpgas.online's openFPGALoader (`openfpgaloader-fpgasonline` or `-git`, from the build of 17 Oct 2026 on: the `fomu_evt_header` board); recommends `raspi-utils-core` (`pinctrl`, with which the Fomu is found) |
 | `fpgas-online-fomu-bitstreams` | the test bitstreams built by the same commit's CI, in `/usr/share/fpgas-online/fomu/bitstreams/` |
 | `fpgas-online-verify` | `fpgas-verify`, the unit, and the host test scripts |
 

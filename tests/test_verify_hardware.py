@@ -2,6 +2,9 @@
 
 import importlib.util
 import pathlib
+import subprocess
+
+import pytest
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[1] / "verify_hardware.py"
 _spec = importlib.util.spec_from_file_location("verify_hardware", _MOD_PATH)
@@ -164,5 +167,40 @@ def test_acorn_program_cmd_matches_mps_after_the_rescan():
     assert cmd.rstrip().endswith("exit $rc")
 
 
+@pytest.mark.parametrize(
+    ("vendors", "loaded"), [([], True), (["0x14e4", "0x1de4"], True), (["0x14e4", "0x10ee"], False)]
+)
+def test_a_netv2_on_the_pi_5s_pcie_bus_is_not_reloaded_under_it(tmp_path, vendors, loaded):
+    """As in the boot check (#299), which reads the same files. A Pi 5 always has its own chips on the bus."""
+    bus = tmp_path / "devices"
+    for i, vendor in enumerate(vendors):
+        (bus / f"000{i}:01:00.0").mkdir(parents=True)
+        (bus / f"000{i}:01:00.0" / "vendor").write_text(vendor + "\n")
+    sudo = tmp_path / "sudo"
+    sudo.write_text(f"#!/bin/sh\ntouch {tmp_path}/loaded\n")
+    sudo.chmod(0o755)
+    cmd = vh.HOST_PROGRAM_CMD["rpi5-netv2"].format(bitstream="x.bit").replace("/sys/bus/pci/devices", str(bus))
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    done = subprocess.run(["bash", "-c", cmd], env=env, stdout=subprocess.PIPE, text=True)
+    assert (tmp_path / "loaded").exists() is loaded and (done.returncode == 0) is loaded
+    assert loaded or "0001:01:00.0" in done.stdout
+
+
 def test_acorn_uploads_the_mps_helper():
     assert ("designs/acorn-pcie/host/pcie_match_mps.py", "~/pcie_match_mps.py") in vh.EXTRA_UPLOADS["acorn"]
+
+
+def test_every_board_gets_the_bios_helper_beside_its_test_script(monkeypatch):
+    # test_ddr.py imports bios_console from its own directory: it goes where the script goes.
+    assert {"designs/_host/bios_console.py", "designs/_host/put_back.py"} <= set(vh.COMMON_UPLOADS)
+    for local in vh.COMMON_UPLOADS:
+        assert (pathlib.Path(vh.REPO_DIR) / local).is_file()
+    sent = []
+    monkeypatch.setattr(vh, "ssh_upload", lambda host, local, remote: sent.append(remote) or True)
+    assert vh.upload_common({"host": "h", "remote_script": "/home/pi/test_ddr.py"})
+    assert sent == ["/home/pi/bios_console.py", "/home/pi/put_back.py"]
+
+
+def test_a_failed_helper_upload_stops_the_test(monkeypatch):
+    monkeypatch.setattr(vh, "ssh_upload", lambda host, local, remote: False)
+    assert not vh.upload_common({"host": "h", "remote_script": "/home/pi/test_ddr.py"})

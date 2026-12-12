@@ -5,8 +5,8 @@ output. These lines say it again plainly, and last, so they are what is left on 
 words; each board with its faults and its failed tests, one line of reason each; what was not run and why;
 and what to do next, chosen from the faults found (ADVICE). The JSON report is for machines and is unchanged.
 
-ADVICE follows docs/verify/common-failures.md's "Common failures": a line there that names something to do has
-its entry here.
+ADVICE holds the things to do that a reason alone can choose, from docs/verify/common-failures.md's "Common
+failures", which has every message.
 """
 
 import re
@@ -55,6 +55,12 @@ ADVICE = (
      "Nothing was found wrong with the board for this: the check plans a test it does not have, and a board "
      "fails until each of its tests exists, so it is not offered. The reason names the issue that adds the test; "
      f"once that test is in the boot check, the board's next check runs it: {ISSUES}"),
+    (r"reloading the NeTV2 under the bus can crash the Pi",
+     "The tests replace the NeTV2's design, and a Xilinx FPGA is on this Raspberry Pi's PCIe bus: the NeTV2, or "
+     "another card, which the check cannot tell apart. Nothing was loaded, and the flash was not read. If it is the "
+     "NeTV2, detach it as in steps 1 and 2 of this page, then run the check again; do the same before you load a "
+     "design by hand: "
+     "https://docs.fpgas.online/en/latest/boards/netv2/setup/load-pi-5.html"),
     (r"unconverted: runs SQRL's factory image",
      "The Acorn still runs the image it was sold with, not the fpgas.online one, so only its PCIe link and its "
      "JTAG could be tested. It has to be converted once (the fpgas.online image loaded over JTAG, then written "
@@ -69,6 +75,14 @@ ADVICE = (
      "This host is not one of the Acorn setups the check knows the wiring of (a Raspberry Pi 5 with the PCIe "
      "HAT, a Compute Blade with a CM4 or CM5), so the tests that use its wires (JTAG, the P2 UART and GPIO) "
      "were not run. The tests over PCIe were."),
+    (r"the board reset during the check|the board dropped off PCIe during the check",
+     "The FPGA restarted, or lost its PCIe link, while it was being tested, so the check stopped there. This says "
+     "nothing against its flash, its DRAM or its cables: do not write the flash because of it. Power-cycle the Pi; "
+     "the check runs again at boot. If it happens again, add the report to fpgas.online-test-designs issue 327 "
+     f"(an Acorn that reset during its boot check): {ISSUES}/327"),
+    (r"BAR0 no longer reads the running design's identifier",
+     "The card stopped answering over PCIe during the check, so what that test and the later ones read there is not "
+     "what the card holds: do not write its flash because of it. Power-cycle the Pi; the check runs again at boot."),
     (r"the FPGA has not restarted since",
      "The FPGA kept its configuration across the Pi's restart: power-cycle the Pi (not a reboot), then run the "
      "check again."),
@@ -137,9 +151,10 @@ ADVICE = (
      "ribbons at the demo board's Pmod connectors and at the Pi's Pmod HAT, and run the check again: "
      f"{DOCS}/tt-fpga.html#the-wiring-test"),
     # not for a board whose SDK came back after the soft reset the test then gives it: that one needs nothing
-    (r"the board (?:stopped answering while it was sent|did not finish|could not start the command loop [^;]*timeout)"
+    (r"the board (?:stopped answering while it was sent|stopped reading what it is sent|did not finish|"
+     r"could not start the command loop [^;]*timeout)"
      r"(?!.*its SDK was started again)",
-     "The demo board's microcontroller stopped in the middle of the wiring test's set-up, and a reset over its serial "
+     "The demo board's microcontroller stopped answering during the wiring test, and a reset over its serial "
      "port did not bring it back. Power-cycle it with its Raspberry Pi. If the next check ends the same way, report "
      f"the line above: {ISSUES}"),
     (r"bytes of heap free before it\): [^;]*MemoryError|RP2 heap too low",
@@ -148,6 +163,24 @@ ADVICE = (
     (r"is not running the Tiny Tapeout firmware",
      "The demo board's microcontroller is in its USB boot loader. Power-cycle the board; if it comes back the "
      "same, its firmware has to be installed again by whoever looks after the board."),
+    (r"^the check was stopped \(SIGTERM\)",
+     "Something ended the check before it finished (systemctl stop, a shutdown, or its time limit), so nothing is "
+     "known about the board. Run it again: sudo fpgas-verify"),
+    (r"could not put GPIO\d+ back to",
+     "The Pi may still drive a pin of the board's header, against the board. Put the pin back by hand with the "
+     "words of the reason above (sudo pinctrl set <gpio> <those words>), then run the check again."),
+    (r"GPIO\d+ was left \w+, not an input",
+     "The Pi may still drive a line of the Fomu's header, against the iCE40 and its flash. How to free the lines by "
+     f"hand, in which order: {DOCS}/common-failures.html"),
+    (r"pins' state could not be read|state of its pins could not be read",
+     "The Pi's pins could not be read with pinctrl, so the NeTV2's JTAG was not driven and nothing is known about the "
+     "board. The reason above says why; if pinctrl is not installed: sudo apt install raspi-utils-core"),
+    (r"cannot open /dev/|the UART failed",
+     "The Pi could not use the board's serial port, so nothing is known about the board. Another program may have "
+     "the port open, or the USB cable the UART runs over may be loose."),
+    (r"no BIOS prompt within",
+     "The design loaded but did not answer on the serial port: check the board's UART wires to the Pi, or its USB "
+     f"cable where the UART is in it. The other tests say which it is: {DOCS}/common-failures.html"),
     (r"is not installed",
      "A tool the check needs is not installed: the reason above names it."),
     (r"does not match its manifest|manifest\.json is missing",
@@ -182,14 +215,35 @@ ON_A_BLADE = {
     "not start. " + NOT_ON_A_BLADE,
 }
 
+# The conversion steps do not work on a CLE-101 on a Raspberry Pi 5: loaded over JTAG, our design did not come back on
+# PCIe, and they write the flash over PCIe (issue 329). A CLE-215+ comes back. One CLE-101 was converted by writing its
+# flash over JTAG instead, once; there are no steps for that yet.
+CLE_101 = "cle-101"
+LEAVE_A_CLE_101 = (
+    "Leave a CLE-101 on the image it has for now: after the fpgas.online design is loaded into one over JTAG, its PCIe "
+    "endpoint does not come back, so fpgas-acorn-flash cannot write its flash. Writing the flash over JTAG worked the "
+    f"one time it was done; there are no steps for it yet: {ISSUES}/329"
+)
+UNCONVERTED_CLE_101 = {
+    r"unconverted: runs SQRL's factory image": "The Acorn still runs the image it was sold with, not the "
+    "fpgas.online one, so only its PCIe link and its JTAG could be tested. " + LEAVE_A_CLE_101,
+    r"unconverted: runs the vendor XDMA sample": "The board runs Xilinx's XDMA sample design, not the fpgas.online "
+    "one. " + LEAVE_A_CLE_101,
+}
 
-def _for_setup(pattern, text, setup):
-    """An entry's advice for the board's setup: the blade's own where the report says it is a blade, both where it
-    names no setup, and the entry's as it is on any other setup."""
+
+def _for_card(pattern, text, setup, variant):
+    """An entry's advice for the board's setup and variant: the blade's own where the report says it is a blade, else
+    the CLE-101's own for one; with no setup or no variant named, the entry's and what would hold for that one."""
     if pattern not in ON_A_BLADE:
         return text
     if setup == BLADE:
         return ON_A_BLADE[pattern]
+    if pattern in UNCONVERTED_CLE_101:
+        if variant == CLE_101:
+            text = UNCONVERTED_CLE_101[pattern]
+        elif variant is None:
+            text = f"{text} {LEAVE_A_CLE_101}"
     if setup is None:
         return f"{text} {NOT_ON_A_BLADE}"
     return text
@@ -270,8 +324,8 @@ def advice(report):
         board = about[0] or (mode if mode and mode != "auto" else None)
         if board == OTHER_PCIE and "<board>" in text:  # an Acorn tool is not for another board, nor is one ours
             continue
-        setup = next((b.get("setup") for b in report["boards"] if b["board"] == board), None)
-        text = _for_setup(pattern, text, setup)
+        found = next((b for b in report["boards"] if b["board"] == board), {})
+        text = _for_card(pattern, text, found.get("setup"), found.get("variant"))
         if "<board>" in text:
             text = text.replace("<board>", slug(board)) if board else f"{text} (<board> is {BOARDS})"
         out.append(text)

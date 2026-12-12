@@ -58,7 +58,7 @@ releases it, so the Pi can read the flash (the schematic: "To program SPI flash,
 how the check identifies the Fomu ([fpgas-verify: the Fomu](../verify/tests.md#arty-netv2-fomu-and-tt-fpga)):
 `fomu_header_id.py` reads the flash's JEDEC ID and unique ID with read commands only, sets every line back to
 an input before it lets CRESET go, and the iCE40 then boots from its flash as at power-up. Finding the board
-only reads CDONE.
+only reads CDONE and the flash's /HOLD (GPIO 17 and 25).
 
 
 ## Programming Interface
@@ -88,7 +88,7 @@ The DFU bootloader has a ~3 minute timeout. If no DFU activity occurs within thi
 | Pull-up | 35 | LVCMOS33 |
 | Pull-down | 36 | LVCMOS33 |
 
-The USB interface is active only when the DFU bootloader or a USB-enabled bitstream is loaded. Custom test bitstreams (UART echo, GPIO loopback) do not include USB, so the Fomu disappears from USB after programming.
+The USB interface is active only when the DFU bootloader or a USB-enabled bitstream is loaded. Custom test bitstreams (UART echo, pin identification) do not include USB, so the Fomu disappears from USB after programming.
 
 ## USB Monitoring
 
@@ -116,7 +116,7 @@ The FPGA's serial pins connect to the RPi's GPIO UART via the GPIO header. This 
 |-----------|-------|
 | RPi device | `/dev/serial0` → `/dev/ttyAMA0` |
 | Baud rate | 115200 |
-| Test args | `--port /dev/serial0 --board fomu --skip-banner` |
+| Test args | `--port /dev/serial0 --board fomu` |
 
 On the Pi 3B+, `hciuart` is inactive, so `/dev/ttyAMA0` (PL011) is available on GPIO14/15 for FPGA UART. `serial-getty` must be masked (not just stopped) to prevent it from consuming serial data.
 
@@ -129,38 +129,14 @@ The header joins iCE40 pin 21 (the design's RX) to the Pi's TXD (GPIO14, pin 8) 
 - `fuser -k /dev/serial0` — Kill any remaining process holding the port
 - `chmod 666 /dev/serial0` — Fix permissions after serial-getty releases
 
-## PMOD / GPIO Loopback
+## Pmod pads
 
-The Fomu EVT has two PMOD-style connectors defined in the platform file. The loopback gateware uses `pmoda_n` as input and `pmodb_n` as output.
+The platform file has two half-Pmods, `pmoda_n` (iCE40 pins 28, 27, 26, 23) and `pmodb_n` (48, 47, 46, 45; also the
+touch pads). They reach no Pi pin ([the Pi's header](#the-pis-header)), so the EVT has no Pmod test.
 
-### pmoda_n (Loopback Input)
+## Testing the header's lines
 
-| Index | iCE40 Pin |
-|-------|-----------|
-| 0 | 28 |
-| 1 | 27 |
-| 2 | 26 |
-| 3 | 23 |
-
-### pmodb_n (Loopback Output)
-
-| Index | iCE40 Pin |
-|-------|-----------|
-| 0 | 48 |
-| 1 | 47 |
-| 2 | 46 |
-| 3 | 45 |
-
-Note: `pmodb_n` shares pins with `touch_pins` (capacitive touch pads on the Fomu).
-
-### Not a loopback on the EVT
-
-An earlier version of this page listed "drive GPIO27, read GPIO9" as a confirmed loopback pair. On the EVT's header that cannot be one:
-- GPIO27 is the iCE40's CRESET, a dedicated reset input.
-- GPIO9 is the flash's MISO.
-
-No net joins the two ([the Pi's header](#the-pis-header)). The `pmod` and `pmod-pin-id` tests (`fpgas-fomu-debug`) assume the PMOD HAT's wiring, which an EVT on the header does not have. On this board the Pi lines an iCE40 design can drive are the six `dbg` pins (GPIO 2, 3, 4, 18, 22, 7), the UART (GPIO 14, 15), and the SPI pins it shares with its flash (GPIO 8-11, 24, 25; only once it has loaded a design, and never while the Pi reads the flash with the iCE40 held in reset). The follow-up is in
-[#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202).
+`sudo fpgas-fomu-debug test pmod-pin-id` tests the six `dbg` lines of the header (GPIO 2, 3, 4, 18, 22, 7): each sends its iCE40 pin's number, and the Pi reads which number arrives on which GPIO. The Pi's side of those lines is set to inputs before the design is loaded, and left so. The other Pi lines an iCE40 design can drive are the UART (GPIO 14, 15), which the `uart` test covers, and the SPI pins it shares with its flash (GPIO 8-11, 24, 25; only once it has loaded a design, and never while the Pi reads the flash with the iCE40 held in reset), which the `header` test covers.
 
 ## SPI Flash
 

@@ -15,11 +15,13 @@ the ASIC loopback, and on the shorted bits.
 import contextlib
 import importlib.util
 import itertools
+import os
 import pathlib
 import re
 import socket
 import sys
 import threading
+import time
 import types
 
 import pytest
@@ -2086,3 +2088,111 @@ def test_a_restore_that_did_not_come_back_the_same_releases_the_pins(monkeypatch
     log = run_command_server(monkeypatch, ["sdk init", "sdk restore", "quit"], drift_after_init=True)
     assert any(e[0] == "out" and e[1].startswith("TTW ERR restore:") for e in log)
     assert sorted(released_after(log, "BYE")) == sorted(DATA_PINS)
+
+
+@pytest.fixture
+def deaf_board(monkeypatch):
+    """The port of a board that stopped dead: what is written to it stays in the kernel, whose buffers are soon full.
+    After 3 s it is read after all, so a test that waits for it fails and does not hang."""
+    monkeypatch.setattr(ttw, "WRITE_TIMEOUT", 0.2, raising=False)
+    board, port = os.openpty()
+    over = threading.Event()
+
+    def rescue():
+        if not over.wait(3):
+            while not over.is_set():
+                if ttw.select.select([board], [], [], 0.1)[0]:
+                    os.read(board, 65536)
+
+    thread = threading.Thread(target=rescue)
+    thread.start()
+    yield os.ttyname(port)
+    over.set()
+    thread.join()
+    os.close(board)
+    os.close(port)
+
+
+def test_a_write_to_a_board_that_stopped_reading_ends(deaf_board):
+    link = ttw.Rp2Link(ttw.open_raw_serial(deaf_board))
+    started = time.monotonic()
+    with pytest.raises(ttw.ProtocolError, match="stopped reading") as e:
+        link.write(b"x" * 100_000)
+    assert time.monotonic() - started < 2
+    os.close(link.fd)
+    left = f"wiring error: the wiring could not be tested: {e.value}; and the board was left in the server; its SDK "
+    for ending, advice in (("did not start again (no prompt)", [STOPPED]), ("was started again by a soft reset", [])):
+        given = [text for pattern, text in conclusion.ADVICE if re.search(pattern, left + ending)]
+        assert len(given) == len(advice) and all(a in text for a, text in zip(advice, given)), given
+
+
+def test_a_write_to_a_board_that_left_usb_is_an_error_of_the_board():
+    board, port = os.openpty()
+    link = ttw.Rp2Link(ttw.open_raw_serial(os.ttyname(port)))
+    os.close(board)
+    with pytest.raises(ttw.ProtocolError, match="left USB"):
+        link.write(b"PING\n")
+    os.close(link.fd)
+    os.close(port)
+
+
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_stop_is_still_the_reason_when_the_board_stops_reading_in_the_teardown(monkeypatch, capsys, deaf_board, gone):
+    """Or leaves USB in it."""
+    env, fallbacks = _Env(), []
+    _Env.faults = []
+    monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: env)
+    monkeypatch.setattr(ttw, "HatGpio", _Hat)
+    monkeypatch.setattr(ttw, "load_sibling", lambda name: object())
+    monkeypatch.setattr(ttw, "make_pin_id_scanner", lambda pinid: None)
+    monkeypatch.setattr(ttw, "sdk_fallback", lambda port: fallbacks.append(port) or "no SDK_START line")
+    monkeypatch.setattr(ttw, "start_firmware", lambda link, firmware: ["READY"])
+    usb, port = os.openpty()
+    monkeypatch.setattr(ttw, "mem_free", lambda ready: ttw.MIN_HEAP_FREE)
+
+    def test(link, *_a, **_k):
+        if gone:
+            os.close(usb)
+        with contextlib.suppress(BlockingIOError):
+            while not gone and os.write(link.fd, b"x"):
+                pass
+        ttw.signal.raise_signal(ttw.signal.SIGTERM)
+
+    monkeypatch.setattr(ttw, "run_wiring_test", test)
+    path = os.ttyname(port) if gone else deaf_board
+    assert ttw.main(["--port", path, *ASIC, "--no-daemon"]) == 2
+    assert env.left == [True] and fallbacks == [path]
+    out = capsys.readouterr().out.splitlines()
+    (line,) = [ln for ln in out if ln.startswith(ttw.SAYS)]
+    assert "was stopped (signal 15)" in line and ("left USB" if gone else "out of step") in line
+    for fd in (port, *([] if gone else [usb])):
+        os.close(fd)
+    assert "Not put back: the board's SDK did not start again (no SDK_START line)" in out
+
+
+@pytest.mark.parametrize("stopped", [False, True])
+def test_the_pi_is_put_back_when_the_board_stopped_reading(monkeypatch, capsys, deaf_board, stopped):
+    """The way out writes to the board before it puts the Pi's pins back, and no stop can end it there."""
+    env, fallbacks = _Env(), []
+    _Env.faults = []
+    monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: env)
+    monkeypatch.setattr(ttw, "HatGpio", _Hat)
+    monkeypatch.setattr(ttw, "load_sibling", lambda name: object())
+    monkeypatch.setattr(ttw, "make_pin_id_scanner", lambda pinid: None)
+    monkeypatch.setattr(ttw, "sdk_fallback", fallbacks.append)
+
+    def start(link, firmware):
+        fd = os.open(deaf_board, os.O_WRONLY | os.O_NOCTTY | os.O_NONBLOCK)
+        with contextlib.suppress(BlockingIOError):
+            while os.write(fd, b"x"):
+                pass
+        os.close(fd)
+        if stopped:
+            ttw.signal.raise_signal(ttw.signal.SIGTERM)
+        raise ttw.ProtocolError("the board stopped answering while it was sent the command server")
+
+    monkeypatch.setattr(ttw, "start_firmware", start)
+    started = time.monotonic()
+    assert ttw.main(["--port", deaf_board, *ASIC, "--no-daemon"]) == 2
+    assert time.monotonic() - started < 2 and env.left == [True] and fallbacks == [deaf_board]
+    assert ("was stopped" if stopped else "stopped answering") in capsys.readouterr().out

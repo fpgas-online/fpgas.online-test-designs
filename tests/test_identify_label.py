@@ -21,7 +21,7 @@ import subprocess
 import sys
 
 import pytest
-from fpgas_online_verify import cli, debug, identify, identity, label
+from fpgas_online_verify import cli, core, debug, identify, identity, label
 from fpgas_online_verify.boards.acorn import BOARD as ACORN
 from fpgas_online_verify.core import Problem
 
@@ -167,6 +167,7 @@ def test_a_sigterm_during_the_read_exits_143_with_everything_put_back(tmp_path, 
         def identify(self, host, found, options):
             try:
                 os.kill(os.getpid(), signal.SIGTERM)  # rpi-hwid gave up on a slow --identify
+                core.stop_if_asked()
                 raise AssertionError("SIGTERM did not stop the read")
             finally:
                 os.kill(os.getpid(), signal.SIGTERM)  # a second one does not cut the putting back short
@@ -175,7 +176,7 @@ def test_a_sigterm_during_the_read_exits_143_with_everything_put_back(tmp_path, 
     arty = Killed("arty", seen=[{"variant": "a7-35", "serial": "A"}])
     with pytest.raises(SystemExit) as stopped:
         _read({"arty": arty}, tmp_path)
-    assert stopped.value.code == 128 + signal.SIGTERM
+    assert stopped.value.code == 128 + signal.SIGTERM and stopped.value.__cause__ is None
     assert put_back == [True] and locks.held == []  # the board's finally ran, then its lock was let go
     assert signal.getsignal(signal.SIGTERM) == before
     _read({"arty": Identified("arty", seen=[{"variant": "a7-35", "serial": "A"}])}, tmp_path)
@@ -790,9 +791,11 @@ def untouchable(monkeypatch):
                    "fpgas_online_verify.board.Board.identify", "fpgas_online_verify.board.Board.check",
                    "fpgas_online_verify.board.Board.find", "fpgas_online_verify.board.Board.facts"):  # fmt: skip
         monkeypatch.setattr(target, no)
+    # On the classes: put back on an object, a method it inherits would be the stand-in set on Board above, and every
+    # later test in this process would find it there.
     for name in ("check", "identify", "find", "spot", "facts"):
-        monkeypatch.setattr(ACORN, name, no, raising=False)
-        monkeypatch.setattr(ARTY, name, no, raising=False)
+        monkeypatch.setattr(type(ACORN), name, no, raising=False)
+        monkeypatch.setattr(type(ARTY), name, no, raising=False)
 
 
 @pytest.mark.parametrize(("main", "argv", "prog"), [
@@ -935,6 +938,29 @@ def test_label_deletes_the_identity_on_ctrl_c(labelling, locks):
     with pytest.raises(KeyboardInterrupt):
         label.run(labelling, runner=rpi_hwid)
     assert not rpi_hwid.seen["path"].exists()
+
+
+def test_the_next_board_is_not_read_when_a_clean_up_hid_the_stop(tmp_path, locks):
+    class Hidden(Identified):
+        def identify(self, host, found, options):
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                core.stop_if_asked()
+            finally:
+                raise OSError("the clean-up failed")
+
+    read = []
+
+    class Next(Identified):
+        def identify(self, host, found, options):
+            read.append(self.name)
+            return super().identify(host, found, options)
+
+    boards = {"arty": Hidden("arty", seen=[{"variant": "a7-35", "serial": "A"}]),
+              "fomu": Next("fomu", seen=[{"variant": "evt", "serial": "B"}])}  # fmt: skip
+    with pytest.raises(core.Terminated):
+        _read_auto(boards, tmp_path)
+    assert not read
 
 
 def test_label_deletes_the_identity_on_sigterm_and_puts_the_handler_back(labelling, locks):

@@ -184,7 +184,7 @@ Verified using the `pmod-pin-id` design which transmits each FPGA pin's ball nam
 | 9       | GPIO20   | A18              | A18                | yes   |
 | 10      | GPIO18   | K16              | K16                | yes   |
 
-(\*) Pins 2-4 share GPIOs with JB pins 2-4. The scan reads Arty JB's pins (E16, D15, C15) because both cables drive the same GPIO lines. Arty JA pins 2-4 (B11, A11, D12) cannot be independently verified.
+(\*) Pins 2-4 share GPIOs with JB pins 2-4. The scan recorded here read Arty JB's pins (E16, D15, C15), because its design drove both cables at once, so it could not check Arty JA pins 2-4 (B11, A11, D12). The design now gives each Pmod a turn of its own, and the `wiring` test of `fpgas-verify` checks both.
 
 #### HAT JB → Arty JB (all 8 pins verified)
 
@@ -216,7 +216,7 @@ HAT JC pins 1 and 2 read V12 and U12, the reverse of Arty JC's documented pin 1/
 
 ## GPIO Loopback Test
 
-The loopback gateware computes `pmodb = ~pmoda` (per-bit inversion). The RPi drives PMODA pins and reads the inverted result on PMODB pins. The loopback pairs can be derived from the per-host PMOD cable routing tables above.
+The loopback gateware computes `pmodb = ~pmoda` on Pmod pins 1 and 7 to 10. The RPi drives those PMODA pins and reads the inverted result on the same pins of PMODB. Pins 2 to 4 are left out: the HAT joins JA's to JB's, so the FPGA would drive its own input.
 
 ### Pre-test Requirements
 

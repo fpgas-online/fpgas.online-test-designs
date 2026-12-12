@@ -402,7 +402,7 @@ class TTFPGA(TestBoard):
         "wiring": {"artifact": "pmod-pin-id-{v}/tt_fpga_platform.bin", "script": "identify_pmod_pins.py",
                    "args": ["--board", "tt"], "pre": PMOD_PRE, "verify": True, "says": "PIN-ID:"},
         "uart": {"artifact": "uart-test-tt-fpga/tt_fpga_platform.bin", "script": "test_uart.py",
-                 "args": ["--port", "{port}", "--board", "tt", "--skip-banner"], "verify": True,
+                 "args": ["--port", "{port}", "--board", "tt"], "verify": True, "says": "UART:",
                  "runner": "tt-bridge"},
         # The iCE40's 128 KB of SPRAM, written and read back by the design's own firmware on the script's word
         # (designs/spram, #343): through the same bridge as uart, so it too drives only the UART's TX pin.
