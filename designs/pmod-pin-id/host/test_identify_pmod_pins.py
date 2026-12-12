@@ -8,6 +8,7 @@ unprogrammed board must never be scored PASS.
 
 import importlib.util
 import pathlib
+import subprocess
 import sys
 
 import pytest
@@ -217,6 +218,14 @@ def test_a_function_whose_name_cannot_be_read_is_not_put_back(capsys):
     ident.restore_alt_functions(ident.alt_functions([14], run=run), run=run)
     assert run.sets == []  # it might drive the pin: not knowing is not safe
     assert "pinctrl set 14 a4" in capsys.readouterr().out
+
+
+def test_a_pinctrl_that_hangs_ends_and_the_pin_is_named(capsys):
+    def hangs(argv, timeout, **kw):
+        raise subprocess.TimeoutExpired(argv, timeout)
+
+    ident.restore_alt_functions({15: ("a0", "RXD0")}, run=hangs)
+    assert "Not put back: GPIO15 could not be set to a0" in capsys.readouterr().out
 
 
 def test_no_pinctrl_means_nothing_to_restore():

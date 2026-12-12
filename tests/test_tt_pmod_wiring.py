@@ -1924,6 +1924,16 @@ def test_a_write_to_a_board_that_stopped_reading_ends(deaf_board):
     os.close(link.fd)
 
 
+def test_a_write_to_a_board_that_left_usb_is_an_error_of_the_board():
+    board, port = os.openpty()
+    link = ttw.Rp2Link(ttw.open_raw_serial(os.ttyname(port)))
+    os.close(board)
+    with pytest.raises(ttw.ProtocolError, match="left USB"):
+        link.write(b"PING\n")
+    os.close(link.fd)
+    os.close(port)
+
+
 @pytest.mark.parametrize("gone", [False, True])
 def test_a_stop_is_still_the_reason_when_the_board_stops_reading_in_the_teardown(monkeypatch, capsys, deaf_board, gone):
     """Or leaves USB in it."""
@@ -1935,22 +1945,26 @@ def test_a_stop_is_still_the_reason_when_the_board_stops_reading_in_the_teardown
     monkeypatch.setattr(ttw, "make_pin_id_scanner", lambda pinid: None)
     monkeypatch.setattr(ttw, "sdk_fallback", lambda port: fallbacks.append(port) or "no SDK_START line")
     monkeypatch.setattr(ttw, "start_firmware", lambda link, firmware: ["READY"])
-    if gone:
-        monkeypatch.setattr(ttw, "stop_firmware", lambda link: os.write(-1, b""))
+    usb, port = os.openpty()
     monkeypatch.setattr(ttw, "mem_free", lambda ready: ttw.MIN_HEAP_FREE)
 
     def test(link, *_a, **_k):
+        if gone:
+            os.close(usb)
         with contextlib.suppress(BlockingIOError):
-            while os.write(link.fd, b"x"):
+            while not gone and os.write(link.fd, b"x"):
                 pass
         ttw.signal.raise_signal(ttw.signal.SIGTERM)
 
     monkeypatch.setattr(ttw, "run_wiring_test", test)
-    assert ttw.main(["--port", deaf_board, *ASIC, "--no-daemon"]) == 2
-    assert env.left == [True] and fallbacks == [deaf_board]
+    path = os.ttyname(port) if gone else deaf_board
+    assert ttw.main(["--port", path, *ASIC, "--no-daemon"]) == 2
+    assert env.left == [True] and fallbacks == [path]
     out = capsys.readouterr().out.splitlines()
     (line,) = [ln for ln in out if ln.startswith(ttw.SAYS)]
-    assert "was stopped (signal 15)" in line and "out of step" in line
+    assert "was stopped (signal 15)" in line and ("left USB" if gone else "out of step") in line
+    for fd in (port, *([] if gone else [usb])):
+        os.close(fd)
     assert "Not put back: the board's SDK did not start again (no SDK_START line)" in out
 
 
