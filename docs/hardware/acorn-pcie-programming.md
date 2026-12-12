@@ -80,7 +80,11 @@ The `pmod-pin-id` build in that release has no working clock: it configures
 but never toggles a pin. Rebuild *that one design* with Vivado from this
 repository.
 
-**Flash-via-JTAG (`--write-flash`) does not work** with openFPGALoader on the Acorn. JTAG can only load bitstreams to volatile SRAM. This has important implications for the recovery strategy.
+**Writing the flash over JTAG has been done once, on a CLE-101.** On 14 October 2026 openFPGALoader wrote both flash slots
+of acorn-hawthorn over the GPIO wiring. Both read back identical, and the card started from its flash afterwards.
+Nobody has tried it on a CLE-215 or CLE-215+, whose FPGA is another part
+([#206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206)). This page recovers a card the way that
+is used on both: JTAG loads a design into volatile SRAM, and that design writes the flash over PCIe.
 
 ### Sqrl's factory firmware
 
@@ -104,10 +108,10 @@ GPIO that supports FPGA updates over PCIe.
 ### What This Means
 
 - JTAG can always load a bitstream into SRAM (volatile), but it is lost on power cycle
-- SPI flash (persistent) can only be written through our running SoC: `fpgas-acorn-flash` over PCIe (no kernel module; what the fleet uses) or over the P2 UART bridge (`--uart`, slow), or `litepcie_util` with `litepcie.ko` loaded
+- SPI flash (persistent) is written through our running SoC: `fpgas-acorn-flash` over PCIe (no kernel module; what the fleet uses) or over the P2 UART bridge (`--uart`, slow), or `litepcie_util` with `litepcie.ko` loaded
 - `fpgas-acorn-flash` refuses a card that a kernel driver (`litepcie.ko`) is bound to: the driver owns BAR0 then. Over the P2 UART it refuses while `litepcie.ko` is bound to any device. Unbind the driver first. (`fpgas-verify` instead unbinds the driver for its check and binds it again.)
 - PCIe→Flash requires our LiteX bitstream running (not the factory Sqrl firmware)
-- The golden bitstream at flash address 0x0 is **irreplaceable without PCIe** — if it is corrupted, recovery requires the SRAM bootstrap procedure (see below)
+- If the golden bitstream at flash address 0x0 is corrupted, no design with PCIe starts: recovery is the SRAM bootstrap procedure (see below)
 
 ## SPI Flash Layout
 
@@ -237,7 +241,7 @@ If the operational bitstream at 0x400000 is corrupted or fails to configure:
 
 ### SRAM Bootstrap Recovery — Golden Bitstream Bad
 
-If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Since flash-via-JTAG does not work, recovery uses a **two-stage SRAM bootstrap**:
+If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Recovery uses a **two-stage SRAM bootstrap**:
 
 1. **Load a PCIe-capable bitstream to SRAM via JTAG** (volatile — lost on power cycle):
    ```bash
@@ -365,14 +369,17 @@ set -u
 D=0001:01:00.0
 # Our SoC must be the one answering, or the tool would poke the factory design's registers.
 [ "$(cat /sys/bus/pci/devices/$D/vendor):$(cat /sys/bus/pci/devices/$D/device)" = "0x10ee:0x7021" ] || { echo "our SoC is not running: redo step 1"; exit 1; }
-orig=$(setpci -s $D COMMAND)
-setpci -s $D COMMAND=0002:0002     # memory decode on: fpgas-acorn-flash doesn't do this, and reads all 0xff without it
 fpgas-acorn-flash id               # part, size, unique_id, quad_enabled
-fpgas-acorn-flash dump /home/pi/factory.bin
+fpgas-acorn-flash dump /home/pi/factory.bin &&
+fpgas-acorn-flash verify /home/pi/factory.bin 0x0
+rc=$?
 sha256sum /home/pi/factory.bin
-setpci -s $D COMMAND=$orig
+exit $rc
 FLASH
 ```
+
+`verify` reads the whole flash a second time and compares it with the file. Go on only if `id`, `dump` and `verify`
+each end with `RESULT: PASS`. Keep the sha256 with the backup: putting the card back asks for it.
 
 `/home/pi` lives in the Pi's RAM: the fleet's root filesystem is a RAM
 overlay on top of the shared network root. So the 32 MiB dump never reaches
@@ -401,15 +408,11 @@ I=/usr/share/fpgas-online/acorn-pcie/images
 BACKUP_SHA256=paste-the-off-Pi-copy-sha256-here
 echo "$BACKUP_SHA256  /home/pi/factory.bin" | sha256sum -c || exit 1
 [ "$(cat /sys/bus/pci/devices/$D/vendor):$(cat /sys/bus/pci/devices/$D/device)" = "0x10ee:0x7021" ] || exit 1
-orig=$(setpci -s $D COMMAND)
-setpci -s $D COMMAND=0002:0002
 fpgas-acorn-flash write --idcode 0x03636093 $I/acorn-cle-215p-sqrl_acorn_operational.bin 0x400000 &&
 fpgas-acorn-flash write --idcode 0x03636093 --i-know-this-writes-golden $I/acorn-cle-215p-golden-sqrl_acorn_fallback.bin 0x0 &&
 fpgas-acorn-flash verify $I/acorn-cle-215p-sqrl_acorn_operational.bin 0x400000 &&
 fpgas-acorn-flash verify $I/acorn-cle-215p-golden-sqrl_acorn_fallback.bin 0x0
-rc=$?
-setpci -s $D COMMAND=$orig
-exit $rc
+exit $?
 FLASH
 ```
 
@@ -445,6 +448,107 @@ keeps no verify state across the reboot. On a host with a persistent
 purpose.
 
 A board already running one of our releases skips step 1.
+
+### Putting a card back as it was
+
+`fpgas-acorn-flash restore` writes a dump made in step 2 above back over the whole flash. Both of our images go, golden
+and operational, and the card then starts the design that was on it when the dump was made. For a factory dump that is
+the design it was sold with, and the fpgas.online check then fails the card as `unconverted`. If the card does not
+start afterwards, JTAG is the only way back.
+
+This has been tested against a simulated flash. It has not yet been run on a card.
+
+You need the owner's word for this card, the dump, and the sha256 noted when the dump was made.
+
+**1. Check the card and its JTAG.** On the Pi:
+
+```bash
+lspci -Dnn -d 10ee:7021                  # one line for each card running our design, its address first
+sudo fpgas-acorn-verify --test jtag      # must pass: JTAG is the way back
+```
+
+If `lspci` shows no card, load our design over JTAG first (step 1 of the conversion above). If it shows more than one,
+or an address other than `0001:01:00.0`, put `--bdf ADDRESS` before `restore` in step 3. Also check that nobody is
+about to deploy a new network root: every Pi then restarts
+([how a deploy picks up new packages](../verify/fleet.md#how-a-deploy-picks-up-new-packages)).
+
+**2. Copy the dump to the Pi.** From the machine that has it:
+
+```bash
+HOST=the-pi        # the Pi the card is on
+ssh "pi@$HOST" "cat > /home/pi/factory.bin" < the-dump.bin
+```
+
+`/home/pi` is in the Pi's RAM. After a restart or a power loss the file is gone: copy it again.
+
+**3. Restore it.** On the Pi:
+
+```bash
+SHA256=paste-the-sha256-noted-with-the-dump-here
+echo "$SHA256  /home/pi/factory.bin" | sha256sum -c &&
+sudo fpgas-acorn-flash restore /home/pi/factory.bin --sha256 "$SHA256" --idcode 0x03636093 \
+    --i-know-this-replaces-the-whole-flash
+```
+
+`0x03636093` is a CLE-215 or CLE-215+; for a CLE-101 use `0x03631093`.
+
+**Do not cut the power until it has ended with `RESULT: PASS`.** Nobody has timed a restore. Our estimate is ten minutes: writing
+and checking our own two images, 4.3 MB, took about a minute and a half on each of two cards (4 October 2026), and a
+restore erases and reads back all 32 MiB and writes about 6 to 10 MB for a factory dump. It prints its progress all
+the way.
+
+Before it erases anything, the command refuses:
+
+- a file with another sha256, or not the size of the whole flash;
+- a file whose design at `0x0`, or the design that one jumps to, is cut short or is for another FPGA (a changed byte
+  inside a design is caught by the sha256 alone);
+- an `--idcode` that is not the card's. It knows the card from the name of the design running on it; if that names no
+  card, it says that `--idcode` was not checked;
+- a flash with a block-protect bit set or the QUAD bit clear. This tool cannot change either: stop and ask.
+
+**4. Start the old design, and check.** Cut the Pi's power and put it back: restarting the Pi is not enough. Then:
+
+```bash
+lspci -Dnn | grep -E '1e24|10ee'
+```
+
+| ID shown | What the card runs |
+|---|---|
+| `1e24:021f` | Sqrl's factory design on a CLE-215+ |
+| `1e24:0101` | Sqrl's factory design on a CLE-101 |
+| `10ee:7011` | Xilinx's XDMA sample design, which some cards came with |
+| `10ee:7021` | still our design: the power was not cut, or this is another card |
+| none | no design started: load our design over JTAG (step 1 of the conversion above) and restore again |
+
+#### If it stops half-way
+
+The command ends with `RESULT: FAIL`. If it says `nothing on the card was changed`, the flash is as it was: put right
+what the `error:` line says. If it says `THE FLASH IS INCOMPLETE`, **leave the power on**. Our design still runs in the
+FPGA, and it is what writes the flash. Run the same command again; it starts from the beginning. Do the same if your
+ssh connection dropped.
+
+If it says `The restore itself is complete`, it is, whatever the `error:` line says: go on with step 4.
+
+Otherwise, if it says `the flash does not answer`, or the card is gone from `lspci`, load our design over JTAG (step 1 of
+the conversion above), then run the same command again.
+
+**If it fails again**, keep the power on and put our own two images back instead: step 3 of the conversion above, without
+its `BACKUP_SHA256` lines (for a CLE-101, with that card's files and `0x03631093`). If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
+restore can wait. If that step prints nothing, or `the flash does not answer`, our design is not running or its PCIe link
+is lost: load it over JTAG first (step 1 of the conversion), then repeat. If the writes still fail, leave the power on and
+ask the card's owner.
+
+If the power was lost, what the card starts depends on how far the restore had got. It replaces the flash in this
+order, and reads each part back before it erases the next:
+
+| Being replaced when the power went | What the card starts |
+|---|---|
+| after the slots (`0x800000` on) | our operational design, as before: neither slot has been touched. If this run repeated one that had stopped later, see that row instead |
+| operational slot (`0x400000`) | our golden design should start: it jumps to `0x400000`, finds no whole design, and its watchdog brings the FPGA back to `0x0` ([how it works](#how-it-works)). There is no record of this being tried with an erased slot |
+| golden slot (`0x0`) | nothing, and only JTAG reaches the card; or, with a factory dump of a CLE-215+, perhaps already the factory design, because its first page jumps to `0x680000`. The golden slot is then still incomplete: load our design over JTAG and restore again, even if the card shows its factory ID |
+
+If `lspci` shows `10ee:7021`, our design is running: copy the dump to the Pi again and restore again. If not, load our
+design over JTAG first.
 
 ### On a Compute Blade
 

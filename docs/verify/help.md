@@ -191,14 +191,24 @@ commands:
   dump FILE         read the whole flash into FILE
   verify FILE ADDR  compare the flash at ADDR with FILE
   write FILE ADDR   write FILE at ADDR, then read it back (needs --idcode)
+  restore FILE      write a dump back over the whole flash (needs --sha256,
+                    --idcode and --i-know-this-replaces-the-whole-flash)
 
 write takes a slot: 0x400000 (operational) or 0x0 (golden, which also
 needs --i-know-this-writes-golden). Its --idcode is the FPGA's JTAG IDCODE:
 0x03636093 (CLE-215+) or 0x03631093 (CLE-101).
+
+restore replaces the whole flash, our golden and operational images both: at
+its next power-on the card starts the design in the dump. If the card then
+does not start, JTAG is the only way back. --sha256 is the dump's, noted when
+it was made. Do not cut the power while it runs. If it fails or is stopped,
+run it again before the card loses power.
 
 examples:
   sudo fpgas-acorn-flash id
   sudo fpgas-acorn-flash dump backup.bin
   sudo fpgas-acorn-flash verify operational.bin 0x400000
   sudo fpgas-acorn-flash write operational.bin 0x400000 --idcode 0x03636093
+  sudo fpgas-acorn-flash restore backup.bin --sha256 SHA256 \
+       --idcode 0x03636093 --i-know-this-replaces-the-whole-flash
 ```

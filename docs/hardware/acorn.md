@@ -211,7 +211,7 @@ openocd -f openocd_xc7_ft232.cfg -c "init; pld load 0 <bitstream>; exit"
 
 ### Via SPI Flash
 
-Flash a persistent bitstream using OpenOCD or openFPGALoader. The S25FL256S supports multiboot with fallback. `openFPGALoader --write-flash` does **not** work over the GPIO JTAG wiring (the open-source spiOverJtag bridge never toggles CCLK after configuration); see [acorn-pcie-programming.md](acorn-pcie-programming.md).
+Flash a persistent bitstream using OpenOCD or openFPGALoader. The S25FL256S supports multiboot with fallback. Over the GPIO JTAG wiring this has been done once, on a CLE-101, and never tried on a CLE-215 or CLE-215+: see [acorn-pcie-programming.md](acorn-pcie-programming.md).
 
 ### Via PCIe (LiteX)
 
