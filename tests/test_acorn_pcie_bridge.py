@@ -60,6 +60,14 @@ def test_a_bridge_dropped_after_its_link_came_up_is_bound_again_and_it_is_said(t
     assert len(said) == 1 and NAME in said[0] and "bound it again" in said[0] and "#328" in said[0]
 
 
+def test_the_bind_is_the_bridges_name_written_to_the_drivers_own_file(tmp_path):
+    """Without a stand-in for the write: the one line that acts on the hardware."""
+    kernel = Kernel(tmp_path, UP + OTHER)
+    (kernel.driver / "bind").touch()
+    assert "still has no driver" in bridge.recover(PI5, run=kernel.run, root=tmp_path)[0]  # no kernel reads this file
+    assert (kernel.driver / "bind").read_text() == NAME
+
+
 def test_a_bridge_with_its_driver_is_left_alone(tmp_path):
     kernel = Kernel(tmp_path, UP + OTHER, bound=True)
     assert kernel.recover() == [] and kernel.binds == []

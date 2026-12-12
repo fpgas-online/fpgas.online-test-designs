@@ -41,7 +41,7 @@ A test that does not apply to the setup is listed as `not run`, which is not a f
 
 - The first line names the result, and the output ends with `RESULT:` and `What to do:`. [fpgas-verify: reading the result](../verify/reading-the-result.md#reading-the-result) says what each result means.
 - [A failing Acorn test on a Raspberry Pi 5](https://docs.fpgas.online/en/latest/boards/acorn/troubleshooting/rpi-5-failing-test.html) goes from a failing line to the wire.
-- A reason that starts `unconverted:` means the card runs the image it was sold with, or Xilinx's XDMA sample design, and not the fpgas.online one. If the card is an Acorn, convert it: [How to install the fpgas.online images on an Acorn](https://docs.fpgas.online/en/latest/boards/acorn/setup/install-images.html). The XDMA sample can also be a NeTV2 on PCIe, which that page does not apply to. On a Compute Blade, do not convert a card.
+- A reason that starts `unconverted:` means the card runs the image it was sold with, or Xilinx's XDMA sample design, and not the fpgas.online one. If the card is an Acorn, convert it: [How to install the fpgas.online images on an Acorn](https://docs.fpgas.online/en/latest/boards/acorn/setup/install-images.html). Those steps do not work on a CLE-101; leave it on the image it has for now ([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)). The XDMA sample can also be a NeTV2 on PCIe, which that page does not apply to. On a Compute Blade, do not convert a card.
 - To look at the card yourself, install `fpgas-online-acorn-debug` and run its two reads:
 
 ```bash
@@ -178,6 +178,10 @@ P1 is wired to the Pi's SPI0 pins; openFPGALoader bit-bangs JTAG through libgpio
 (about 16 s for a full XC7A200T bitstream). The load goes to SRAM only and is
 lost at power cycle, which is what makes it safe to experiment with.
 
+**On a CLE-101 on a Raspberry Pi 5 its PCIe endpoint does not come back after such a load**
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)). Cutting the Pi's power
+and giving it back starts the card from its flash again.
+
 On a Raspberry Pi 5 with the M.2 HAT (the card is at `0001:01:00.0`; P1's TDI, TDO, TCK, TMS are GPIO 10, 9,
 11, 8, which is `--pins 10:9:11:8`):
 
@@ -211,7 +215,7 @@ openocd -f openocd_xc7_ft232.cfg -c "init; pld load 0 <bitstream>; exit"
 
 ### Via SPI Flash
 
-Flash a persistent bitstream using OpenOCD or openFPGALoader. The S25FL256S supports multiboot with fallback. `openFPGALoader --write-flash` does **not** work over the GPIO JTAG wiring (the open-source spiOverJtag bridge never toggles CCLK after configuration); see [acorn-pcie-programming.md](acorn-pcie-programming.md).
+Flash a persistent bitstream using OpenOCD or openFPGALoader. The S25FL256S supports multiboot with fallback. Over the GPIO JTAG wiring this has been done once, on a CLE-101, and never tried on a CLE-215 or CLE-215+: see [acorn-pcie-programming.md](acorn-pcie-programming.md).
 
 ### Via PCIe (LiteX)
 

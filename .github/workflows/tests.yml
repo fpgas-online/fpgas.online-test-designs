@@ -38,7 +38,7 @@ jobs:
       # what LiteX's simulator and its C library build need.
       - name: Install the simulation tools
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y verilator gcc-riscv64-unknown-elf libevent-dev libjson-c-dev meson ninja-build
 
       # On the Python the gateware is built with, which .python-version names.

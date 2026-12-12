@@ -12,7 +12,8 @@ list until it is built with `allow_write=True`, and `write` refuses the golden
 slot (0x0) without `--i-know-this-writes-golden`. An image is checked against
 the slot before anything is erased: the golden slot wants the flavour that
 chain-loads 0x400000, the operational slot the one with the watchdog, and both
-want the IDCODE of the part that is actually there.
+want the IDCODE of the part that is actually there. `restore` puts a whole-flash
+`dump` back, golden slot and all, and needs its own flag and the dump's sha256.
 
 Measured on pi-sw2-p48 (Pi 5, PCIe BAR0, 2026-09-21): 32 MiB read in 58 s.
 
@@ -28,17 +29,21 @@ LiteX. Runs over PCIe BAR0 by default, or over the UART bridge with `--uart`.
     sudo fpgas-acorn-flash dump factory.bin
     sudo fpgas-acorn-flash verify sqrl_acorn_operational.bin 0x400000
     sudo fpgas-acorn-flash write  sqrl_acorn_operational.bin 0x400000 --idcode 0x03636093
+    sudo fpgas-acorn-flash restore factory.bin --sha256 SHA256 --idcode 0x03636093 \\
+        --i-know-this-replaces-the-whole-flash
 """
 
 import argparse
 import contextlib
 import errno
 import fcntl
+import functools
 import hashlib
 import json
 import mmap
 import os
 import pathlib
+import signal
 import struct
 import sys
 import time
@@ -68,7 +73,10 @@ WREN, CLSR, PP4, P4E4, SE4 = 0x06, 0x30, 0x12, 0x21, 0xDC
 READ_OPCODES = {RDID, RDSR1, RDCR, READ4, OTPR, RSFDP}
 WRITE_OPCODES = {WREN, CLSR, PP4, P4E4, SE4}
 
-SR_WIP, SR_E_ERR, SR_P_ERR = 0x01, 0x20, 0x40
+SR_WIP, SR_BP, SR_E_ERR, SR_P_ERR = 0x01, 0x1C, 0x20, 0x40
+# The S25FL256S datasheet's longest times (Infineon 001-98283 Rev. *T, table 41) are 0.65 s for a sector erase (tSE)
+# and 750 us for a page (tPP). These are well above them, for a busy Pi and the slow UART bridge.
+ERASE_TIMEOUT, PROGRAM_TIMEOUT = 5.0, 1.0  # seconds
 PAGE = 256
 SECTOR = 0x10000
 PARAM_SECTOR = 0x1000
@@ -97,9 +105,10 @@ SFDP_HEADER_BYTES = 8
 
 SYNC = bytes.fromhex("aa995566")
 REG_CMD, REG_IDCODE, REG_WBSTAR, REG_TIMER, REG_FDRI = 0x04, 0x0C, 0x10, 0x11, 0x02
-CMD_IPROG = 0xF
+CMD_IPROG, CMD_DESYNC = 0xF, 0xD
 IDCODE_MASK = 0x0FFFFFFF  # the top nibble is the silicon revision
 HEADER_WORDS = 64
+CARD_IDCODES = {"cle-215+": 0x03636093, "cle-101": 0x03631093}  # by the name check.soc_model() gives a card
 
 
 SHIFT_TIMEOUT = 1.0  # five bytes take microseconds
@@ -107,6 +116,10 @@ SHIFT_TIMEOUT = 1.0  # five bytes take microseconds
 
 class FlashError(Exception):
     pass
+
+
+class Stopped(Exception):
+    """Ctrl-C or SIGTERM during a restore."""
 
 
 def part(rdid):
@@ -181,6 +194,93 @@ def check_image_for_slot(addr, data, idcode, allow_golden=False):
     return info
 
 
+def check_bitstream_whole(data, addr):
+    """Follow the configuration packets of the bitstream at `addr` to the DESYNC command that ends them. Each
+    packet says how many words it carries (FDRI's are the configuration data), so a bitstream that was cut short
+    leads to something that is not a packet."""
+    pos = data.index(SYNC, addr) + 4
+    reg = None
+    while True:
+        word = int.from_bytes(data[pos : pos + 4], "big")
+        kind, writes = word >> 29, (word >> 27) & 3 == 2
+        if kind == 1:
+            reg, count = (word >> 13) & 0x3FFF, word & 0x7FF
+        elif kind == 2:  # a longer count, for the register the packet before it named
+            count = word & 0x7FFFFFF
+        else:
+            raise FlashError(f"the bitstream at {addr:#x} in the file breaks off at {pos:#x}")
+        pos += 4
+        if writes:
+            if reg == REG_CMD and data[pos : pos + 4] == CMD_DESYNC.to_bytes(4, "big"):
+                return
+            pos += 4 * count
+
+
+def _check_dump_design(data, addr, idcode):
+    try:
+        info = image_info(data[addr : addr + SLOT_SIZE])
+    except FlashError as e:
+        raise FlashError(f"at {addr:#x} in the file: {e}") from None
+    if info["idcode"] is None or (info["idcode"] ^ idcode) & IDCODE_MASK:
+        found = "none" if info["idcode"] is None else f"{info['idcode']:#010x}"
+        raise FlashError(f"the bitstream at {addr:#x} in the file has IDCODE {found}, not this part's {idcode:#010x}")
+    check_bitstream_whole(data, addr)
+    return info
+
+
+def check_whole_flash_dump(data, size, idcode, allow_whole=False):
+    """Refuse a file that is not a dump of this flash holding a whole bitstream for this FPGA at address 0, which
+    is what the FPGA loads at power-on, and at the address that one jumps to, if it does (SQRL's CLE-215+ image
+    goes to 0x680000). Whose design it is does not matter: a factory image is the usual reason."""
+    if len(data) != size:
+        raise FlashError(f"the file is {len(data)} bytes and the flash {size}: not a dump of this whole flash")
+    info = _check_dump_design(data, 0, idcode)
+    if info["iprog"] and info["wbstar"]:
+        _check_dump_design(data, info["wbstar"], idcode)
+    if not allow_whole:
+        raise FlashError("this replaces the whole flash, our golden and operational images both, and if the card "
+                         "then does not start, JTAG is the only way back: it needs "
+                         "--i-know-this-replaces-the-whole-flash")  # fmt: skip
+
+
+def restore_order(size):
+    """(name, start, end) of the parts `restore` replaces, in order. The golden slot is last: the FPGA loads it at
+    power-on, so the card can still start for as long as possible."""
+    slots_end = OPERATIONAL_ADDR + SLOT_SIZE
+    return [
+        ("after the slots", slots_end, size),
+        ("operational slot", OPERATIONAL_ADDR, slots_end),
+        ("golden slot", GOLDEN_ADDR, OPERATIONAL_ADDR),
+    ]
+
+
+def half_way(parts, failed):
+    """What a restore that stopped in parts[failed] leaves behind, and what to do now."""
+    lines = ["THE FLASH IS INCOMPLETE. DO NOT CUT THE POWER OR RESTART THE PI."]
+    for i, (name, start, _end) in enumerate(parts):
+        state = "the dump's, checked" if i < failed else "incomplete" if i == failed else "not touched by this run"
+        lines.append(f"  {name} ({start:#x}): {state}")
+    return "\n".join([
+        *lines,
+        "Run the same command again now: it starts from the beginning. If it fails again, leave the Pi running",
+        'and follow "If it fails again" in docs/hardware/acorn-pcie-programming.md of fpgas.online-test-designs.',
+    ])  # fmt: skip
+
+
+def describe_slot(data):
+    """One line on what a slot's bytes hold."""
+    digest = f"sha256 {hashlib.sha256(data).hexdigest()}"
+    if data == b"\xff" * len(data):
+        return f"blank, {digest}"
+    try:
+        info = image_info(data)
+    except FlashError:
+        return f"no bitstream, {digest}"
+    idcode = "none" if info["idcode"] is None else f"{info['idcode']:#010x}"
+    then = f", chain-loads {info['wbstar']:#x}" if info["iprog"] and info["wbstar"] is not None else ""
+    return f"bitstream for IDCODE {idcode}{then}, {digest}"
+
+
 class Flash:
     """`bus` has `read(addr) -> int` and `write(addr, value)` for 32-bit CSRs."""
 
@@ -188,6 +288,8 @@ class Flash:
         self.bus = bus
         self.allowed = READ_OPCODES | (WRITE_OPCODES if allow_write else set())
         self._woken = False
+        self.changed = False  # whether an erase or a program was sent
+        self.restored = False  # whether restore() has written and read back every part
 
     # -- SPI ---------------------------------------------------------------------------------------
 
@@ -272,28 +374,46 @@ class Flash:
             out += self.transaction([READ4, *(addr + len(out)).to_bytes(4, "big")], n)
         return bytes(out)
 
-    def first_difference(self, addr, data):
+    def first_difference(self, addr, data, progress=lambda done, total: None):
         for base in range(0, len(data), READ_CHUNK):
             want = data[base : base + READ_CHUNK]
             got = self.read(addr + base, len(want))
             if got != want:
                 return addr + base + next(i for i in range(len(want)) if got[i] != want[i])
+            progress(base + len(want), len(data))
         return None
+
+    def read_checked(self, addr, length):
+        """read(), and an error when the link was lost meanwhile: it then reads as blank."""
+        data = self.read(addr, length)
+        self._status()
+        return data
+
+    def _status(self):
+        status = self.transaction([RDSR1], 1)[0]
+        if status == 0xFF:  # no status the part gives, and what every read of a lost PCIe link returns
+            raise FlashError("the flash does not answer (status 0xff): the link to the card is lost")
+        return status
 
     # -- writing -----------------------------------------------------------------------------------
 
-    def _write_op(self, tx, what):
+    def _write_op(self, tx, what, timeout):
         self.transaction([WREN])
+        self.changed = True
         self.transaction(tx)
+        deadline = time.monotonic() + timeout
         while True:
-            status = self.transaction([RDSR1], 1)[0]
+            late = time.monotonic() > deadline
+            status = self._status()
+            if status & (SR_E_ERR | SR_P_ERR):  # before WIP, which the part keeps set after an error until CLSR
+                self.transaction([CLSR])
+                raise FlashError(f"{what} failed: status {status:#04x}")
             if not status & SR_WIP:
-                break
-        if status & (SR_E_ERR | SR_P_ERR):
-            self.transaction([CLSR])
-            raise FlashError(f"{what} failed: status {status:#04x}")
+                return
+            if late:
+                raise FlashError(f"{what}: the flash is still busy after {timeout:g} s")
 
-    def _erase(self, addr, length):
+    def _erase(self, addr, length, progress):
         """Erase the sectors covering the range, then prove they are blank.
 
         This part overlays its first 128 KiB with 4 KiB parameter sectors. Whether a 64 KiB erase reaches
@@ -307,23 +427,54 @@ class Flash:
             else:
                 opcode, size = SE4, SECTOR
             base = pos & ~(size - 1)
-            self._write_op([opcode, *base.to_bytes(4, "big")], f"erase at {base:#x}")
+            self._write_op([opcode, *base.to_bytes(4, "big")], f"erase at {base:#x}", ERASE_TIMEOUT)
             if self.read(base, size) != b"\xff" * size:
                 raise FlashError(f"sector at {base:#x} is not blank after erase")
             pos = base + size
+            progress("erased", pos - addr, length)
 
     def write_image(self, addr, data, idcode, allow_golden=False, progress=lambda done, total: None):
         if WREN not in self.allowed:
             raise FlashError("this Flash is read-only: build it with allow_write=True")
         check_image_for_slot(addr, data, idcode, allow_golden)
-        self._erase(addr, len(data))
+        self._replace(addr, data, lambda what, done, total: progress(done, total) if what == "programmed" else None)
+
+    def restore(self, data, size, idcode, allow_whole=False, progress=lambda where, what, done, total: None):
+        """Write a whole-flash dump over the whole flash, each part read back before the next one is erased."""
+        if WREN not in self.allowed:
+            raise FlashError("this Flash is read-only: build it with allow_write=True")
+        check_whole_flash_dump(data, size, idcode, allow_whole)
+        status = self._status()
+        if status & SR_BP:
+            raise FlashError(f"the flash has block-protect bits set (status {status:#04x}): part of it cannot be "
+                             "erased, and this tool cannot clear them")  # fmt: skip
+        parts = restore_order(size)
+        done = 0
+        try:
+            for name, start, end in parts:
+                self._replace(start, data[start:end], functools.partial(progress, f"{name} ({start:#x})"))
+                done += 1
+            self.restored = True
+        except Exception as e:  # a signal can come between two parts too
+            if done == len(parts) or not self.changed:  # every part is in, or none was touched: main() says which
+                self.restored = done == len(parts)
+                raise
+            raise FlashError(f"{str(e) or type(e).__name__}\n{half_way(parts, done)}") from e
+
+    def _replace(self, addr, data, progress):
+        """Erase the sectors under `data`, program it and read it back."""
+        self._erase(addr, len(data), progress)
         pos = 0
         while pos < len(data):
-            n = min(PAGE, len(data) - pos)  # both slots start on a page boundary, so pages never wrap
-            self._write_op([PP4, *(addr + pos).to_bytes(4, "big"), *data[pos : pos + n]], f"program at {addr + pos:#x}")
+            n = min(PAGE, len(data) - pos)  # `addr` is a page boundary, so pages never wrap
+            page = data[pos : pos + n]
+            if page != b"\xff" * n:  # the erase left the page reading exactly that, and checked it
+                tx = [PP4, *(addr + pos).to_bytes(4, "big"), *page]
+                self._write_op(tx, f"program at {addr + pos:#x}", PROGRAM_TIMEOUT)
             pos += n
-            progress(pos, len(data))
-        bad = self.first_difference(addr, data)
+            progress("programmed", pos, len(data))
+        bad = self.first_difference(addr, data, functools.partial(progress, "read back"))
+        self._status()  # a lost link reads as blank
         if bad is not None:
             raise FlashError(f"verify failed at {bad:#x}")
 
@@ -470,9 +621,48 @@ def hold_lock(path=LOCK):
     return held
 
 
+@contextlib.contextmanager
+def _signals_stop():
+    """Make Ctrl-C and SIGTERM raise Stopped. Only the first does: what it leaves behind has to be printed."""
+    signals = (signal.SIGINT, signal.SIGTERM)
+
+    def stop(signum, frame):
+        for s in signals:
+            signal.signal(s, signal.SIG_IGN)
+        raise Stopped(f"stopped by {signal.Signals(signum).name}")
+
+    previous = {s: signal.signal(s, stop) for s in signals}
+    try:
+        yield
+    finally:
+        for s, handler in previous.items():
+            signal.signal(s, handler)
+
+
+def _check_card_idcode(bus, idcode):
+    """Compare --idcode with the card the running design says it is for: no other FPGA would have loaded it."""
+    from . import check
+
+    card = check.soc_model("fpgas-online", check.read_identifier(bus))
+    if card is None:
+        print("--idcode is NOT checked against the card: the running design does not say which card it is for")
+    elif (CARD_IDCODES[card] ^ idcode) & IDCODE_MASK:
+        raise FlashError(f"this card is a {card}, IDCODE {CARD_IDCODES[card]:#010x}, not {idcode:#010x}")
+
+
 def _progress(done, total):
     if done == total or done % (256 * PAGE) == 0:
         print(f"  programmed {done}/{total} bytes", flush=True)
+
+
+def _restore_progress(where, what, done, total):
+    if done == total or done % (1 << 20) == 0:
+        print(f"  {where}: {what} {done}/{total} bytes", flush=True)
+
+
+def _print_slots(when, read):
+    for name, addr in (("golden", GOLDEN_ADDR), ("operational", OPERATIONAL_ADDR)):
+        print(f"{when}, {name} slot ({addr:#x}): {describe_slot(read(addr, SLOT_SIZE))}", flush=True)
 
 
 def main(argv=None):
@@ -488,22 +678,40 @@ commands:
   dump FILE         read the whole flash into FILE
   verify FILE ADDR  compare the flash at ADDR with FILE
   write FILE ADDR   write FILE at ADDR, then read it back (needs --idcode)
+  restore FILE      write a dump back over the whole flash (needs --sha256,
+                    --idcode and --i-know-this-replaces-the-whole-flash)
 
 write takes a slot: {OPERATIONAL_ADDR:#x} (operational) or {GOLDEN_ADDR:#x} (golden, which also
 needs --i-know-this-writes-golden). Its --idcode is the FPGA's JTAG IDCODE:
 0x03636093 (CLE-215+) or 0x03631093 (CLE-101).
 
+restore replaces the whole flash, our golden and operational images both: at
+its next power-on the card starts the design in the dump. If the card then
+does not start, JTAG is the only way back, and on a CLE-101 that way does not
+work yet: do not restore one. --sha256 is the dump's, noted when
+it was made. Do not cut the power or restart the Pi while it runs: both lose
+the design that writes the flash. If it fails or is stopped, run it again at
+once.
+
 examples:
   sudo %(prog)s id
   sudo %(prog)s dump backup.bin
   sudo %(prog)s verify operational.bin 0x400000
-  sudo %(prog)s write operational.bin 0x400000 --idcode 0x03636093""",
+  sudo %(prog)s write operational.bin 0x400000 --idcode 0x03636093
+  sudo %(prog)s restore backup.bin --sha256 SHA256 \\
+       --idcode 0x03636093 --i-know-this-replaces-the-whole-flash""",
     )
     parser.add_argument("--bdf", default="0001:01:00.0", help="the SoC's PCIe address (default: %(default)s)")
     parser.add_argument("--uart", metavar="PORT", help="use the UART bridge on PORT instead of PCIe")
     sub = parser.add_subparsers(dest="command", required=True, help=argparse.SUPPRESS)
     sub.add_parser("id")
     sub.add_parser("dump").add_argument("file")
+    restore = sub.add_parser("restore")
+    restore.add_argument("file")
+    restore.add_argument("--sha256", required=True, help="the dump's sha256, noted when it was made")
+    restore.add_argument("--idcode", type=lambda s: int(s, 0), required=True, help="the FPGA's JTAG IDCODE")
+    restore.add_argument("--i-know-this-replaces-the-whole-flash", action="store_true",
+                         help="allow replacing the whole flash, our golden and operational images both")  # fmt: skip
     for name in ("verify", "write"):
         p = sub.add_parser(name)
         p.add_argument("file")
@@ -526,7 +734,9 @@ examples:
         return 1
     with contextlib.ExitStack() as stack:
         bus = UARTBus(args.uart) if args.uart else stack.enter_context(open_bar0(args.bdf))
-        return _run(args, Flash(bus, allow_write=args.command == "write"))
+        if args.command == "restore":
+            stack.enter_context(_signals_stop())
+        return _run(args, Flash(bus, allow_write=args.command in ("write", "restore")))
 
 
 def _run(args, flash):
@@ -538,16 +748,31 @@ def _run(args, flash):
             print(json.dumps(info, indent=1))
         elif args.command == "dump":
             start = time.monotonic()
-            data = flash.read(0, info["size_bytes"])
+            data = flash.read_checked(0, info["size_bytes"])
             with open(args.file, "wb") as f:
                 f.write(data)
             print(f"{len(data)} bytes in {time.monotonic() - start:.0f} s, sha256 {hashlib.sha256(data).hexdigest()}")
         else:
-            with open(args.file, "rb") as f:
-                data = f.read()
-            if args.command == "write":
-                if not info["quad_enabled"]:
-                    raise FlashError("the flash's QUAD bit is clear, and these images are built to load in x4 mode")
+            try:
+                data = pathlib.Path(args.file).read_bytes()
+            except OSError as e:
+                raise FlashError(f"cannot read {args.file}: {e.strerror}") from e
+            if args.command in ("write", "restore") and not info["quad_enabled"]:
+                raise FlashError("the flash's QUAD bit is clear, and these images are built to load in x4 mode")
+            if args.command == "restore":
+                size = info["size_bytes"]
+                digest = hashlib.sha256(data).hexdigest()
+                if digest != args.sha256.lower():
+                    raise FlashError(f"{args.file} has sha256 {digest}, not {args.sha256}")
+                check_whole_flash_dump(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash)
+                _check_card_idcode(flash.bus, args.idcode)
+                _print_slots("before", flash.read_checked)
+                print("replacing the whole flash: do not cut the power or restart the Pi", flush=True)
+                flash.restore(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash, _restore_progress)
+                print(f"restored and verified {size} bytes, sha256 {digest}", flush=True)
+                _print_slots("after", flash.read_checked)
+                print("the card starts this design the next time its power goes off and on")
+            elif args.command == "write":
                 flash.write_image(args.addr, data, args.idcode, args.i_know_this_writes_golden, _progress)
                 digest = hashlib.sha256(data).hexdigest()
                 print(f"wrote and verified {len(data)} bytes at {args.addr:#x}, sha256 {digest}")
@@ -557,8 +782,13 @@ def _run(args, flash):
                     raise FlashError(f"verify failed at {bad:#x}")
                 print(f"{len(data)} bytes at {args.addr:#x} match {args.file}")
         print("RESULT: PASS")
-    except FlashError as e:
+    except (FlashError, Stopped, OSError) as e:  # OSError: the UART port, or a file that cannot be written
         print(f"error: {e}")
+        if args.command == "restore" and not flash.changed:
+            print("this run changed nothing on the card")
+        if flash.restored:
+            print("The restore itself is complete: every part was written and read back. Only the last look at the")
+            print("slots was cut short. The card starts this design the next time its power goes off and on.")
         print("RESULT: FAIL")
         return 1
     return 0

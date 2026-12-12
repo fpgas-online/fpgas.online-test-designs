@@ -356,6 +356,7 @@ def pci_devices(root=SYSFS_PCI):
 # output's drive, the pull, the level. What the SoC cannot read back, pinctrl prints as "--": the pull on a
 # Pi 3 and every one before the BCM2711 ("4: ip    -- | hi"), and an output's drive on all but a Pi 5
 # ("8: op -- pd | lo"; "27: op -- -- | lo" on a Pi 3).
+PIN_NOT_BACK = "could not put GPIO"  # how restore_pins says a pin of the Pi stayed as the check left it
 PIN_RE = re.compile(r"^\s*(\d+):\s+(\w+)(?:\s+(?:d[hl]|--))?\s+(p[udn]|--)\s*\|\s*(\w+|--)", re.MULTILINE)
 UNREAD_PULL = "--"
 
@@ -386,7 +387,7 @@ def restore_pins(run, saved, exact=True):
             except Problem as p:
                 rc, out = 1, p.reason
             if rc != 0:
-                faults.append(f"could not put GPIO{gpio} back to {' '.join(args)}: {out.strip()[:200]}")
+                faults.append(f"{PIN_NOT_BACK}{gpio} back to {' '.join(args)}: {out.strip()[:200]}")
         return keep_if_stopped(faults)
 
 
