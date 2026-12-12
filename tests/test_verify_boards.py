@@ -301,6 +301,80 @@ def test_the_netv2_is_not_scanned_when_its_pins_cannot_be_put_back():
         NETV2.probe(_host(NETV2), runner=run)
 
 
+class JtagPins(Runner):
+    """A Pi whose openocd and openFPGALoader leave the NeTV2's JTAG outputs driven, as four welland hosts read on
+    12 December 2026 after their boot check (GPIO4, 17 and 27 outputs). `driven` is which are outputs now;
+    `driven_at` what was driven as each other command ran."""
+
+    OUTPUTS = frozenset({"4", "17", "27"})
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.driven, self.driven_at = set(), []
+
+    def __call__(self, argv, timeout, **kw):
+        argv = [str(a) for a in argv]
+        if argv[:2] == ["pinctrl", "get"]:
+            self.calls.append(argv)
+            return 0, "".join(f"{g}: {'op' if g in self.driven else 'ip'}    -- | hi // GPIO{g} = x\n"
+                              for g in argv[2].split(","))  # fmt: skip
+        answer = super().__call__(argv, timeout, **kw)
+        if argv[:2] == ["pinctrl", "set"]:
+            if answer[0] == 0 and argv[3] == "ip":
+                self.driven.discard(argv[2])
+        elif argv[0] in ("openocd", "openFPGALoader"):
+            self.driven |= self.OUTPUTS
+        else:
+            self.driven_at.append((argv, set(self.driven)))
+        return answer
+
+
+@pytest.mark.parametrize("model", [PI3, PI5])
+def test_a_netv2_check_leaves_no_jtag_line_driven_after_a_load_or_the_flash_readback(tmp_path, model):
+    run = JtagPins(flash=b"\0" * NETV2.flash_region["a7-35"])
+    base = None if model == PI5 else 0x3F000000
+    report = NETV2.check(_host(NETV2, model, base), _netv2_found("0x0362d093"),
+                         {"images": _install(tmp_path, NETV2)}, runner=run)  # fmt: skip
+    _passed_what_it_has(report)
+    scripts = [(argv, driven) for argv, driven in run.driven_at if any(a.endswith(".py") for a in argv)]
+    assert scripts and all(not driven for _argv, driven in scripts)  # each test ran with the load's pins put back
+    assert any("--dump-flash" in c for c in run.calls) and not run.driven
+
+
+def test_a_jtag_line_that_cannot_be_put_back_after_a_load_is_an_error_and_its_test_is_not_run(tmp_path):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin"))], flash=b"\0" * NETV2.flash_region["a7-35"])
+    report = _check(NETV2, tmp_path, _netv2_found("0x0362d093"), run)
+    uart = next(t for t in report["tests"] if t["test"] == "uart")
+    assert uart["result"] == "error" and "could not put GPIO17 back to ip" in uart["reason"]
+    assert not [c for c in run.calls if any(a.endswith("test_uart.py") for a in c)]
+    assert "could not put GPIO17 back to ip" in report["flash_error"]
+
+
+def test_a_load_by_hand_puts_the_jtag_lines_back_too(monkeypatch, capsys):
+    run = JtagPins()
+    monkeypatch.setattr(debug, "run_command", run)
+    seen = []
+
+    class Load:
+        def __init__(self, argv, **_kw):
+            run(argv, None)
+            seen.append(set(run.driven))
+            self.stdout = iter(["ok\n"])
+
+        def wait(self):
+            return 0
+
+        def poll(self):
+            return 0
+
+    monkeypatch.setattr(debug.subprocess, "Popen", Load)
+    assert debug._load(NETV2, ["openocd", "-c", "x"]) == 0
+    assert seen == [JtagPins.OUTPUTS] and not run.driven
+    run.answers.append(("pinctrl set 27", (1, "no such pin")))
+    assert debug._load(NETV2, ["openocd", "-c", "x"]) == 1
+    assert "could not put GPIO27 back to ip" in capsys.readouterr().out
+
+
 def test_an_unknown_part_on_the_chain_is_an_error():
     with pytest.raises(core.Problem, match="0x13636093"):
         NETV2.probe(_host(NETV2), runner=Runner([("init", (0, "tap/device found: 0x13636093"))]))
@@ -602,7 +676,7 @@ def test_a_netv2_on_a_pi3_loads_with_openocd_and_frees_its_uart(tmp_path):
     loads = [c for c in run.calls if c[0] == "openocd"]
     assert f"pld load 0 {tmp_path}/images/uart-test-netv2-a7-100t/kosagi_netv2.bit" in loads[0][-1]
     assert ["systemctl", "stop", "serial-getty@ttyAMA0.service"] in run.calls
-    dump = run.calls[-1]
+    (dump,) = [c for c in run.calls if "--dump-flash" in c]
     assert dump[:3] == ["openFPGALoader", "--cable", "libgpiod"] and "xc7a100tfgg484" in dump
     assert report["state"]["idcode"] == "0x13631093"
 

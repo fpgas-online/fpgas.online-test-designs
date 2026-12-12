@@ -10,6 +10,9 @@ The scan drives GPIO 4, 17 and 27, so fpgas-verify only scans when this board is
 pinctrl before the scan and put back after it (an output as an input: openocd and openFPGALoader leave theirs
 driven); without pinctrl to do that, the scan is not run.
 
+Every load and every read over this JTAG has its pins put back the same way (TestBoard.over_jtag), so the check
+leaves none of them driven.
+
 The device DNA is read with `openFPGALoader --read-dna` on the same pins (rp1pio on a Pi 5, libgpiod on a Pi 3/4,
 as the flash readback), its pins put back the same way.
 
