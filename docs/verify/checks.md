@@ -131,7 +131,7 @@ When it fails:
 | It says | Meaning, and what to do |
 |---|---|
 | `fail`: `flash fail: the reset back into foboot before it: foboot (1209:5bf0) did not come back on USB…` (Fomu) | `uart`'s design ran, but the reset through the header between the two DFU loads did not bring foboot back, so `flash`'s design was not loaded. Look at the Fomu's USB path, as for `foboot fail` |
-| `fail`: `flash fail: JEDEC ID mismatch -- expected 0xEF 0x70 0x18, got …` (Fomu) | the test design read another flash than the EVT's W25Q128JV over the FPGA's own SPI pins, while `header` read `ef7018` over the Pi's: the FPGA's path to its flash is faulty |
+| `fail`: `flash fail: the ID is …, not the ef7018 expected for the Fomu EVT` | the test design read another flash than the EVT's W25Q128JV over the FPGA's own SPI pins, while `header` read `ef7018` over the Pi's: the FPGA's path to its flash is faulty |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -290,7 +290,9 @@ Not for:
 
 When it fails:
 
-Common failures lists no message of this check's own. Under the failed test, the check's summary shows the last lines its test printed, which say what went wrong; `fpgas-<board>-debug test <check>` shows all of them.
+| It says | Meaning, and what to do |
+|---|---|
+| `uart fail: echo: … bytes did not come back: 0x… came back as …` | the UART works but loses or changes characters. A wrong baud rate changes most of them; a bad contact a few |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 

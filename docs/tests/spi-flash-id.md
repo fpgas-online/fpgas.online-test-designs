@@ -26,12 +26,7 @@ Verify that the FPGA can communicate with its SPI configuration flash memory by 
 
 ### Step 1: FPGA Design with SPI Flash Access
 
-The FPGA is loaded with a LiteX SoC that includes SPI flash access via:
-
-- **LiteSPI:** Full-featured SPI flash controller with PHY, or
-- **Direct CSR access:** Simple SPI master with bit-banged or hardware-assisted transfers
-
-Source: [LiteSPI library](https://github.com/litex-hub/litespi)
+The design's firmware drives the flash's SPI pins itself, one bit at a time.
 
 ### Step 2: JEDEC ID Read
 
@@ -44,7 +39,7 @@ Source: [LiteSPI library](https://github.com/litex-hub/litespi)
 | 2 | Device Type | Memory type code |
 | 3 | Capacity | Encoded capacity (e.g., `0x18` = 2^24 = 16 MB) |
 
-3. The firmware prints the JEDEC ID over UART.
+3. The firmware prints the JEDEC ID over UART, once as it starts and again each time it gets a newline. The host script asks for two fresh readings, which must agree.
 
 ### Step 3: Comparison
 
@@ -100,8 +95,8 @@ These values must be confirmed against the actual flash chips on each board:
 | Board | Expected Vendor | Expected JEDEC ID | Notes |
 |-------|----------------|-------------------|-------|
 | Arty A7 | Micron or Spansion | TBD — varies by board revision | Check silkscreen on flash chip |
-| NeTV2 | TBD | TBD | To be determined |
-| Fomu EVT | TBD | TBD | To be determined |
+| NeTV2 | Macronix | `c22017` | Read on the five NeTV2s at welland, 3 October 2026 |
+| Fomu EVT | Winbond (W25Q128JV) | `ef7018` | Read over the Pi's header and by the test design. The test requires it |
 | ULX3S | TBD | TBD | To be determined |
 | ButterStick | TBD | TBD | To be determined |
 
@@ -166,22 +161,7 @@ Source: [LiteSPI library](https://github.com/litex-hub/litespi)
 
 ## Host-Side Test Script
 
-```python
-import serial
-
-ser = serial.Serial('/dev/ttyUSBx', 115200, timeout=10)
-
-# Send JEDEC ID read command via LiteX BIOS console
-ser.write(b'spi_flash_id\r\n')
-
-# Parse response
-response = ser.readline().decode('utf-8', errors='replace').strip()
-# Expected format: "JEDEC ID: 0xXX 0xXX 0xXX"
-
-# Compare against expected values
-expected_jedec_id = (0x20, 0xBA, 0x18)  # Example: Micron 128Mbit
-# ... validate and report pass/fail
-```
+[`test_spiflash.py`](../../designs/spi-flash-id/host/test_spiflash.py). How to run it and what it prints: [the SPI flash design's README](../../designs/spi-flash-id/README.md).
 
 ## References
 
