@@ -9,6 +9,7 @@ The TinyTapeout (TT) FPGA Demo Board is a development platform that combines an 
 ### What you need
 
 - a Raspberry Pi with the Tiny Tapeout demo board on one of its USB ports
+- if the Pi has a Digilent Pmod HAT: three 10-wire ribbon cables from the demo board to the HAT. The check tests these wires. A Pi with no Pmod HAT needs none
 - the fpgas.online apt repository added on the Pi ([fpgas-verify: installing it, step 1](../verify/installing.md#installing))
 - a network that reaches `mith.ro`, where rpi-hwid's apt repository is, and on bookworm `deb.debian.org`
 
@@ -73,7 +74,11 @@ sudo apt install -t bookworm-backports micropython-mpremote
 sudo apt install fpgas-online-tt-fpga
 ```
 
-**5.** Check the board. Nothing is sent to the site: `--no-publish` makes sure.
+**5.** On a Pi with a Pmod HAT, connect the three ribbons, with the Pi off: INPUT to JA, BIDIR to JB and OUTPUT to JC, pin 1 to pin 1. [Which cable goes where](../wiring/tt-fpga/generated/tt-fpga-cables.md) has the steps: how to find pin 1, and why no ribbon may have a wire on pins 6 and 12.
+
+[![Which Pmod header of the demo board goes to which port of the Pmod HAT](../wiring/tt-fpga/generated/tt-fpga-pmod-cables.png)](../wiring/tt-fpga/generated/tt-fpga-pmod-cables.svg)
+
+**6.** Check the board. Nothing is sent to the site: `--no-publish` makes sure.
 
 ```bash
 sudo fpgas-tt-fpga-verify --no-publish
@@ -107,10 +112,10 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | USB | USB-C (via RP2350) |
 | Display | 7-segment LED display |
 | DIP switches | Configuration switches |
-| PMOD headers | 3 along the bottom edge, one each for `ui_in`, `uio` and `uo_out`; beside them a second set in the standard SPI, I2C and UART layouts ([pmod-tt.md](pmod-tt.md#demo-board-pmod-connectors)) |
+| PMOD headers | 3 along the bottom edge, one each for `ui_in`, `uio` and `uo_out`; a second set mixes the groups into the standard SPI, I2C and UART layouts ([PMOD Headers](#pmod-headers)) |
 | I/O voltage | 3.3V |
 
-Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/), [TinyTapeout FPGA Breakout Guide](https://tinytapeout.com/guides/fpga-breakout/)
+Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/), [Tiny Tapeout's demo board](https://github.com/TinyTapeout/tt-demo-pcb#pmods), [TinyTapeout FPGA Breakout Guide](https://tinytapeout.com/guides/fpga-breakout/)
 
 ## Architecture
 

@@ -156,8 +156,8 @@ def draw(w, name):
         raise SystemExit("picture.py is laid out for three headers and three ports")
 
     sh.text(left, 40, f"Tiny Tapeout FPGA demo board to Pmod HAT: {title_end}", 22, "bold")
-    cables = "Three ribbon cables and one USB-C cable. The ribbons should not join pins 6 and 12 (3.3 V): not checked."
-    sh.text(left, 66, cables, SMALLEST, fill=MUTED)
+    cables = "Three 10-wire ribbon cables and one USB-C cable. No ribbon may have a wire on pins 6 and 12 (3.3 V)."
+    sh.text(left, 66, cables, SMALLEST, "bold")
 
     sh.rect(left, board_top, right - left, board_bottom - board_top, fill=BOARD_FILL, stroke=INK, sw=2, rx=10)
     sh.text(left + 16, board_top + 28, "Tiny Tapeout demo board", 17, "bold")
@@ -191,8 +191,7 @@ def draw(w, name):
         sh.text(cx, port_end + 30, port, 22, "bold", ink, "middle")
 
         # the cable: a band over the columns it carries, from the header to the port, and a gold line from pin 1
-        # to pin 1. Our cables are expected to leave the 3.3 V pins unconnected (wiring.toml, fact cable-fitted),
-        # so the band leaves them out.
+        # to pin 1. No ribbon may join the 3.3 V pins (wiring.toml, fact cable-3v3), so the band leaves them out.
         cols = carried_columns(w)
         bx0, bx1 = x0 + cols[0] * CELL, x0 + (cols[-1] + 1) * CELL
         sh.rect(bx0, top_end, bx1 - bx0, port_top - top_end, fill=colour, stroke=colour, sw=2, opacity=BAND)

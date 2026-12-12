@@ -7,9 +7,16 @@ For the person at the bench with a Tiny Tapeout demo board that has the FPGA bre
 
 **Pin 1 on the picture.** Pin 1 (gold) is where Tiny Tapeout's KiCad files put it: the square pad under i0, b0 or o0, seen from above, Pmod edge toward you, the right-hand end of the row farther from the edge. The small L on the socket's outline is beside pin 6 (3.3 V), not pin 1. On the HAT, pin 1 is the square pad with a printed 1 beside it; 3V3 and GND are at the other end. Find pin 1 on each connector by its marking before plugging a cable in. A cable turned round puts ground on signal pins.
 
-**Finding the headers.** The demo board's three Pmod connectors are printed INPUT (`ui_in`), BIDIR (`uio`) and OUTPUT (`uo_out`). They are on the bottom edge, in that order from left to right, with the board held so that its "Tiny Tapeout Demoboard" text reads upright. A ribbon cable, its 3.3 V pins expected not to be connected, joins each header to its port on the Digilent Pmod HAT, pin 1 to pin 1: INPUT to JA, BIDIR to JB and OUTPUT to JC. A USB-C cable joins the demo board to a USB port of the Raspberry Pi.
+**Finding the headers.** The demo board's three Pmod connectors are printed INPUT (`ui_in`), BIDIR (`uio`) and OUTPUT (`uo_out`). They are on the bottom edge, in that order from left to right, with the board held so that its "Tiny Tapeout Demoboard" text reads upright. A ribbon cable joins each header to its port on the Digilent Pmod HAT, pin 1 to pin 1: INPUT to JA, BIDIR to JB and OUTPUT to JC. No ribbon may have a wire on pins 6 and 12 (3.3 V). A USB-C cable joins the demo board to a USB port of the Raspberry Pi.
 
-**Not checked by us on a board:** from the makers' documents, from what the boards' operator told us on 7 October 2026, and from the boards' cameras.
+**Before you plug a ribbon in.** Switch the Raspberry Pi off and unplug the demo board's USB-C cable.
+
+1. Count the ribbon's wires: it needs 10. **Do not plug in a straight 12-wire ribbon.** Its wires on pins 6 and 12 join the two boards' 3.3 V supplies to each other.
+2. At each board, the ribbon goes on pins 1 to 5 and 7 to 11. The ribbon's end and the socket are both female: put a double-row strip of pin header, five pins long, between them. The two pins left free are 6 and 12, at the end marked 3V3 on the Pmod HAT.
+3. A ribbon need not have a mark for pin 1. Before it goes on, find with a meter which contact at one end beeps to which at the other. The contact on the demo board's pin 1 must be the one on the HAT's pin 1.
+4. Set all the demo board's DIP switches to off: a switch that is on pulls its `ui_in` line to 3.3 V.
+
+**What the sockets and the ribbons are.** Nobody has checked these three lists on a board. They come from the makers' documents, from what the boards' operator told us on 7 October 2026, and from the boards' cameras.
 
 **The demo board's sockets**
 
@@ -26,9 +33,9 @@ For the person at the bench with a Tiny Tapeout demo board that has the FPGA bre
 
 **The cables**
 
-- On our boards the 3.3 V pins (6 and 12) are expected not to be connected, so the two boards' 3.3 V supplies are not joined; each cable is a female-to-female ribbon cable joined to the socket at each end through a strip of pin header, and whether it has 10 or 12 wires is not known. A 10-wire cable on pins 1 to 5 and 7 to 11 would carry both grounds (pins 5 and 11) and leave only the 3.3 V pins free.
-- Both ends are female sockets, so each cable needs a male end at each board.
-- If a straight twelve-wire cable is used instead, it joins the two boards' 3.3 V supplies.
+- The ribbons on our boards are expected to leave pins 6 and 12 (3.3 V) unconnected; whether they have 10 wires or 12 is not known.
+- A ribbon's two ends are female, and so are the sockets on both boards: a double-row strip of pin header goes between them, at each end.
+- A straight 12-wire ribbon joins the two boards' 3.3 V supplies, through pins 6 and 12. A 10-wire ribbon on pins 1 to 5 and 7 to 11 carries every signal and both grounds, and leaves the 3.3 V pins free.
 - Seen on the cameras of the boards shown as fpga-1 and fpga-3 on tinytapeout.fpgas.online on 6 October 2026: a black two-row housing is plugged on each of the demo board's three connectors, and a rainbow ribbon runs from them on fpga-1. Neither the wires nor any pin 1 mark can be made out.
 
 On a Pmod connector pins 1 to 6 are one row and pins 7 to 12 the other; pins 5 and 11 are ground and pins 6 and 12 are 3.3 V. Where each of these statements comes from: [Sources](tt-fpga-sources.md).

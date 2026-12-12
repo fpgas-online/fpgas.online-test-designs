@@ -98,10 +98,30 @@ def finding(keys=None):
     joins = spoken(f"{header_name(k)} to {W.cables[k]}" for k in keys)
     which = "each header to its port" if len(keys) > 1 else "the header to its port"
     return (
-        f"**Finding the headers.** {says('printed', 'edge')} A ribbon cable, its 3.3 V pins expected not to be "
-        f"connected, joins {which} on the "
-        f"{W.board['hat']}, pin 1 to pin 1: {joins}. A USB-C cable joins the demo board to a USB port of the "
+        f"**Finding the headers.** {says('printed', 'edge')} A ribbon cable joins {which} on the "
+        f"{W.board['hat']}, pin 1 to pin 1: {joins}. No ribbon may have a wire on pins "
+        f"{spoken(W.pmod['power_pins'])} ({W.pmod['power']}). A USB-C cable joins the demo board to a USB port of the "
         "Raspberry Pi.\n"
+    )
+
+
+def before_plugging():
+    """What to do with each ribbon before it goes on: on the cables page only. The 3.3 V pins are the ones that can
+    damage a board, so the wires are counted first."""
+    power, ground = spoken(W.pmod["power_pins"]), spoken(W.pmod["ground_pins"])
+    if (power, ground) != ("6 and 12", "5 and 11"):
+        raise SystemExit("tables.py: before_plugging() is written for 3.3 V on pins 6 and 12, ground on 5 and 11")
+    return (
+        "**Before you plug a ribbon in.** Switch the Raspberry Pi off and unplug the demo board's USB-C cable.\n\n"
+        "1. Count the ribbon's wires: it needs 10. **Do not plug in a straight 12-wire ribbon.** Its wires on pins "
+        f"{power} join the two boards' {W.pmod['power']} supplies to each other.\n"
+        "2. At each board, the ribbon goes on pins 1 to 5 and 7 to 11. The ribbon's end and the socket are both "
+        "female: put a double-row strip of pin header, five pins long, between them. The two pins left free are "
+        f"{power}, at the end marked 3V3 on the Pmod HAT.\n"
+        "3. A ribbon need not have a mark for pin 1. Before it goes on, find with a meter which contact at one end "
+        "beeps to which at the other. The contact on the demo board's pin 1 must be the one on the HAT's pin 1.\n"
+        "4. Set all the demo board's DIP switches to off: a switch that is on pulls its `ui_in` line to "
+        f"{W.pmod['power']}.\n"
     )
 
 
@@ -117,8 +137,8 @@ def makers():
     """What the makers' documents, the operator and the cameras say, as three short lists, one fact to a bullet: on the
     cables page only."""
     out = [
-        "**Not checked by us on a board:** from the makers' documents, from what the boards' operator told us on 7 "
-        "October 2026, and from the boards' cameras."
+        "**What the sockets and the ribbons are.** Nobody has checked these three lists on a board. They come from the "
+        "makers' documents, from what the boards' operator told us on 7 October 2026, and from the boards' cameras."
     ]
     for group, lead in MAKERS_LISTS.items():
         facts = [f for f in W.facts.values() if f["group"] == group]
@@ -239,6 +259,7 @@ def cables():
         f"{LEAD} This part shows which cable goes where.",
         image("tt-fpga-pmod-cables", "Which Pmod header of the demo board goes to which port of the Pmod HAT"),
         finding(),
+        before_plugging(),
         makers(),
         table(["Demo board header", "Signals", "Pmod HAT port", "Driven by", "Checked"], rows),
         checked(W.wires),

@@ -45,6 +45,8 @@ Each connector maps signals straight through: IO1=bit[0], IO2=bit[1], ... IO8=bi
 | 11       | Bottom | GND                          |
 | 12       | Bottom | VCC (3.3V)                   |
 
+The board also has a second set of headers, which mixes the three groups into the standard SPI, I2C and UART layouts below ([Tiny Tapeout's demo board](https://github.com/TinyTapeout/tt-demo-pcb#pmods)).
+
 ## Standard Protocol Layouts
 
 TinyTapeout recommends specific pin assignments that align with Digilent PMOD types. Each protocol can use either the top row ([0:3]) or bottom row ([4:7]) of a signal group; **top row is preferred**.

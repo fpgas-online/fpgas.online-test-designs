@@ -7,7 +7,7 @@ For the person at the bench with a Tiny Tapeout demo board that has the FPGA bre
 
 **Pin 1 on the picture.** Pin 1 (gold) is where Tiny Tapeout's KiCad files put it: the square pad under i0, b0 or o0, seen from above, Pmod edge toward you, the right-hand end of the row farther from the edge. The small L on the socket's outline is beside pin 6 (3.3 V), not pin 1. On the HAT, pin 1 is the square pad with a printed 1 beside it; 3V3 and GND are at the other end. Find pin 1 on each connector by its marking before plugging a cable in. A cable turned round puts ground on signal pins.
 
-**Finding the headers.** The demo board's three Pmod connectors are printed INPUT (`ui_in`), BIDIR (`uio`) and OUTPUT (`uo_out`). They are on the bottom edge, in that order from left to right, with the board held so that its "Tiny Tapeout Demoboard" text reads upright. A ribbon cable, its 3.3 V pins expected not to be connected, joins each header to its port on the Digilent Pmod HAT, pin 1 to pin 1: INPUT to JA and OUTPUT to JC. A USB-C cable joins the demo board to a USB port of the Raspberry Pi.
+**Finding the headers.** The demo board's three Pmod connectors are printed INPUT (`ui_in`), BIDIR (`uio`) and OUTPUT (`uo_out`). They are on the bottom edge, in that order from left to right, with the board held so that its "Tiny Tapeout Demoboard" text reads upright. A ribbon cable joins each header to its port on the Digilent Pmod HAT, pin 1 to pin 1: INPUT to JA and OUTPUT to JC. No ribbon may have a wire on pins 6 and 12 (3.3 V). A USB-C cable joins the demo board to a USB port of the Raspberry Pi.
 
 How the sockets and cables are made, and what is not yet known about the cables: see [the cables page](tt-fpga-cables.md).
 

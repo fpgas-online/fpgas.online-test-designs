@@ -159,8 +159,8 @@ def test_the_pin_1_warning_is_under_every_picture():
 def test_the_cables_page_lists_what_the_makers_say_one_fact_to_a_bullet_under_three_leads():
     text = FILES["tt-fpga-cables.md"]
     assert (
-        "**Not checked by us on a board:** from the makers' documents, from what the boards' operator told us on 7 "
-        "October 2026, and from the boards' cameras."
+        "Nobody has checked these three lists on a board. They come from the makers' documents, from what the boards' "
+        "operator told us on 7 October 2026, and from the boards' cameras."
     ) in text
     leads = ["**The demo board's sockets**", "**The Pmod HAT's ports**", "**The cables**"]
     assert [text.index(lead) for lead in leads] == sorted(text.index(lead) for lead in leads)
@@ -169,18 +169,26 @@ def test_the_cables_page_lists_what_the_makers_say_one_fact_to_a_bullet_under_th
     listed = sorted((f for f in W.facts.values() if f["group"] in order), key=lambda f: order.index(f["group"]))
     assert bullets == [f"- {f['says']}." for f in listed]
     assert all(bullet.count(". ") <= 1 for bullet in bullets)  # one or two sentences each
-    assert "- If a straight twelve-wire cable is used instead, it joins the two boards' 3.3 V supplies." in bullets
+    assert any(b.startswith("- A straight 12-wire ribbon joins the two boards' 3.3 V supplies") for b in bullets)
     cables = [b for b in bullets if b[2:] in {f["says"] + "." for f in W.facts.values() if f["group"] == "cables"}]
-    assert cables[0].startswith("- On our boards the 3.3 V pins (6 and 12) are expected not to be connected")
     # Tim's answer of 7 October 2026: the cable fitted at welland, its 3.3 V pin left out
-    assert any(
-        b.startswith("- On our boards the 3.3 V pins (6 and 12) are expected not to be connected")
-        and "whether it has 10 or 12 wires is not known" in b
-        for b in bullets
+    assert cables[0] == (
+        "- The ribbons on our boards are expected to leave pins 6 and 12 (3.3 V) unconnected; whether they have 10 "
+        "wires or 12 is not known."
     )
     assert "the boards shown as fpga-1 and fpga-3 on tinytapeout.fpgas.online on 6 October 2026" in text
     assert "mirrored" not in text  # Digilent's sentence on numbering is on the sources page only
     assert "measured, except the wires on shared GPIOs" in text
+
+
+def test_the_cables_page_says_what_to_do_about_the_3v3_pins_before_a_ribbon_goes_on():
+    text = FILES["tt-fpga-cables.md"]
+    steps = text[text.index("**Before you plug a ribbon in.**") :].split("\n\n")[1].splitlines()
+    assert text.index("**Finding the headers.**") < text.index(steps[0]) < text.index("**The demo board's sockets**")
+    assert [s[:3] for s in steps] == ["1. ", "2. ", "3. ", "4. "]
+    assert "**Do not plug in a straight 12-wire ribbon.**" in steps[0]
+    carried = [p for p in range(1, 13) if p not in W.pmod["power_pins"]]
+    assert carried == [1, 2, 3, 4, 5, 7, 8, 9, 10, 11] and "on pins 1 to 5 and 7 to 11" in steps[1]
 
 
 def test_a_pin_table_page_points_at_the_cables_page_instead_of_repeating_the_makers_list():
@@ -189,8 +197,9 @@ def test_a_pin_table_page_points_at_the_cables_page_instead_of_repeating_the_mak
         assert tables.SEE_CABLES.strip() in text, name
         assert "see [the cables page](tt-fpga-cables.md)" in text, name
         assert not [line for line in text.splitlines() if line.startswith("- ")], name
-        assert "Not checked by us on a board:" not in text and "rainbow" not in text, name
-        assert "A ribbon cable, its 3.3 V pins expected not to be connected, joins" in text, name
+        assert "Nobody has checked these" not in text and "rainbow" not in text, name
+        assert "No ribbon may have a wire on pins 6 and 12 (3.3 V)." in text, name
+        assert "Before you plug a ribbon in" not in text, name
         assert "12-pin Pmod cable" not in text, name
         assert "are printed INPUT (`ui_in`), BIDIR (`uio`) and OUTPUT (`uo_out`)." in text, name
 
