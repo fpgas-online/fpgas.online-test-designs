@@ -81,10 +81,10 @@ but never toggles a pin. Rebuild *that one design* with Vivado from this
 repository.
 
 **Writing the flash over JTAG has been done once, on a CLE-101.** On 14 October 2026 openFPGALoader wrote both flash slots
-of acorn-hawthorn over the GPIO wiring. Both read back identical, and the card started from its flash afterwards. The
-exact command was not kept, and nobody has tried it on a CLE-215 or CLE-215+
-([#206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206)). So this page recovers a card the way that
-is tested: JTAG loads a design into volatile SRAM, and that design writes the flash over PCIe.
+of acorn-hawthorn over the GPIO wiring. Both read back identical, and the card started from its flash afterwards.
+Nobody has tried it on a CLE-215 or CLE-215+, whose FPGA is another part
+([#206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206)). This page recovers a card the way that
+is used on both: JTAG loads a design into volatile SRAM, and that design writes the flash over PCIe.
 
 ### Sqrl's factory firmware
 
