@@ -302,3 +302,147 @@ def uio_uart():
         uart_section(shared_said=True),
     ]
     return "\n\n".join(p.strip("\n") for p in parts) + "\n"
+
+
+def loading_section():
+    mcu = W.board["mcu"]
+    fpga_pins = [[c["pin"], code(c["name"])] for c in W.config["fpga"]]
+    return "\n\n".join(
+        [
+            "### Loading the FPGA: its configuration pins",
+            STREAMING,
+            "The FPGA breakout has no SPI flash (no memory chip that keeps a design), so the FPGA is loaded "
+            "again after every power-up. Its four configuration pins go only to the demo board's "
+            "microcontroller. None is on a Pmod header: no cable carries them, and the Raspberry Pi cannot "
+            "reach them.",
+            table(["iCE40 pin", "The iCE40's name for it"], fpga_pins).strip(),
+            f"The pins of the microcontroller (an {mcu} on a version 3 demo board) that our loader drives:",
+            table([f"{mcu} pin", "What our loader uses it for"],
+                  [[f"GPIO{c['gpio']}", c["what"]] for c in W.config["mcu"]]).strip(),
+            "Which microcontroller pin is wired to which of the four iCE40 pins is not recorded in this "
+            "repository and has not been measured by us.",
+        ]
+    ) + "\n"  # fmt: skip
+
+
+def display_section():
+    group = W.display["group"]
+    wires = W.of_group(group)
+    key = W.groups[group]["header"]
+    rows = [
+        [seg, *chain(w)[1:2], w.fpga_pin, *chain(w)[2:]] for seg, w in zip(W.display["segments"], wires, strict=True)
+    ]
+    return "\n\n".join(
+        [
+            "### The seven-segment display",
+            f"The display is on the eight {code(group)} signals, the same ones that go to the "
+            f"{header_name(key)} header: whatever a design puts on {code(group)} shows on the display and "
+            "reaches the Raspberry Pi too. Segments a to f are the six bars of the outer ring, in the order "
+            "`designs/tt-display` runs round it; where a is, and which way round the ring that order goes, is "
+            "not recorded and not verified by us. g is the middle bar and the dot is the decimal point.",
+            generated.picture(
+                f"The seven-segment display: each segment lettered, with the {group} bit that lights it",
+                f"{picture.DISPLAY}.png",
+                link=f"{picture.DISPLAY}.svg",
+            ),
+            finding([key]).strip(),
+            SEE_CABLES.strip(),
+            table(["Segment", "Signal", "iCE40 pin", *CHAIN[2:]], rows).strip(),
+            checked(wires).strip()
+            + " Which segment each signal lights is from Tiny Tapeout's board specification; not verified by "
+            "us segment by segment.",
+        ]
+    ) + "\n"  # fmt: skip
+
+
+def other_section():
+    mcu = W.board["mcu"]
+    rows = []
+    for o in W.other:
+        gpio = "not recorded"
+        if "mcu_gpio" in o:
+            gpio = f"GPIO{o['mcu_gpio']}" + ("" if o["mcu_source"] == "code" else " (not verified by us)")
+        what = o["what"] + (f": {o['hz'] / 1e6:g} MHz" if "hz" in o else "")
+        rows.append([o["pin"], code(o["signal"]), what, gpio])
+    groups = [
+        [f"{code(g + '[0]')} to {code(g + '[7]')}", f"GPIO{v['mcu_first_gpio']} to GPIO{v['mcu_first_gpio'] + 7}"]
+        for g, v in W.groups.items()
+    ]
+    return "\n\n".join(
+        [
+            "### The clock, the reset and the LED",
+            "None of these is on a Pmod header: no cable carries them, and the Raspberry Pi cannot reach them. "
+            "*Name in our designs* is the name in `designs/_shared/tt_fpga_platform.py`.",
+            table(["iCE40 pin", "Name in our designs", "What it is", f"{mcu} pin"], rows).strip(),
+            "### The same 24 signals at the microcontroller",
+            f"For a version 3 demo board, whose microcontroller is an {mcu}; a version 2 demo board has an "
+            "RP2040 with other pin numbers, and our loader is written for version 3. Bit 0 is on the first "
+            "GPIO of each range and bit 7 on the last.",
+            table(["Signals", f"{mcu} pins"], groups).strip(),
+            "After every load our loader starts the clock and sets these 24 pins "
+            "to inputs, so that only the FPGA and the Raspberry Pi drive the signals.",
+        ]
+    ) + "\n"  # fmt: skip
+
+
+def other():
+    parts = [
+        f"{LEAD} This part covers the pins that load the FPGA, the seven-segment display, the clock, the reset "
+        "and the LED.",
+        loading_section(),
+        display_section(),
+        other_section(),
+    ]
+    return "\n\n".join(p.strip("\n") for p in parts) + "\n"
+
+
+def sources():
+    """{statement: where it comes from}: the entries the measurements give, then wiring.toml's [sources]."""
+    out = {}
+    cabling = spoken(f"{h['name']} to {W.cables[k]}" for k, h in W.headers.items())
+    for m in W.measurements:
+        covered = [w for w in W.wires if w.signal in m.wires]
+        rest = [w for w in W.wires if w.signal not in m.wires]
+        which = f"every wire except {spoken(code(w.signal) for w in rest)}" if rest else "every wire"
+        also = f" {m.also}." if m.also else ""
+        out[
+            f"Which demo board header is cabled to which Pmod HAT port ({cabling}), and the {len(covered)} wires "
+            f"that have a Raspberry Pi GPIO to themselves ({which})"
+        ] = (
+            f"measured: {m.how} {m.when}, {m.where}.{also} The record is {m.record}. The measurement joins an "
+            "iCE40 pin to a Raspberry Pi GPIO; the header pin and the port pin in between are from the entries "
+            "below"
+        )
+    unmeasured = [w for w in W.wires if W.measured(w) is None]
+    if unmeasured:
+        also = f". {W.unmeasured['also']}" if W.unmeasured.get("also") else ""
+        out[f"The wires no measurement covers ({spoken(code(w.signal) for w in unmeasured)})"] = (
+            f"from the design: {W.unmeasured['why']}{also}"
+        )
+    for fact in W.facts.values():
+        out[fact["says"]] = fact["source"]
+    for claim, source in W.sources.items():
+        checked = W.uart["checked"]
+        out[claim] = source.replace("{uart.date}", checked["date"]).replace("{uart.where}", checked["where"])
+    return out
+
+
+def sources_page():
+    lines = [
+        "Where each statement of fact on the Tiny Tapeout FPGA wiring pages comes from. A statement nobody has "
+        "checked says so. A board is named by where it was seen on the day of the measurement, because that is "
+        "all the record gives.",
+        "",
+        *(f"- {claim}: {linked_paths(source)}." for claim, source in sources().items()),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def build():
+    return {
+        CABLES_PAGE: BANNER + cables(),
+        "tt-fpga-pins-ui-uo.md": BANNER + ui_uo(),
+        "tt-fpga-pins-uio-uart.md": BANNER + uio_uart(),
+        "tt-fpga-pins-other.md": BANNER + other(),
+        SOURCES_PAGE: BANNER + sources_page(),
+    }
