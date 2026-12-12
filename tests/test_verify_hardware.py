@@ -2,6 +2,9 @@
 
 import importlib.util
 import pathlib
+import subprocess
+
+import pytest
 
 _MOD_PATH = pathlib.Path(__file__).resolve().parents[1] / "verify_hardware.py"
 _spec = importlib.util.spec_from_file_location("verify_hardware", _MOD_PATH)
@@ -162,6 +165,20 @@ def test_acorn_program_cmd_matches_mps_after_the_rescan():
     helper = "python3 /home/pi/pcie_match_mps.py 0001:01:00.0"
     assert cmd.index("/sys/bus/pci/rescan") < cmd.index(helper)
     assert cmd.rstrip().endswith("exit $rc")
+
+
+@pytest.mark.parametrize(("listed", "loaded"), [("", True), ("0001:01:00.0 Memory controller: Xilinx\n", False)])
+def test_a_netv2_on_the_pi_5s_pcie_bus_is_not_reloaded_under_it(tmp_path, listed, loaded):
+    """As in the boot check (#299)."""
+    for name, does in (("lspci", f"printf '{listed}'"), ("sudo", f"touch {tmp_path}/loaded")):
+        tool = tmp_path / name
+        tool.write_text(f"#!/bin/sh\n{does}\n")
+        tool.chmod(0o755)
+    cmd = vh.HOST_PROGRAM_CMD["rpi5-netv2"].format(bitstream="x.bit")
+    env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
+    done = subprocess.run(["bash", "-c", cmd], env=env, stdout=subprocess.PIPE, text=True)
+    assert (tmp_path / "loaded").exists() is loaded and (done.returncode == 0) is loaded
+    assert loaded or "0001:01:00.0" in done.stdout
 
 
 def test_acorn_uploads_the_mps_helper():

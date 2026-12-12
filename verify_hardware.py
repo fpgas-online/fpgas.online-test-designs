@@ -170,7 +170,11 @@ PROGRAM_CMD = {
 # Per-host overrides for programming command
 _NETV2_OPENOCD = "openocd -f ~/netv2/alphamax-rpi.cfg -c 'init; pld load 0 {bitstream_abs}; exit'"
 HOST_PROGRAM_CMD = {
-    "rpi5-netv2": "sudo openFPGALoader -c rp1pio --pins 27:22:4:17 {bitstream}",
+    # Refused while a Xilinx device is on the Pi 5's PCIe bus, as by the boot check: losing it can crash the Pi (#299)
+    "rpi5-netv2": (
+        "if lspci -D -d 10ee: | grep .; then echo 'on the PCIe bus: detach it first'; exit 1; fi;"
+        " sudo openFPGALoader -c rp1pio --pins 27:22:4:17 {bitstream}"
+    ),
     "rpi3-netv2": f"sudo {_NETV2_OPENOCD}",
     # NeTV2 pool hosts (RPi 3B+ with GPIO JTAG, same config as rpi3-netv2)
     "welland-pi10": _NETV2_OPENOCD,
