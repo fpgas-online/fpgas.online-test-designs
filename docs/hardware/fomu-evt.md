@@ -10,7 +10,7 @@ The Fomu is a tiny FPGA board that fits inside a USB port, designed by Sean Cros
 
 - a Raspberry Pi with the Fomu EVT on its GPIO header ([Fomu EVT wiring to a Raspberry Pi](https://docs.fpgas.online/en/latest/boards/fomu-evt/setup/wiring.html#connections-to-the-pi))
 - the fpgas.online apt repository added on the Pi ([fpgas-verify: installing it, step 1](../verify/installing.md#installing))
-- on bookworm: the fpgas.online-fpga-tools apt repository added too ([fpgas-verify: installing it, step 2](../verify/installing.md#installing)). Debian bookworm's openFPGALoader is too old for the check
+- the fpgas.online-fpga-tools apt repository added too ([fpgas-verify: installing it, step 2](../verify/installing.md#installing)). Only its openFPGALoader can load the Fomu over the Pi's header, which the check does
 
 `grep VERSION_CODENAME /etc/os-release` says which release the Pi runs.
 
@@ -192,6 +192,16 @@ Note the I2C interface uses LVCMOS18 (1.8V) rather than the 3.3V used by other I
 | 5 | 9 |
 
 ## Programming
+
+### Over the Pi's header (into SRAM)
+
+On a Raspberry Pi the FPGA can be loaded through the header, with no USB. The design is lost at the next reset, and nothing is written to the flash. It needs fpgas.online's openFPGALoader:
+
+```bash
+sudo openFPGALoader -b fomu_evt_header design.bin
+```
+
+A design without USB leaves foboot off the bus. `sudo fpgas-fomu-debug reset` brings it back.
 
 ### USB DFU (primary method)
 

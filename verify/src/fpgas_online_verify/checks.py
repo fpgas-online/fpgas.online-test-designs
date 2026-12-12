@@ -44,6 +44,7 @@ GROUP_OF = {
     # runs it, so it is not basic. Tim, 16 Oct 2026 (coord-74): "Why is `header` in basic when it appears to be fomu
     # only?" (#361). `basic` holds only COMMON checks (tests/test_verify_boards.py).
     "header": "board-specific",
+    "header-load": "board-specific",
     "pcie-link": "board-specific",
     "pcie-bar0": "board-specific",
     "power-cycle": "board-specific",

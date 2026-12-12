@@ -147,9 +147,12 @@ def _program(board, host, args, bitstream, then_test):
         return _live([sys.executable, "-m", "fpgas_online_verify.listen", host["port"], str(len(test)), *test,
                       *board.program_argv(bitstream, host, args.test)])  # fmt: skip
     rc = _load(board, board.program_argv(bitstream, host, args.test))
+    left = board.left_by_load(args.test)
+    if left:  # the boot check calls this an error too (Fomu.run_test): no test on top of it
+        print("; ".join(left), flush=True)
     args.loaded = rc == 0  # what the board now runs, whatever its test then says (the Fomu's note, #135)
-    if rc != 0 or not then_test:
-        return rc
+    if rc != 0 or left or not then_test:
+        return rc or int(bool(left))
     return _live([*board.test_argv(args.test, host, bitstream), *args.extra])
 
 
