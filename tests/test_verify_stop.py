@@ -83,7 +83,8 @@ elif pathlib.Path(__file__).with_name("broken").exists():
     monkeypatch.setenv("PATH", str(tmp_path), prepend=os.pathsep)
     driver = tmp_path / "script.py"
     driver.write_text(f"""
-import importlib.util, pathlib, sys, time
+import importlib.util, pathlib, sys, time, types
+sys.modules["gpiod"] = types.ModuleType("gpiod")  # only a Pi has it
 spec = importlib.util.spec_from_file_location("script", {str(pathlib.Path(__file__).parents[1] / path)!r})
 script = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(script)
@@ -121,9 +122,25 @@ def test_a_stopped_wiring_scan_that_cannot_give_the_pin_back_is_in_the_report(tm
     assert said == f"{core.STOPPED}; not put back: GPIO15 could not be set to a0: no such pin"
 
 
+LOOPBACK = """
+def note(*what):
+    with open(here / "lines", "a") as f:
+        print(*what, file=f)
+script.PmodHatGpio = lambda drive, read: types.SimpleNamespace(
+    open=lambda: None, write=lambda value: wait(), close=lambda: note("closed"))
+"""
+
+
+def test_a_stopped_loopback_test_lets_go_of_the_pins_it_drives(tmp_path, monkeypatch):
+    argv = _host_script(tmp_path, monkeypatch, "designs/pmod-loopback/host/test_pmod_loopback.py", LOOPBACK)
+    _stop_when_up(tmp_path)
+    with _stops():
+        core.run(argv, 20)
+    assert (tmp_path / "lines").read_text() == "closed\n"
+
+
 # libgpiod 1.6, as far as the script uses it. The stop comes while the flash is being read.
 FOMU_HEADER = """
-import types
 driven = {}
 def note(*what):
     with open(here / "lines", "a") as f:

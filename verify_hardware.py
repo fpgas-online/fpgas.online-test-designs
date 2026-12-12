@@ -351,8 +351,8 @@ DESIGNS = {
 }
 
 # Uploaded beside every test script (same directory as test["remote_script"]): the test scripts that talk to a
-# LiteX BIOS import it.
-COMMON_UPLOADS = ["designs/_host/bios_console.py"]
+# LiteX BIOS import the first, those that change the Pi's pins the second.
+COMMON_UPLOADS = ["designs/_host/bios_console.py", "designs/_host/put_back.py"]
 
 
 def upload_common(test):

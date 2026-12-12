@@ -51,7 +51,7 @@ A host test script (`designs/*/host`, `designs/_host`) is a program of its own, 
 anything, it needs a handler that raises, must ignore further stops while it puts things back, and must give each step
 of that a time limit, writes to a serial port included: a board that stopped dead takes none. All of it together must fit
 in `core.SCRIPT_GRACE`, after which the script is killed. What it could not put back it prints on a line that starts
-`Not put back:`, which the report of the stopped check repeats. `then_put_back` in
-`designs/pmod-pin-id/host/identify_pmod_pins.py` does the signal part.
+`Not put back:`, which the report of the stopped check repeats. `then_put_back`
+in `designs/_host/put_back.py` does the signal part.
 
 `tests/test_verify_stop.py` has tests of this to copy from.

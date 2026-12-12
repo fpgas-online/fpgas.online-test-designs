@@ -24,10 +24,14 @@ Requirements:
 import argparse
 import pathlib
 import re
-import signal
 import subprocess
 import sys
 import time
+
+# In the repository the helper is in designs/_host; installed, it is beside this script.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_host"))
+
+from put_back import Stopped, then_put_back
 
 # gpiod only exists on the Raspberry Pi (it wraps libgpiod). Guard the import
 # so the board mapping + validation logic in this module can be imported and
@@ -745,37 +749,6 @@ def coverage(board_name):
 
 
 # -- Main ----------------------------------------------------------------------
-
-class Stopped(Exception):
-    """SIGTERM or Ctrl-C arrived while the Pi's pins were changed."""
-
-
-def then_put_back(body, put_back):
-    """body(), then put_back(), also when SIGTERM (the check is being stopped) or Ctrl-C ends body: that is raised
-    in it once, as Stopped, and put_back is not cut short by another."""
-    stops = (signal.SIGTERM, signal.SIGINT)
-
-    def ignore():
-        for sig in stops:
-            signal.signal(sig, signal.SIG_IGN)
-
-    def stop(signum, frame):
-        ignore()
-        raise Stopped(f"signal {signum}")
-
-    before = {sig: signal.signal(sig, stop) for sig in stops}
-    try:
-        try:
-            return body()
-        finally:
-            ignore()
-    finally:  # its own: a stop that lands before ignore() has ended the block above
-        try:
-            put_back()
-        finally:
-            for sig, handler in before.items():
-                signal.signal(sig, handler)
-
 
 def main():
     parser = argparse.ArgumentParser(
