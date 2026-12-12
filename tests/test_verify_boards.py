@@ -1855,7 +1855,8 @@ def test_every_test_is_given_only_arguments_its_script_takes(board, test, monkey
         raise _Parsed
 
     monkeypatch.setattr(cli.argparse.ArgumentParser, "parse_args", parse_then_stop)
-    monkeypatch.setattr("sys.argv", [t["script"], *(a.format(port="/dev/x", controller="rp2350") for a in t["args"])])
+    values = {"port": "/dev/x", "controller": "rp2350", "asic_project": "tt_um_factory_test"}
+    monkeypatch.setattr("sys.argv", [t["script"], *(a.format(**values) for a in t["args"])])
     with pytest.raises(_Parsed):
         script.main()
 
