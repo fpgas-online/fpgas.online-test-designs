@@ -1022,3 +1022,15 @@ def test_the_cut_step_says_the_flag_goes_with_the_offcut_and_the_stub_has_none(k
         else:
             assert "The flags go with the offcuts: the stubs are the only wires at the plug without a flag." in page
         assert page.index("with the offcut") > page.index("Shrink a piece of the")
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_every_mention_of_the_litex_wikis_legend_on_a_page_links_the_wiki(key):
+    c = wiring.CARRIERS[key]
+    link = "[the LiteX wiki's legend](https://github.com/enjoy-digital/litex/wiki/Use-LiteX-on-the-Acorn-CLE-215)"
+    for name, body in steps.guide(c).items():
+        flat = " ".join(body.split())
+        assert flat.count("LiteX wiki's legend") == flat.count(link), name  # none left bare
+        if "-1.md" in name:  # each cable's first page says it in the wire-1 check and in the cut step
+            assert flat.count(link) == 2, name
+    assert any("wiki/Use-LiteX-on-the-Acorn-CLE-215" in s["source"] for s in wiring.SOURCES)

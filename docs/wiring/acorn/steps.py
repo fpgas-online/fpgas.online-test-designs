@@ -51,6 +51,8 @@ CABLES = [("blade", "P1"), ("blade", "P2"), ("pi5", "P1"), ("pi5", "P2")]
 # What to do when the ground check proves nothing: in the step's words only. Its picture, on the same printed sheet,
 # says NOT_TOLD_APART, so that the step and its picture fit one sheet (and the picture, shared by both carriers,
 # names no one to send readings to).
+# The legend of the Acorn's connectors that the pin order and the 3.3 V pin are taken from (wiring.toml, the sources).
+LITEX_WIKI = "https://github.com/enjoy-digital/litex/wiki/Use-LiteX-on-the-Acorn-CLE-215"
 NEITHER = (
     "If neither wire beeps, strip about {strip} mm from wires 1 and {last} and try again. If still neither beeps, "
     "stop: the ground point is not confirmed."
@@ -59,7 +61,8 @@ NEITHER = (
 BOTH = (
     "If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of "
     "wires 1 and {last} do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires "
-    "apart. Leave the flags on and take the plug out. Wire {last} is the card's 3.3 V by the LiteX wiki's legend. "
+    "apart. Leave the flags on and take the plug out. Wire {last} is the card's 3.3 V by "
+    "[the LiteX wiki's legend]({wiki}). "
     "It is expected to stay silent to ground on a card with no power. Set the meter to ohms. "
     "Write down what each of the two wires reads to the pad. Send both readings to {contact}."
 )
@@ -1479,7 +1482,7 @@ def procedure_parts(c, restart=False):
             f"If wire {len(pins)} beeps instead, stop: the numbering is reversed; take the flags off and number from "
             f"the other end. Then do items {REDO[0]} and {REDO[1]} of this step again, with the flags renumbered. "
             + NEITHER.format(strip=lengths["strip"], last=len(pins)),
-            BOTH.format(last=len(pins), contact=c.contact),
+            BOTH.format(last=len(pins), contact=c.contact, wiki=LITEX_WIKI),
             "Take the plug out again.",
         ]
         step(
@@ -1505,8 +1508,8 @@ def procedure_parts(c, restart=False):
             f"{'the cut end' if one else 'each cut end'}. {'It goes' if one else 'They go'} in no cavity. "
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
-            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the "
-            "host. "
+            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by [the LiteX wiki's legend]({LITEX_WIKI}): it must "
+            "never reach the host. "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )

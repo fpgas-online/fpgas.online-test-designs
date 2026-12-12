@@ -85,7 +85,7 @@ note = "over each cut-back wire end"
 #   carrier's overview page (`carrier`: on that carrier's only). A statement nobody has checked says so.
 [[sources]]
 claim = "The order of the pins in the Acorn's two sockets (P1: GND, TCK, TDO, TMS, TDI, VCC; P2: GND, J2, K2, J5, H5, VCC), and that pin 1 is the end nearest the M.2 edge"
-source = "the \"Pico-EZmate connectors pinout on Acorn, Nite/LiteFury\" legend on the LiteX Acorn CLE-215 wiki, and the silkscreen of RHS Research's JTAG adapter. Which end of a plug is wire 1 is checked with a meter in the guide before anything is cut"
+source = "the \"Pico-EZmate connectors pinout on Acorn, Nite/LiteFury\" legend on the LiteX Acorn CLE-215 wiki (https://github.com/enjoy-digital/litex/wiki/Use-LiteX-on-the-Acorn-CLE-215), and the silkscreen of RHS Research's JTAG adapter. Which end of a plug is wire 1 is checked with a meter in the guide before anything is cut"
 
 [[sources]]
 claim = "That pin 6 (VCC) carries 3.3 V from the Acorn"
