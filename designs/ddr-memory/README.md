@@ -9,7 +9,7 @@ and `mem_speed` commands for verifying memory integrity and bandwidth.
 | Script | Board | FPGA | DDR3 |
 |--------|-------|------|------|
 | `gateware/ddr_soc_arty.py` | Digilent Arty A7 | XC7A35T | MT41K128M16, 256 MiB |
-| `gateware/ddr_soc_netv2.py` | Kosagi NeTV2 | XC7A35T / XC7A100T | 2 × K4B2G1646F, 512 MiB |
+| `gateware/ddr_soc_netv2.py` | Kosagi NeTV2 | XC7A35T / XC7A100T | 2 × 2 Gbit, 512 MiB (built as `K4B2G1646F`, the module litex-boards uses) |
 | `gateware/ddr_soc_acorn.py` | SQRL Acorn (CLE-215+/215/101) | XC7A200T / XC7A100T | MT41K512M16, 1 GiB (CLE-215+/215); MT41K256M16, 512 MiB (CLE-101) |
 
 The module decides how many address bits the SoC drives, so it has to be the board's: one with a row
@@ -58,8 +58,12 @@ for the board, then runs:
 | `sdram_test` | a memtest passes, over at least 1/32 of the DRAM (8 MiB on the Arty, 16 MiB on the NeTV2) |
 | `mem_write`, `flush_cpu_dcache`, `flush_l2_cache`, `mem_read` | the address test: a different word at the DRAM's base and at every address bit from 4 bytes to half its size, read back from the DRAM after the CPU's data cache and the L2 cache are flushed. Two addresses that are one cell (half the memory missing, a broken address line) fail it; a memtest over a small range does not notice them |
 
-A failure is said in one line, `DDR: <why>`, which `fpgas-verify` gives as its reason. The last line is the whole
-result:
+The test judges the design that answers, not the load: a DDR design of the same board that was already running answers
+the same way.
+
+A run that does not pass says why in one line, `DDR: <why>`, which `fpgas-verify` gives as its reason. It exits 1 when the
+memory failed and 2 when the test could not be made (`"result": "error"`): the port cannot be opened or fails, or the
+script itself does. It ends itself after 285 s at the latest. The last line is the whole result:
 
 ```text
 RESULT_JSON {"test": "ddr", "board": "netv2", "result": "pass", "ident": "...", "commands": [...],
@@ -69,8 +73,7 @@ RESULT_JSON {"test": "ddr", "board": "netv2", "result": "pass", "ident": "...", 
 ```
 
 A failure adds `"reason"`; `leveling` has `null` for a lane with no window, and `errors` is the worst
-memtest's bus, address and data errors together. A port that cannot be opened, or that fails during the
-test, is a `fail` with that `reason`: the line is always printed. The speeds are the BIOS's, in MiB/s over 2 MiB.
+memtest's bus, address and data errors together. The speeds are the BIOS's, in MiB/s over 2 MiB.
 
 ## Directory Structure
 

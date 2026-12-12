@@ -156,10 +156,14 @@ When it fails:
 |---|---|
 | `ddr fail: no BIOS prompt within 60 s: …` (Arty, NeTV2) | the design loaded and its BIOS did not answer on the UART. If the `uart` test failed too, look at the UART's wires |
 | `ddr fail: … read leveling found no window on m<n>` (Arty, NeTV2) | byte lane `<n>` of the DDR3 could not be calibrated: on every lane, suspect the bitstream first (NeTV2 builds from before [#57](https://github.com/fpgas-online/fpgas.online-test-designs/pull/57) failed this way); on one lane, that chip or its lines |
-| `ddr fail: … Memtest KO (… errors …)` (Arty, NeTV2) | the memory read back wrong. The counts are wrong words of words tested, for the data bus, the address lines and the data |
+| `ddr fail: … Memtest KO (… errors …)` (Arty, NeTV2) | the memory read back wrong. Each count is wrong words of words tested: first the data bus, then the address lines, then the data. If read leveling failed too, start there. Otherwise load the design again: if it fails again, the DDR3 chips or their solder are faulty |
+| `ddr fail: the design on the UART is '…', not the DDR Test SoC for the …` (Arty, NeTV2) | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `ddr fail: … read leveling reported <n> byte lanes; the … has <m>`, `no read leveling result`, `no memtest verdict` or `less than 1/32 of the DRAM` (Arty, NeTV2) | the design is not the one this test was written for: update the `-bitstreams` and `-verify` packages together |
+| `ddr fail: … did not return to the prompt within … s` or `the test had run for 270 s` (Arty, NeTV2) | the design stopped answering, or lost a character, while the memory was tested. Run it again; if it repeats, suspect the memory, or the UART if `uart` fails too |
+| `ddr error: cannot open …`, `the UART failed …` or `did not finish within 285 s` (Arty, NeTV2) | the Pi could not use the serial port, so nothing is known about the memory. Something else may have the port open, or the Arty's USB cable may be loose |
 | `ddr fail: … the design has … MiB of DRAM; the … has … MiB` (Arty, NeTV2) | the installed bitstream was built for another memory. On a NeTV2, 1024 MiB means a bitstream from before the fix of [#91](https://github.com/fpgas-online/fpgas.online-test-designs/issues/91): update `fpgas-online-netv2-bitstreams` |
 | `ddr fail: … address test: … holds the word written to …` (Arty, NeTV2) | two addresses reach one memory cell: an address line is broken or shorted, or the bitstream was built for a larger memory (the size reason is then there too) |
-| `fail`: `ddr fail: DRAM write … MB/s, below the … MB/s expected` / `ddr fail: … words wrong in the … half` | the DRAM is slow or broken; `selftest.py` shows more |
+| `fail`: `ddr fail: DRAM write … MB/s, below the … MB/s expected` / `ddr fail: … words wrong in the … half` (Acorn) | the DRAM is slow or broken; `selftest.py` shows more |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 

@@ -46,7 +46,7 @@ All FPGA test designs communicate results over UART at 115200 baud (the LiteX de
 1. Opens the serial port connected to the FPGA (device path depends on board — see individual test specs).
 2. Waits for the FPGA to boot and emit its identification string.
 3. Sends test commands and reads responses.
-4. Parses UART output for known pass/fail markers (e.g., `Memtest OK` / `Memtest KO` for DDR tests, JEDEC ID values for SPI flash, echo correctness for UART tests).
+4. Parses UART output for known pass/fail markers (e.g., JEDEC ID values for SPI flash, echo correctness for UART tests).
 5. Aggregates results and reports overall pass/fail status.
 
 For tests that do not use UART as the primary interface (e.g., PCIe enumeration), the host script directly inspects the host OS state (e.g., `lspci` output).

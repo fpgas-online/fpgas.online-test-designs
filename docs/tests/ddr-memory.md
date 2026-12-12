@@ -8,10 +8,10 @@ Verify that DDR3 or SDRAM memory connected to the FPGA is functional and reliabl
 
 | Board | Memory Type | Size | Data Width | Status |
 |-------|------------|------|------------|--------|
-| [Digilent Arty A7](../hardware/arty-a7.md) | DDR3 | 256 MB | 16-bit | Active |
-| [Kosagi NeTV2](../hardware/netv2.md) | DDR3 | 512 MB | 32-bit | Active |
-| [Sqrl Acorn CLE-215+](../hardware/acorn.md) | DDR3 | 1 GB | 16-bit | Active |
-| [LiteFury](../hardware/acorn.md) | DDR3 | 512 MB | 16-bit | Active |
+| [Digilent Arty A7](../hardware/arty-a7.md) | DDR3 | 256 MiB | 16-bit | Active |
+| [Kosagi NeTV2](../hardware/netv2.md) | DDR3 | 512 MiB | 32-bit | Active |
+| [Sqrl Acorn CLE-215+](../hardware/acorn.md) | DDR3 | 1 GiB | 16-bit | Active |
+| [LiteFury](../hardware/acorn.md) | DDR3 | 512 MiB | 16-bit | Active |
 
 ## Prerequisites
 
@@ -62,7 +62,7 @@ Source: [LiteDRAM library](https://github.com/enjoy-digital/litedram)
 | `--with-sdram` | Enable SDRAM controller (default for boards with DRAM) |
 | `--sdram-module` | Specify DRAM chip model (e.g., `MT41K128M16`) |
 | `--sdram-rate` | Data rate: `1:1`, `1:2`, or `1:4` |
-| `--sdram-size` | Override detected memory size |
+| `--sdram-size` | Use less memory than the module has |
 
 ### BIOS Memtest Output Format
 

@@ -20,8 +20,9 @@ The verdict is these runs', not the one the BIOS made while it booted: that outp
 Pi's own UART is opened (the NeTV2), and is an old log on an FTDI UART (the Arty). See
 designs/_host/bios_console.py.
 
-A failure is said in one line, `DDR: <why>`, which the boot check gives as its reason. The last line of
-output is the whole result: RESULT_JSON {"test": "ddr", "result": ...}.
+A run that does not pass says why in one line, `DDR: <why>`, which the boot check gives as its reason. The exit
+is 1 when the memory failed, 2 when the test could not be made. The last line of output is the whole result:
+RESULT_JSON {"test": "ddr", "result": ...}.
 
 Usage:
     uv run python designs/ddr-memory/host/test_ddr.py --port /dev/ttyUSB1
@@ -32,7 +33,6 @@ import argparse
 import os
 import re
 import sys
-import time
 
 # In the repository the helper is in designs/_host; installed, it is beside this script.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "_host"))
@@ -61,8 +61,7 @@ BOARDS = {
 # (testbench.TEST_TIMEOUT), and a killed test says nothing. A good run takes far less.
 RUN_LIMIT_S = 270
 
-# How long each command is given, at most. sdram_test prints a progress line per 128 KiB: at 115200 baud that
-# printing, not the memory, is most of its time.
+# How long each command is given, at most.
 COMMAND_TIMEOUT_S = {
     "ident": 10,
     "mem_list": 10,
@@ -79,7 +78,7 @@ SIZE_RE = re.compile(r"([0-9.]+)(B|KiB|MiB|GiB)")
 MEMTEST_RE = re.compile(r"Memtest at (0x[0-9a-fA-F]+) \(([0-9.]+(?:B|KiB|MiB|GiB))\)")
 ERRORS_RE = re.compile(r"(bus|addr|data) errors:\s*(\d+)/(\d+)")
 BEST_RE = re.compile(r"best: (m\d+), (b\d+) delays: (\S+)")
-SPEED_RE = re.compile(r"(Write|Read) speed: ([0-9.]+)MiB/s")
+SPEED_RE = re.compile(r"(Write|Read) speed: ([0-9.]+(?:B|KiB|MiB|GiB))/s")
 MAIN_RAM_RE = re.compile(r"MAIN_RAM\s+(0x[0-9a-fA-F]+)\s+(0x[0-9a-fA-F]+)")
 DUMP_RE = re.compile(r"^0x[0-9a-fA-F]+\s+((?:[0-9a-fA-F]{2} ){3}[0-9a-fA-F]{2})\b")
 ADDRESS_WORD = 0xADD00000  # the address test's words: this plus the index of the address
@@ -130,7 +129,7 @@ def parse_speed(reply):
     for line in reply:
         m = SPEED_RE.search(line)
         if m:
-            found[f"{m.group(1).lower()}_mib_per_s"] = float(m.group(2))
+            found[f"{m.group(1).lower()}_mib_per_s"] = round(parse_size(m.group(2)) / MIB, 1)
     return found
 
 
@@ -226,11 +225,11 @@ def run_ddr_test(bios, board, attach_timeout=ATTACH_TIMEOUT_S):
     print("PASS: the BIOS answers at its prompt")
 
     faults = []
+    uart_failed = None
     memtests = []
     address_faults = []
     try:
-        found["commands"].append("ident")
-        found["ident"] = ident = bios.ident()
+        found["ident"] = ident = bios_console.parse_ident(ask("ident"))
         name = BOARDS[board]["ident"]
         if not ident or DESIGN_IDENT not in ident or name not in ident:
             return failed(f"the design on the UART is {ident!r}, not the {DESIGN_IDENT} for the {name}")
@@ -276,7 +275,7 @@ def run_ddr_test(bios, board, attach_timeout=ATTACH_TIMEOUT_S):
     except bios_console.NoPrompt as e:
         faults.append(str(e))
     except OSError as e:  # the port went away (pyserial's SerialException is one)
-        faults.append(f"the UART failed during `{found['commands'][-1]}`: {e}")
+        uart_failed = f"the UART failed during `{found['commands'][-1]}`: {e}"
 
     share = {"sdram_test": found.get("main_ram_bytes", 0) // 32}  # what sdram_test covers of the DRAM
     for command, memtest in memtests:
@@ -290,9 +289,14 @@ def run_ddr_test(bios, board, attach_timeout=ATTACH_TIMEOUT_S):
     faults += address_faults
     found["bytes_tested"] = max((m["bytes"] for _, m in memtests), default=0)
     found["errors"] = max((sum(bad for bad, _ in m["errors"].values()) for _, m in memtests), default=0)
-    if "write_mib_per_s" in found:
-        print(f"  speed: write {found['write_mib_per_s']} MiB/s, read {found['read_mib_per_s']} MiB/s")
+    for way in ("write", "read"):
+        if f"{way}_mib_per_s" in found:
+            print(f"  {way} speed: {found[f'{way}_mib_per_s']} MiB/s")
 
+    if uart_failed and not faults:
+        return {**found, "result": "error", "reason": uart_failed}
+    if uart_failed:
+        faults.append(uart_failed)
     if faults:
         for fault in faults:
             print(f"FAIL: {fault}")
@@ -303,12 +307,6 @@ def run_ddr_test(bios, board, attach_timeout=ATTACH_TIMEOUT_S):
 # --------------------------------------------------------------------------- #
 # Main
 # --------------------------------------------------------------------------- #
-
-
-def open_port(port, baud, timeout):
-    import serial
-
-    return serial.Serial(port, baud, timeout=timeout)
 
 
 def main(argv=None):
@@ -338,39 +336,10 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
-    print(f"Opening {args.port} at {args.baud} baud...")
-    print(f"Board: {args.board}")
-    print()
-
-    # Whatever happens to the port, the script ends with a result line.
-    found = {"test": "ddr", "board": args.board, "result": "fail"}
-    try:
-        ser = open_port(args.port, args.baud, 1)
-    except (OSError, ImportError) as e:  # no such port, port in use, no pyserial
-        found["reason"] = f"cannot open {args.port}: {e}"
-        print(f"FAIL: {found['reason']}")
-    else:
-        try:
-            found = run_ddr_test(bios_console.BiosConsole(ser, clock=time.monotonic), args.board, args.timeout)
-        except OSError as e:  # the port went away before the BIOS answered
-            found["reason"] = f"the UART failed: {e}"
-            print(f"FAIL: {found['reason']}")
-        except Exception as e:  # anything else still ends with the result line
-            found["reason"] = f"the test failed: {type(e).__name__}: {e}"
-            print(f"FAIL: {found['reason']}")
-        finally:
-            close = getattr(ser, "close", None)
-            if close:
-                close()
-
-    print()
-    if found["result"] == "pass":
-        print("RESULT: PASS — DDR memory test completed successfully")
-    else:
-        print("RESULT: FAIL — DDR memory test had failures")
-        print(f"DDR: {found['reason']}")
-    bios_console.print_result_json(found)
-    return 0 if found["result"] == "pass" else 1
+    attach_timeout = min(args.timeout, RUN_LIMIT_S)
+    return bios_console.run_script(
+        "ddr", "DDR memory test", args.board, args.port, args.baud,
+        lambda bios: run_ddr_test(bios, args.board, attach_timeout))  # fmt: skip
 
 
 if __name__ == "__main__":

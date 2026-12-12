@@ -28,6 +28,9 @@ class FakeBios:
         self.typed = bytearray()
         self.commands = []
 
+    def close(self):
+        pass
+
     def clock(self):
         return self.now
 
