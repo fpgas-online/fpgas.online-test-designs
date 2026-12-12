@@ -1096,3 +1096,77 @@ def test_on_a_blade_whose_uart_holds_tms_the_jtag_test_fails_saying_so_and_the_r
     assert "GPIO14 (TMS) is held by 1f00030000.serial (uart0)" in report["reason"]
     assert not rig.pi.ran("openFPGALoader")
     assert report["identity"]["dna"]  # still known, from BAR0
+
+
+# -- a board that resets during the check (#327) -------------------------------------------------------------
+
+
+class Resets:
+    """The SoC until its `after`th read in test `during`, then what an FPGA that reset gives: all ones."""
+
+    def __init__(self, rig, during, config):
+        self.rig, self.during, self.config, self.dead = rig, during, config, False
+
+    def __getattr__(self, name):
+        return getattr(self.rig.soc, name)
+
+    def read(self, addr):
+        started = [d["test"] for stage, d in self.rig.events if stage == "fpga-test-started"]
+        if not self.dead and started and started[-1] == self.during:
+            self.dead = True
+            if self.config is not None:
+                (self.rig.root / "0001:01:00.0" / "config").write_bytes(self.config)
+        return 0xFFFFFFFF if self.dead else self.rig.soc.read(addr)
+
+    def write(self, addr, value):
+        if not self.dead:
+            self.rig.soc.write(addr, value)
+
+
+CLEARED = bytes.fromhex("ee102170") + bytes(60)  # the IDs, Command 0, BAR0 0: linden, 14 Oct 2026
+RESET = "the board reset during the check: its PCI config space is cleared, so BAR0 has no address"
+
+
+def _resets(tmp_path, images, during, config=CLEARED, **options):
+    rig = Rig(tmp_path, images)
+    rig.bar.soc = Resets(rig, during, config)
+    return rig.check(**options)
+
+
+@pytest.mark.parametrize("during", ["pcie-bar0", "flash", "ddr", "p2-serial", "scratch", "p2-gpio"])
+def test_a_board_that_resets_is_one_fault_and_nothing_it_read_is_kept(tmp_path, images, during):
+    report = _resets(tmp_path, images, during)
+    assert report["result"] == "fail"
+    assert report["reason"] == f"{during} fail: {RESET}"
+    later = [t for t in suite.NEEDS_BAR0 if t in suite.TESTS[suite.TESTS.index(during) + 1 :] and t != "scratch"]
+    assert {t: report["not_run"].get(t) for t in later} == {t: f"{RESET} (found in the {during} test)" for t in later}
+    passed = {t for t, result in _results(report).items() if result == "pass"}
+    assert passed == set(suite.TESTS) - set(later) - {during}  # the tests that need no BAR0 still ran
+    if during in ("pcie-bar0", "flash"):
+        assert "slots" not in report["state"].get("flash", {})  # all-ones hashes would read as "flash changed"
+    assert int(report["state"]["dna"], 16) == fk.DNA  # from P1 JTAG when BAR0 gave none
+
+
+@pytest.mark.parametrize(("config", "says"), [
+    (b"\xff" * 64, "the board dropped off PCIe during the check: its config space reads all ones"),
+    (None, "BAR0 stopped answering during the check, and "),
+    (b"\xee\x10", "gave 2 bytes, too few to say why"),
+    (CLEARED[:16] + bytes.fromhex("0400801b") + bytes(44), "though PCI config space still gives it an address"),
+])  # fmt: skip
+def test_what_config_space_says_became_of_the_board(tmp_path, images, config, says):
+    assert says in _resets(tmp_path, images, "flash", config)["reason"]
+
+
+def test_a_reset_before_the_marker_is_written_is_said_as_one(tmp_path, images):
+    rig = Rig(tmp_path, images)
+    bus = rig.bar.soc = Resets(rig, "never", CLEARED)
+    real = rig.options()["event"]
+
+    def event(stage, details):
+        real(stage, details)
+        if stage == "fpga-test-finished" and details["test"] == "p2-gpio":
+            bus.dead = True
+            (rig.root / "0001:01:00.0" / "config").write_bytes(CLEARED)
+
+    report = rig.check(event=event, power_cycle_check=True, boot_id="5f0c2f3e-0000-4000-8000-000000000001")
+    assert (report["result"], report["reason"]) == ("fail", RESET)

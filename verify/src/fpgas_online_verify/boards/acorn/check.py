@@ -264,6 +264,27 @@ def read_identifier(bus):
     return out.decode("ascii", "replace")
 
 
+def lost(bus, identifier, bdf, root=SYSFS_PCI):
+    """What became of a board whose BAR0 no longer reads `identifier`, which it read when the check began; None
+    while it still does. An FPGA that configured itself again starts with its PCI config space cleared: BAR0 has
+    no address, so every read of it returns all ones (#327)."""
+    if read_identifier(bus) == identifier:
+        return None
+    path = pathlib.Path(root) / bdf / "config"
+    try:
+        with open(path, "rb", buffering=0) as f:
+            config = f.read(64)
+    except OSError as e:
+        return f"BAR0 stopped answering during the check, and {path} could not be read to say why: {e}"
+    if len(config) < 0x14:
+        return f"BAR0 stopped answering during the check, and {path} gave {len(config)} bytes, too few to say why"
+    if config[:2] == b"\xff\xff":
+        return "the board dropped off PCIe during the check: its config space reads all ones"
+    if not int.from_bytes(config[0x10:0x14], "little") & ~0xF:
+        return "the board reset during the check: its PCI config space is cleared, so BAR0 has no address"
+    return "BAR0 no longer reads the design's identifier, though PCI config space still gives it an address"
+
+
 SOC_IDENTIFIER_PREFIX = "fpgas-online "  # our SoC's identifier: "fpgas-online Acorn PCIe SoC cle-215+ <date>"
 
 
