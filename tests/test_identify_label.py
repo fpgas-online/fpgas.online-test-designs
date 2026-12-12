@@ -790,9 +790,11 @@ def untouchable(monkeypatch):
                    "fpgas_online_verify.board.Board.identify", "fpgas_online_verify.board.Board.check",
                    "fpgas_online_verify.board.Board.find", "fpgas_online_verify.board.Board.facts"):  # fmt: skip
         monkeypatch.setattr(target, no)
+    # On the classes: put back on an object, a method it inherits would be the stand-in set on Board above, and every
+    # later test in this process would find it there.
     for name in ("check", "identify", "find", "spot", "facts"):
-        monkeypatch.setattr(ACORN, name, no, raising=False)
-        monkeypatch.setattr(ARTY, name, no, raising=False)
+        monkeypatch.setattr(type(ACORN), name, no, raising=False)
+        monkeypatch.setattr(type(ARTY), name, no, raising=False)
 
 
 @pytest.mark.parametrize(("main", "argv", "prog"), [

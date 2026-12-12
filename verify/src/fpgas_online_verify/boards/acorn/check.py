@@ -264,6 +264,37 @@ def read_identifier(bus):
     return out.decode("ascii", "replace")
 
 
+RESET = "the board reset during the check"
+OFF_PCIE = "the board dropped off PCIe during the check"
+SILENT = "BAR0 no longer reads the running design's identifier"
+
+
+def answers(bus, identifier):
+    """Whether BAR0 still reads `identifier`, in any of three reads: one bad read is not a lost board."""
+    return any(read_identifier(bus) == identifier for _ in range(3))
+
+
+def lost(bus, identifier, bdf, root=SYSFS_PCI):
+    """What became of a board whose BAR0 read `identifier` when the check began and no longer does, or None.
+
+    Only what PCI config space shows is claimed. An FPGA that configured itself again starts with that space
+    cleared: BAR0 has no address, so every read of it gives all ones (#327). A board that still has its address is
+    not lost, and keeps its tests' own reasons (with SILENT, when BAR0 does not answer)."""
+    if answers(bus, identifier):
+        return None
+    try:
+        with open(pathlib.Path(root) / bdf / "config", "rb", buffering=0) as f:
+            config = f.read(64)
+    except OSError as e:
+        return f"{OFF_PCIE}: its config space cannot be read ({e})"
+    if config[:2] == b"\xff\xff":
+        return f"{OFF_PCIE}: its config space reads all ones"
+    bar0 = config[0x10:0x14]
+    if len(bar0) == 4 and not int.from_bytes(bar0, "little") & ~0xF:  # the low 4 bits are the BAR's type
+        return f"{RESET}: its PCI config space is cleared, so BAR0 has no address"
+    return None
+
+
 SOC_IDENTIFIER_PREFIX = "fpgas-online "  # our SoC's identifier: "fpgas-online Acorn PCIe SoC cle-215+ <date>"
 
 

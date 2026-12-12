@@ -34,7 +34,7 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -75,7 +75,7 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -116,7 +116,7 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -169,7 +169,7 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -210,7 +210,7 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
@@ -251,7 +251,7 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         run: |
-          sudo apt-get update
+          .github/apt-update.sh
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
