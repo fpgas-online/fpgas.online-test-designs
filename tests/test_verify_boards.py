@@ -158,9 +158,12 @@ def test_artifact_paths_match_the_collect_bitstreams_bundle():
     assert TT.artifact("wiring", "tt-fpga") == "pmod-pin-id-tt-fpga/tt_fpga_platform.bin"
 
 
-def test_the_fomu_boot_check_runs_uart_then_flash_with_a_reset_to_foboot_between():
-    """A load replaces foboot until the iCE40 is reset (#342): flash, after uart, needs the header to reset it."""
-    assert FOMU.verify_tests == ["uart", "flash"]
+def test_the_fomu_boot_check_loads_over_the_header_then_over_dfu_with_a_reset_to_foboot_between():
+    """A load replaces foboot until the iCE40 is reset (#342): flash, after uart, needs the header to reset it. The
+    load over the header (#367) needs no foboot, so it comes first and needs the header alone."""
+    assert FOMU.verify_tests == ["header-load", "uart", "flash"]
+    assert FOMU.tests["header-load"]["needs"] == ("header",)
+    assert FOMU.artifact("header-load", "evt") == FOMU.artifact("uart", "evt")  # a design that answers
     assert FOMU.tests["flash"]["needs"] == ("header", "foboot") and FOMU.tests["uart"]["needs"] == ("foboot",)
 
 
@@ -1012,11 +1015,65 @@ def test_a_closing_reset_that_cannot_be_done_is_an_error_not_a_crash(tmp_path, f
     assert "the closing reset could not be done" in after["reason"] and "GPIO27 is busy" in after["reason"]
 
 
-def test_no_closing_reset_when_foboot_did_not_come_back_the_first_time(tmp_path, fomu_usb):
+def test_without_foboot_the_header_load_still_runs_and_the_board_is_reset_after_it(tmp_path, fomu_usb):
+    """#367: the header load needs no USB, so it tells an FPGA that works from a USB path that does not. It leaves
+    its design running, so the closing reset puts the iCE40 back on its flash's design, and says foboot is missing."""
     run = Runner([("fomu_header_id.py", _says(FOMU_READING)), ("journalctl", (0, ""))])
     report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
-    assert sum(1 for c in run.calls if c[-1].endswith("fomu_header_id.py")) == 1
-    assert "foboot-after" not in [t["test"] for t in report["tests"]]
+    assert [(t["test"], t["result"]) for t in report["tests"] if t["test"] != "wiring"] == [
+        ("header", "pass"), ("foboot", "fail"), ("header-load", "pass"), ("foboot-after", "fail")]  # fmt: skip
+    assert report["not_run"]["uart"] == "it needs foboot to pass first" and report["result"] == "fail"
+    (load,) = [i for i, c in enumerate(run.calls) if "openFPGALoader" in c]
+    resets = [i for i, c in enumerate(run.calls) if c[-1].endswith("fomu_header_id.py")]
+    assert len(resets) == 2 and resets[0] < load < resets[1]
+
+
+def test_the_header_load_is_the_uart_design_over_the_header_proved_by_its_echo(tmp_path, fomu_usb):
+    fomu_usb.append(FOBOOT_USB)
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING))])
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
+    entry = next(t for t in report["tests"] if t["test"] == "header-load")
+    assert entry["result"] == "pass" and entry["bitstream"] == "uart-test-fomu/kosagi_fomu_evt.bin"
+    load = next(i for i, c in enumerate(run.calls) if "fomu_evt_header" in c)
+    assert run.calls[load][3:] == [str(tmp_path / "images" / entry["bitstream"])]
+    # then the design is asked to answer, and the lines the loader drove are checked to be inputs again
+    assert run.calls[load + 1][1].endswith("test_uart.py") and "fomu" in run.calls[load + 1]
+    assert run.calls[load + 2] == ["pinctrl", "get", "8,9,10,11,17,24,25,27"]
+
+
+def test_a_header_load_that_fails_is_its_own_result_and_the_dfu_tests_still_run(tmp_path, fomu_usb):
+    fomu_usb.append(FOBOOT_USB)
+    said = "iCE40 SPI load: CDONE stayed low after the image"
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING)), ("fomu_evt_header", (1, said))])
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
+    results = {t["test"]: t["result"] for t in report["tests"]}
+    assert results["header-load"] == "fail" and results["uart"] == results["flash"] == "pass"
+    entry = next(t for t in report["tests"] if t["test"] == "header-load")
+    assert entry["reason"] == "loading it failed (exit 1)" and said in entry["output"]
+    assert report["result"] == "fail"
+
+
+@pytest.mark.parametrize("load, also", [((0, "ok"), None), ((1, "stopped"), "loading it failed (exit 1)")])
+def test_a_header_line_left_driven_by_the_header_load_is_an_error(tmp_path, fomu_usb, load, also):
+    """A line left driven would fight the iCE40 when it boots from its flash, so it is said, whatever the load did."""
+    fomu_usb.append(FOBOOT_USB)
+    inputs = "".join(f"{g}: ip    pd | lo // GPIO{g} = input\n" for g in (8, 9, 10, 11, 17, 24, 25, 27))
+    driven = inputs.replace("9: ip ", "9: op ", 1)
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING)), ("fomu_evt_header", load),
+                  ("pinctrl get 8,", [(0, inputs), (0, driven), (0, inputs)])])  # fmt: skip
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
+    entry = next(t for t in report["tests"] if t["test"] == "header-load")
+    assert entry["result"] == "error" and "GPIO9 was left op, not an input" in entry["reason"]
+    assert also is None or also in entry["reason"]
+    assert report["result"] != "pass"
+
+
+def test_the_header_load_by_name_needs_no_foboot_even_after_another_test(tmp_path, fomu_usb):
+    """By name nothing resets the iCE40, and a load over the header needs no reset into foboot: openFPGALoader holds
+    the iCE40 in reset itself, and stops if CDONE does not fall."""
+    run = Runner([("fomu_header_id.py", _says(FOMU_READING))])
+    report = _check(FOMU, tmp_path, {"variant": "evt"}, run, tests=["uart", "header-load"])
+    assert [(t["test"], t["result"]) for t in report["tests"]] == [("uart", "pass"), ("header-load", "pass")]
 
 
 def test_tests_asked_for_by_name_are_not_followed_by_a_closing_reset(tmp_path, fomu_usb):
@@ -1030,7 +1087,7 @@ def test_a_fomu_is_identified_by_its_flash_over_the_header_and_foboot_is_waited_
     run = Runner([("fomu_header_id.py", _says(FOMU_READING))])
     report = _check(FOMU, tmp_path, {"variant": "evt", "cdone": "hi"}, run)
     assert report["result"] == "pass" and "not_run" not in report, report
-    assert [t["test"] for t in report["tests"]] == ["header", "foboot", "uart", "flash", "foboot-after"]
+    assert [t["test"] for t in report["tests"]] == ["header", "foboot", "header-load", "uart", "flash", "foboot-after"]
     assert report["identity"] == {
         "board": "fomu", "kind": "fomu", "variant": "evt", "usb": "1-1.2", "flash": "W25Q128JV",
         "flash_jedec": "0xef7018", "flash_size_bytes": 16777216, "flash_status": "0x00", "flash_uid": FOMU_UID,
@@ -1042,13 +1099,16 @@ def test_a_fomu_is_identified_by_its_flash_over_the_header_and_foboot_is_waited_
     header = next(i for i, c in enumerate(run.calls) if c[-1].endswith("fomu_header_id.py"))
     assert run.calls[header + 1] == ["pinctrl", "get", "8,9,10,11,17,24,25,27"]
     loads = [i for i, c in enumerate(run.calls) if "openFPGALoader" in c]
-    assert len(loads) == 2 and header < loads[0]
-    # #342: the uart design has no USB, so the iCE40 is reset back into foboot through the header before flash's
-    # DFU load; and (#135) the check ends with that reset again, so foboot is on USB for the next user
+    assert len(loads) == 3 and header < loads[0]
+    # #367: the first load goes over the header, the others over foboot's DFU
+    assert run.calls[loads[0]][:3] == ["openFPGALoader", "-b", "fomu_evt_header"]
+    assert run.calls[loads[1]][:3] == ["openFPGALoader", "-b", "fomu"]
+    # #342: a test design has no USB, so the iCE40 is reset back into foboot through the header before each DFU
+    # load; and (#135) the check ends with that reset again, so foboot is on USB for the next user
     resets = [i for i, c in enumerate(run.calls) if c[-1].endswith("fomu_header_id.py")]
-    assert len(resets) == 3 and loads[0] < resets[1] < loads[1] < resets[2]
+    assert len(resets) == 4 and loads[0] < resets[1] < loads[1] < resets[2] < loads[2] < resets[3]
     # flash listens from before its load: its firmware prints the JEDEC ID once, as it starts
-    flash = run.calls[loads[1]]
+    flash = run.calls[loads[2]]
     assert "fpgas_online_verify.listen" in flash and flash[flash.index("--board") + 1] == "fomu"
     after = report["tests"][-1]
     assert after["result"] == "pass" and "foboot (1209:5bf0) back on USB" in after["output"][0]
@@ -1057,8 +1117,8 @@ def test_a_fomu_is_identified_by_its_flash_over_the_header_and_foboot_is_waited_
 def test_a_reset_before_flash_that_does_not_bring_foboot_back_is_flashs_result_and_loads_nothing(tmp_path, monkeypatch):
     """#342: after the uart design (no USB) the reset back into foboot must work, or flash's DFU load has no device:
     flash then fails with the reset's reason, nothing is loaded for it, and the check still ends with its own reset."""
-    # before the first reset and its wait; before and after the reset before flash: nothing came back
-    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}]]
+    # before the first reset, and its wait; before the reset after header-load, and its wait; then nothing came back
+    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}], [], [{**FOBOOT_USB, "devnum": "3"}]]
     monkeypatch.setattr(fomu, "usb_devices", lambda: looks.pop(0) if looks else [])
     now = [0.0]
     monkeypatch.setattr(fomu, "_clock", lambda: now[0])
@@ -1068,7 +1128,7 @@ def test_a_reset_before_flash_that_does_not_bring_foboot_back_is_flashs_result_a
     flash = next(t for t in report["tests"] if t["test"] == "flash")
     assert flash["result"] == "fail" and flash["bitstream"] == "spiflash-test-fomu/kosagi_fomu_evt.bin"
     assert flash["reason"].startswith("the reset back into foboot before it: foboot (1209:5bf0) did not come back")
-    assert sum(1 for c in run.calls if "openFPGALoader" in c) == 1  # uart's load only
+    assert sum(1 for c in run.calls if "openFPGALoader" in c) == 2  # header-load's and uart's only
     assert report["result"] == "fail" and report["tests"][-1]["test"] == "foboot-after"
 
 
@@ -1095,8 +1155,10 @@ def test_the_fomu_flash_test_expects_the_evts_w25q128jv():
 
 def test_foboot_not_back_after_the_closing_reset_fails_the_board_loud(tmp_path, monkeypatch):
     """#135: a Fomu left without foboot cannot be loaded by the next user; the check says so, not passes."""
-    # before the first reset, and its wait (a new enumeration); nothing after the closing reset
-    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}]]
+    # before each reset and its wait (a new enumeration): at the start, before uart, before flash; nothing after the
+    # closing reset
+    looks = [[{**FOBOOT_USB, "devnum": "1"}], [{**FOBOOT_USB, "devnum": "2"}], [], [{**FOBOOT_USB, "devnum": "3"}],
+             [], [{**FOBOOT_USB, "devnum": "4"}]]  # fmt: skip
     monkeypatch.setattr(fomu, "usb_devices", lambda: looks.pop(0) if looks else [])
     now = [0.0]
     monkeypatch.setattr(fomu, "_clock", lambda: now[0])
@@ -1106,6 +1168,7 @@ def test_foboot_not_back_after_the_closing_reset_fails_the_board_loud(tmp_path, 
     after = report["tests"][-1]
     assert after["test"] == "foboot-after" and after["result"] == "fail"
     assert "did not come back on USB" in after["reason"] and report["result"] == "fail"
+    assert all(t["result"] == "pass" for t in report["tests"][:-1])
 
 
 def test_the_fomu_label_is_its_flash_unique_id_which_only_the_boot_check_reads():
@@ -1156,7 +1219,7 @@ def test_foboot_not_coming_back_after_the_reset_fails_foboot_not_the_identity(tm
     assert results["foboot"]["result"] == "fail" and "did not appear on USB within 10 s" in results["foboot"]["reason"]
     # the DFU tests need foboot: they are not run, rather than failing a second time on a load that cannot work
     assert "uart" not in results and report["not_run"]["uart"] == "it needs foboot to pass first"
-    assert not any(c[0] == "openFPGALoader" for c in run.calls)
+    assert not any(c[:3] == ["openFPGALoader", "-b", "fomu"] for c in run.calls)  # over the header only
     assert "usb" not in report["identity"] and report["result"] == "fail"
 
 
@@ -1261,8 +1324,8 @@ def test_a_test_board_says_when_each_test_starts_and_how_it_ended(tmp_path, fomu
     _check(FOMU, tmp_path, {"variant": "evt"}, Runner([("fomu_header_id.py", _says(FOMU_READING))]),
            event=lambda stage, d: events.append((stage, d)))  # fmt: skip
     assert events[0][0] == "fpga-board-identified" and events[0][1]["flash_uid"] == FOMU_UID
-    assert events[1:] == [(stage, {"test": test, **extra}) for test in ("header", "foboot", "uart", "flash",
-                                                                                "foboot-after")
+    assert events[1:] == [(stage, {"test": test, **extra}) for test in ("header", "foboot", "header-load", "uart",
+                                                                                "flash", "foboot-after")
                           for stage, extra in (("fpga-test-started", {}),
                                                ("fpga-test-finished", {"result": "pass", "reason": ""}))]  # fmt: skip
 
@@ -2407,7 +2470,7 @@ def test_a_foboot_that_never_leaves_usb_fails_foboot_and_says_so(tmp_path, monke
     report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
     foboot = next(t for t in report["tests"] if t["test"] == "foboot")
     assert foboot["result"] == "fail" and fomu.STALE in foboot["reason"]
-    assert not any("kosagi_fomu_evt" in " ".join(c) for c in run.calls)  # nothing was loaded over DFU
+    assert not any(c[:3] == ["openFPGALoader", "-b", "fomu"] for c in run.calls)  # nothing was loaded over DFU
 
 
 def test_the_closing_reset_waits_for_a_new_foboot_too(monkeypatch):
@@ -2472,7 +2535,7 @@ def test_jtag_is_planned_on_every_board_with_jtag_and_wiring_on_every_board_with
 def test_the_plans_in_running_order():
     assert ARTY.planned("a7-35") == ["jtag", "uart", "ddr", "flash", "ethernet", "wiring"]
     assert NETV2.planned("a7-100") == ["jtag", "uart", "ddr", "flash", "ethernet", "wiring"]
-    assert FOMU.planned("evt") == ["header", "foboot", "uart", "flash", "wiring", "foboot-after"]
+    assert FOMU.planned("evt") == ["header", "foboot", "header-load", "uart", "flash", "wiring", "foboot-after"]
     assert ACORN.planned(None, {}, {"variant": "cle-215+"})[-1] == "wiring"
     assert TT.planned("tt-fpga") == ["sdk", "dip-switches", "wiring", "uart", "spram"]
     assert TT.planned("tt-asic") == ["sdk", "wiring"] and TT.planned(None) == ["sdk", "wiring"]
@@ -2505,7 +2568,8 @@ def test_a_fomu_whose_header_failed_says_why_its_closing_reset_was_not_run(tmp_p
     fomu_usb.append(FOBOOT_USB)
     run = Runner([("fomu_header_id.py", _says({**FOMU_READING, "cdone_in_reset": 1, "flash": None}))])
     report = _check(FOMU, tmp_path, {"variant": "evt"}, run)
-    assert report["not_run"]["foboot-after"] == "it needs header and foboot to pass first"
+    assert report["not_run"]["foboot-after"] == "it needs header to pass first"
+    assert report["not_run"]["header-load"] == "it needs header to pass first"
 
 
 def test_a_card_the_acorn_module_names_as_another_board_has_no_acorn_plan():
