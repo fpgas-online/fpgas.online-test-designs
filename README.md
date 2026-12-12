@@ -78,6 +78,7 @@ and the current results on the Welland Pis.
 | [PCIe Enumeration](docs/tests/pcie-enumeration.md) | — | Yes | — | — | Yes | — | — |
 | [DDR Memory](docs/tests/ddr-memory.md) | Yes | Yes | — | — | Yes | — | — |
 | [SPI Flash ID](docs/tests/spi-flash-id.md) | Yes | Yes | Yes | — | Yes | — | — |
+| [HDMI Loopback](docs/tests/hdmi-loopback.md) | — | Not yet run with cables | — | — | — | — | — |
 
 ¹ The Fomu EVT's Pmod pads reach no pin of the Pi's header, so it has no loopback.
 

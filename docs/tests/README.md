@@ -60,6 +60,7 @@ For tests that do not use UART as the primary interface (e.g., PCIe enumeration)
 | [PCIe Enumeration](pcie-enumeration.md) | — | Yes | — | — | Yes |
 | [DDR Memory](ddr-memory.md) | Yes | Yes | — | — | Yes |
 | [SPI Flash ID](spi-flash-id.md) | Yes | Yes | Yes | — | Yes |
+| [HDMI Loopback](hdmi-loopback.md) | — | Not yet run with cables | — | — | — |
 | [SPRAM](../verify/tt-fpga.md#the-spram-test) | — | — | — | Yes | — |
 
 ¹ The Fomu EVT's Pmod pads reach no pin of the Pi's header, so it has no loopback.
