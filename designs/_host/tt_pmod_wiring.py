@@ -1627,14 +1627,18 @@ class PiEnvironment:
       running device tree's for the pin, else the SoC's power-on default), and
       `assumed_pulls` says which and why. An output whose level cannot be read
       is refused before anything is changed.
+    * With `free_console_tx` GPIO14 is not set back to the UART's transmit pin but left an input: on a board with a
+      Tiny Tapeout chip it is on the line the chip's uo_out[1] drives all the time, two outputs on one wire (#186).
     """
 
+    CONSOLE_TX = 14  # TXD0, HAT JC pin 2
     SPI_MODULES = ("spidev", "spi_bcm2835")
     RESTART_UNIT = "tt-pmod-wiring-restart"
 
-    def __init__(self, manage_daemon=True, unload_modules=True, log=print, pins=None):
+    def __init__(self, manage_daemon=True, unload_modules=True, log=print, pins=None, free_console_tx=False):
         self.manage_daemon = manage_daemon
         self.unload_modules = unload_modules
+        self.free_console_tx = free_console_tx
         self.log = log
         self.pins = pins or load_sibling("tt_dip_switches")  # pinctrl, PIN_RE and set_pins
         if self.pins is not None:
@@ -1683,6 +1687,12 @@ class PiEnvironment:
         self.assumed_pulls = known_pulls(sorted(g for g, (_f, pull, _level) in saved.items() if pull == "--"))
         self.saved_pins = {g: (f, self.assumed_pulls[g][0] if g in self.assumed_pulls else pull, level)
                            for g, (f, pull, level) in saved.items()}  # fmt: skip
+        # Again after a test earlier in this boot: an input already, with a pull a Pi 3 cannot read.
+        if self.free_console_tx and (saved[self.CONSOLE_TX][0] != "ip" or self.CONSOLE_TX in self.assumed_pulls):
+            self.saved_pins[self.CONSOLE_TX] = ("ip", "pu", "--")  # pulled up: a UART line at rest
+            self.assumed_pulls.pop(self.CONSOLE_TX, None)
+            self.log("CONSOLE: GPIO14 (the Pi's UART transmit pin, HAT JC pin 2) is left an input after the test: the "
+                     "chip's uo_out[1] drives that line")  # fmt: skip
         if self.manage_daemon:
             active = run_quiet(["systemctl", "is-active", "fpgas-tt"]).stdout.strip()
             self.daemon_was_active = active == "active"
@@ -2613,7 +2623,7 @@ TIME_LIMIT = 90
 TEARDOWN_SECONDS = 10 + 5 + 5 + 30 + 6 + 22 * 2 + 6 * 5
 FALLBACK_SECONDS = 75
 # Lines a reader of the boot report needs, which keeps only the end of the output: said again after the report.
-KEPT = ("MEM:", "PULLS:", "FALLBACK:", "RESTORE:", "READINGS:")
+KEPT = ("MEM:", "PULLS:", "FALLBACK:", "RESTORE:", "READINGS:", "CONSOLE:")
 
 
 def _stop(signum, frame):
@@ -2654,7 +2664,8 @@ def main(argv=None):
 
     print("=== TT PMOD wiring test ===")
     print(f"Port: {args.port}   Controller: {args.controller}   ASIC project: {args.asic_project}")
-    env = PiEnvironment(manage_daemon=args.daemon, unload_modules=args.unload, log=out)
+    env = PiEnvironment(manage_daemon=args.daemon, unload_modules=args.unload, log=out,
+                        free_console_tx=args.cabling == "asic")  # fmt: skip
     if env.pins is None:
         said("the wiring was not tested: tt_dip_switches.py (its pinctrl helpers) is not next to this script")
         return 2

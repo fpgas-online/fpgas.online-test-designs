@@ -285,6 +285,11 @@ How it tests:
   that pin (an enabled node's pin group with `brcm,pull`, such as the UART's on GPIO14/15), else the chip's
   power-on default (GPIO0 to 8 pulled up, GPIO9 to 27 pulled down: Broadcom's *BCM2835 ARM Peripherals*, table
   6-31). The test's `PULLS:` line says which pull each line was given, and why.
+* One line is not set back: GPIO14, the transmit pin of the Pi's header UART, stays an input, and a `CONSOLE:` line
+  says so. It is HAT JC2, the line of the chip's `uo_out[1]`, which the chip drives all the time, so as a UART pin it
+  would be a second output on that wire
+  ([#186](https://github.com/fpgas-online/fpgas.online-test-designs/issues/186)). Nothing in fpgas.online's
+  Pi root uses that UART on a chip board's Pi: the Pi's own console is not on it. From the Pi's start until this test the two do drive the same wire.
 * **Afterwards the board is put back from its memory**, with no reset: the SDK's mode, the project it had
   enabled (enabled again and reset; none, if none was), and its project clock, as the command server read them before the test.
   The SDK's own one-line description of the board (`<DemoBoard in ASIC_RP_CONTROL, auto-clocking @ 10 tt07
@@ -315,7 +320,7 @@ an SDK release that is not one for its chip, a TT03p5 board on SDK 1.x for one, 
 is a `fail` when the readings were not steady (a loose contact?).
 
 The output's `MEM:` lines say how much of the RP2040's heap was free with the command server loaded, before the
-walks, while each pin-id round sends, and after the test, each after a collection. `MEM:`, `PULLS:`, `RESTORE:` and `FALLBACK:` are said again just before
+walks, while each pin-id round sends, and after the test, each after a collection. `MEM:`, `PULLS:`, `CONSOLE:`, `RESTORE:` and `FALLBACK:` are said again just before
 the `WIRING:` line, where the boot report keeps them, and so are the `READINGS:` lines of a fail.
 
 ### What the wiring test does not cover
