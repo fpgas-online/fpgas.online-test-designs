@@ -232,6 +232,17 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "wiring fail: the uio ribbon (to HAT JB): uio[6] … could not be tested: something holds its line low",
         tt_fpga.sdk_check("tt-asic", {"chip": "asic", "shuttle": "ttgf0p2", "commit": "deadbeef"})[1],
         "wiring fail: the readings were not steady, so the wiring is not known to be right: GPIO5 …",
+        "wiring error: the wiring could not be tested: the board stopped answering while it was sent piece 2 of the "
+        "command server (61000 bytes of heap free before it)",
+        "wiring error: the wiring could not be tested: the board could not run piece 2 of the command server "
+        "(9000 bytes of heap free before it): MemoryError",
+        "wiring error: the wiring could not be tested: the board did not finish piece 2 of the command server "
+        "(9000 bytes of heap free before it); and the board was left in the test's command server; its SDK did not "
+        "start again (no prompt)",
+        "wiring error: the wiring could not be tested: the board could not start the command loop (9000 bytes of heap "
+        "free before it): timeout waiting for the RP2",
+        "wiring error: the wiring could not be tested: RP2 heap too low: 9000 bytes free with the command server "
+        "loaded (the test needs 27000)",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",
         "openocd is not installed",
         "x does not match its manifest",

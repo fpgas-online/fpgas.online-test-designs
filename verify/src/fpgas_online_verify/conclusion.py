@@ -144,6 +144,15 @@ ADVICE = (
      "The same wire read differently from one moment to the next: most often a loose contact. Seat the three "
      "ribbons at the demo board's Pmod connectors and at the Pi's Pmod HAT, and run the check again: "
      f"{DOCS}/tt-fpga.html#the-wiring-test"),
+    # not for a board whose SDK came back after the soft reset the test then gives it: that one needs nothing
+    (r"the board (?:stopped answering while it was sent|did not finish|could not start the command loop [^;]*timeout)"
+     r"(?!.*its SDK was started again)",
+     "The demo board's microcontroller stopped in the middle of the wiring test's set-up, and a reset over its serial "
+     "port did not bring it back. Power-cycle it with its Raspberry Pi. If the next check ends the same way, report "
+     f"the line above: {ISSUES}"),
+    (r"bytes of heap free before it\): [^;]*MemoryError|RP2 heap too low",
+     "The demo board's microcontroller has too little free memory beside its SDK for the wiring test, so the ribbons "
+     f"were not tested. That is not a fault of the board or its wiring. Report the line above: {ISSUES}"),
     (r"is not running the Tiny Tapeout firmware",
      "The demo board's microcontroller is in its USB boot loader. Power-cycle the board; if it comes back the "
      "same, its firmware has to be installed again by whoever looks after the board."),

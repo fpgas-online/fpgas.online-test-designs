@@ -17,17 +17,18 @@ loader (2e8a:0003) is found too, and fails as not running the Tiny Tapeout firmw
 products (a debug probe, a Pico running something else) are not Tiny Tapeout boards and are not looked at.
 
 The `sdk` test (sdk_check) loads nothing and asks the board nothing more: it judges what the board already
-said. Chip, shuttle, microcontroller and SDK release must be a combination the SDK's releases support
+said. Chip, shuttle, its die, microcontroller and SDK release must be a combination the SDK's releases support
 (SDK_SUPPORTED), since an SDK that does not know the board's chip cannot select a project on it.
 
 The `wiring` test of a board with a Tiny Tapeout chip (tt_pmod_wiring.py, a script test: no bitstream) checks
 its three Pmod ribbons to the Pi's Pmod HAT bit for bit: the board's RP2040 (TT08 and earlier) or RP2350 (TT09
-on, the demo board the FPGA breakout sits on too) drives each ui_in and uio signal
-from a command server run in RAM over its raw REPL, the Pi reads every HAT line, and the chip's own
-tt_um_factory_test (uo_out = uio_in) carries the uio walk out on uo_out. A fault is named by its ribbon and
-pin. The script then puts the board back from RAM as its SDK had it (tt_sdk_start.py only if that fails). Until this
+on, the demo board the FPGA breakout sits on too) drives each ui_in and uio signal from a command server run
+in RAM over its raw REPL, the Pi reads every HAT line, and the chip's own tt_um_factory_test (a TT03p5's
+tt_um_test; uo_out = uio_in) carries the uio walk out on uo_out. A fault is named by its ribbon and pin. The
+script then puts the board back from RAM as its SDK had it (tt_sdk_start.py only if that fails). Until this
 test was here such a board failed as untested (Tim, 2026-10-05: "Fail until wiring is tested and prioritize
-landing the setup which properly tests the wiring"). The FPGA board's wiring test (also `wiring`) loads a design.
+landing the setup which properly tests the wiring"). The FPGA board's wiring test (also `wiring`) loads a
+design.
 
 Neither wiring test is run on a Pi with no Pmod HAT (pi_hat, TTFPGA.unwired): there are no ribbons to test, so
 `wiring` is not applicable there, with that reason, and the board is judged on its other tests (Tim, 2026-11-25:
@@ -198,8 +199,8 @@ def tinytapeout_fields(usb_serial, runner=run):
     unread = [k for k in needed if k in out and out[k] is None]
     if unread:
         return {"tinytapeout_error": f"{command}: rpi-hwid could not read {', '.join(unread)}"}
-    if out.get("shuttle") in DIES and die(out["shuttle"], out.get("commit")):
-        out["tinytapeout_die"] = die(out["shuttle"], out.get("commit"))
+    if out.get("shuttle") in DIES:  # said also when it is not known, so that no page takes it for the usual die
+        out["tinytapeout_die"] = die(out["shuttle"], out.get("commit")) or f"{out['shuttle']}-unknown"
     return out
 
 
@@ -246,6 +247,10 @@ WIRING_CONTROLLER = {"RP2040": "rp2040", "RP2350": "rp2350"}
 # (GPIOMapTTDBv3Alpha) with ui_in, uio, the project reset and the clock on other GPIOs, so a board on an RP2350
 # must also have said it is a TTDBv3: "TTDBv3", or with its version, "TTDBv3 [3.2]"; nothing else.
 WIRING_DEMOBOARD = {"rp2350": "TTDBv3"}
+# The chip's project whose uo_out copies uio while ui_in[0] is low, which the wiring test reaches the uo_out ribbon
+# through. Every shuttle has it as tt_um_factory_test but the first, TT03p5, whose tt_um_test has the same logic
+# (TinyTapeout/tinytapeout-03p5, verilog/rtl/000_tt_um_test.v; its SDK 1.2.2 names it as that shuttle's factory test).
+WIRING_PROJECT = {"tt03p5": "tt_um_test"}
 # What the boot check of a variant must do and does not yet (a board fails until it does): nothing now. The
 # wiring test of a board with a Tiny Tapeout chip was the last (`wiring`, below).
 PENDING = {}
@@ -342,13 +347,14 @@ class TTFPGA(TestBoard):
     script_tests: ClassVar[dict] = {
         "wiring": {"variants": ("tt-asic",), "script": "tt_pmod_wiring.py",
                    "args": ["--port", "{port}", "--controller", "{controller}", "--cabling", "asic", "--no-daemon",
-                            "--time-limit", str(WIRING_TIME_LIMIT)],
+                            "--asic-project", "{asic_project}", "--time-limit", str(WIRING_TIME_LIMIT)],
                    "says": "WIRING:", "timeout": WIRING_TIMEOUT, "needs": ("sdk",)},
     }  # fmt: skip
     pending: ClassVar[dict] = PENDING
 
     def script_values(self, facts):
-        """{controller}: the pin map of the microcontroller the board said it has. `sdk` passed first, so it is
+        """{asic_project}: the chip's loopback project (WIRING_PROJECT).
+        {controller}: the pin map of the microcontroller the board said it has. `sdk` passed first, so it is
         one a row of SDK_SUPPORTED names; any other is refused here, since no pin map is a safe guess."""
         mcu = facts.get("mcu")
         if mcu not in WIRING_CONTROLLER:
@@ -359,7 +365,8 @@ class TTFPGA(TestBoard):
         if wanted and board != wanted and not (board.startswith(wanted + " [") and board.endswith("]")):
             raise Problem("error", f"the wiring test's {mcu} pin map is the {wanted}'s, and the board said its demo "
                                    f"board is {board or 'not read'}: not run, so no pin was driven")  # fmt: skip
-        return {"controller": controller}
+        project = WIRING_PROJECT.get(facts.get("shuttle"), "tt_um_factory_test")
+        return {"controller": controller, "asic_project": project}
 
     def unwired(self, found):
         """`wiring` on a Pi that is known to have no Pmod HAT (found["pi_hat"], from spot): the three ribbons go
