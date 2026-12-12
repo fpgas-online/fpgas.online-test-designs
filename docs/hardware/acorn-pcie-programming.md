@@ -80,7 +80,11 @@ The `pmod-pin-id` build in that release has no working clock: it configures
 but never toggles a pin. Rebuild *that one design* with Vivado from this
 repository.
 
-**Flash-via-JTAG (`--write-flash`) does not work** with openFPGALoader on the Acorn. JTAG can only load bitstreams to volatile SRAM. This has important implications for the recovery strategy.
+**Writing the flash over JTAG has been done once, on a CLE-101.** On 14 October 2026 openFPGALoader wrote both flash slots
+of acorn-hawthorn over the GPIO wiring. Both read back identical, and the card started from its flash afterwards. The
+exact command was not kept, and nobody has tried it on a CLE-215 or CLE-215+
+([#206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206)). So this page recovers a card the way that
+is tested: JTAG loads a design into volatile SRAM, and that design writes the flash over PCIe.
 
 ### Sqrl's factory firmware
 
@@ -104,10 +108,10 @@ GPIO that supports FPGA updates over PCIe.
 ### What This Means
 
 - JTAG can always load a bitstream into SRAM (volatile), but it is lost on power cycle
-- SPI flash (persistent) can only be written through our running SoC: `fpgas-acorn-flash` over PCIe (no kernel module; what the fleet uses) or over the P2 UART bridge (`--uart`, slow), or `litepcie_util` with `litepcie.ko` loaded
+- SPI flash (persistent) is written through our running SoC: `fpgas-acorn-flash` over PCIe (no kernel module; what the fleet uses) or over the P2 UART bridge (`--uart`, slow), or `litepcie_util` with `litepcie.ko` loaded
 - `fpgas-acorn-flash` refuses a card that a kernel driver (`litepcie.ko`) is bound to: the driver owns BAR0 then. Over the P2 UART it refuses while `litepcie.ko` is bound to any device. Unbind the driver first. (`fpgas-verify` instead unbinds the driver for its check and binds it again.)
 - PCIe→Flash requires our LiteX bitstream running (not the factory Sqrl firmware)
-- The golden bitstream at flash address 0x0 is **irreplaceable without PCIe** — if it is corrupted, recovery requires the SRAM bootstrap procedure (see below)
+- If the golden bitstream at flash address 0x0 is corrupted, no design with PCIe starts: recovery is the SRAM bootstrap procedure (see below)
 
 ## SPI Flash Layout
 
@@ -237,7 +241,7 @@ If the operational bitstream at 0x400000 is corrupted or fails to configure:
 
 ### SRAM Bootstrap Recovery — Golden Bitstream Bad
 
-If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Since flash-via-JTAG does not work, recovery uses a **two-stage SRAM bootstrap**:
+If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Recovery uses a **two-stage SRAM bootstrap**:
 
 1. **Load a PCIe-capable bitstream to SRAM via JTAG** (volatile — lost on power cycle):
    ```bash
