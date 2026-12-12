@@ -458,6 +458,10 @@ start afterwards, JTAG is the only way back.
 
 This has been tested against a simulated flash. It has not yet been run on a card.
 
+**Do not restore a CLE-101 yet.** If the power is lost half-way, the way back below is to load our design over JTAG and
+restore again. On a CLE-101 that does not work: after the load its PCIe endpoint does not come back
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
+
 You need the owner's word for this card, the dump, and the sha256 noted when the dump was made.
 
 **1. Check the card and its JTAG.** On the Pi:
@@ -490,7 +494,7 @@ sudo fpgas-acorn-flash restore /home/pi/factory.bin --sha256 "$SHA256" --idcode 
     --i-know-this-replaces-the-whole-flash
 ```
 
-`0x03636093` is a CLE-215 or CLE-215+; for a CLE-101 use `0x03631093`.
+`0x03636093` is a CLE-215 or CLE-215+.
 
 **Do not cut the power until it has ended with `RESULT: PASS`.** Nobody has timed a restore. Our estimate is ten minutes: writing
 and checking our own two images, 4.3 MB, took about a minute and a half on each of two cards (4 October 2026), and a
@@ -515,7 +519,6 @@ lspci -Dnn | grep -E '1e24|10ee'
 | ID shown | What the card runs |
 |---|---|
 | `1e24:021f` | Sqrl's factory design on a CLE-215+ |
-| `1e24:0101` | Sqrl's factory design on a CLE-101 |
 | `10ee:7011` | Xilinx's XDMA sample design, which some cards came with |
 | `10ee:7021` | still our design: the power was not cut, or this is another card |
 | none | no design started: load our design over JTAG (step 1 of the conversion above) and restore again |
@@ -533,7 +536,7 @@ Otherwise, if it says `the flash does not answer`, or the card is gone from `lsp
 the conversion above), then run the same command again.
 
 **If it fails again**, keep the power on and put our own two images back instead: step 3 of the conversion above, without
-its `BACKUP_SHA256` lines (for a CLE-101, with that card's files and `0x03631093`). If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
+its `BACKUP_SHA256` lines. If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
 restore can wait. If that step prints nothing, or `the flash does not answer`, our design is not running or its PCIe link
 is lost: load it over JTAG first (step 1 of the conversion), then repeat. If the writes still fail, leave the power on and
 ask the card's owner.
