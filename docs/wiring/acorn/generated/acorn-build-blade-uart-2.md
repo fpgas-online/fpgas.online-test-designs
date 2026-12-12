@@ -44,14 +44,14 @@ Turned round, the housing puts 5 V on the K2 wire. That is above the most AMD's 
 
 Then, between wire 3's contact on the plug and its terminal, it must read close to 470 Ω. Close to 0 there means the resistor is bridged or was left out. Over-range (OL, or a lone 1 at the left of the display) means a bad joint or the wrong wire. So does a value far from 470 Ω. Between wire 3's contact and every other cavity it must show over-range.
 
-The P2 cavity picture is shown again below, to read each wire's cavity from.
+Last, take contacts 4, 5 and 6 of the plug, counted from contact 1: they are the wires you cut back. Put one probe on each and the other on every terminal in the housing in turn: it must stay silent each time. The P2 cavity picture is shown again below, to read each wire's cavity from.
 
 ![Which wire goes in which cavity, P2 cable](acorn-cable-blade-p2.png){.only-light}
 ![Which wire goes in which cavity, P2 cable](acorn-cable-blade-p2-dark.png){.only-dark}
 
 ## Check
 
-Each wire beeps from its contact on the plug to the terminal in its own cavity (steps 3 and 4). Every other cavity stays silent for that contact.
+Each wire except wire 3 beeps from its contact on the plug to the terminal in its own cavity (steps 3 and 4). Wire 3 reads close to 470 Ω in ohms, and shows over-range to every other cavity (step 4). Every other cavity stays silent for the other contacts.
 
 ## If it fails
 
