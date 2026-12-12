@@ -30,7 +30,7 @@ class Arty(TestBoard):
         "uart": {"artifact": "uart-test-arty/digilent_arty.bit", "script": "test_uart.py",
                  "args": ["--port", "{port}", "--board", "arty"], "verify": True},
         "ddr": {"artifact": "ddr-test-arty/digilent_arty.bit", "script": "test_ddr.py",
-                "args": ["--port", "{port}", "--board", "arty"], "verify": True},
+                "args": ["--port", "{port}", "--board", "arty"], "verify": True, "says": "DDR:"},
         "flash": {"artifact": "spiflash-test-arty/digilent_arty.bit", "script": "test_spiflash.py",
                      "args": ["--port", "{port}", "--board", "arty"], "verify": True},
         # The Pi's USB Ethernet adapter cabled to the Arty's RJ45 (a Pi 4's own port is on-board, not USB).
@@ -47,7 +47,7 @@ class Arty(TestBoard):
     abouts: ClassVar[dict] = {
         "jtag": "over its FT2232H, the JTAG IDCODE is an XC7A35T's and the device DNA reads",
         "uart": "the UART test design's BIOS banner arrives and printable text echoes back",
-        "ddr": "the LiteX BIOS calibrates the DDR3 and its memory test passes",
+        "ddr": "the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass",
         "flash": "a test design reads the SPI flash's JEDEC ID",
         "ethernet": "the design answers ARP and ping through the Pi's USB Ethernet adapter cabled to its RJ45",
         "wiring": (

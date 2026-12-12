@@ -8,67 +8,36 @@ Verify that DDR3 or SDRAM memory connected to the FPGA is functional and reliabl
 
 | Board | Memory Type | Size | Data Width | Status |
 |-------|------------|------|------------|--------|
-| [Digilent Arty A7](../hardware/arty-a7.md) | DDR3 | 256 MB | 16-bit | Active |
-| [Kosagi NeTV2](../hardware/netv2.md) | DDR3 | 512 MB | 32-bit | Active |
-| [Sqrl Acorn CLE-215+](../hardware/acorn.md) | DDR3 | 1 GB | 16-bit | Active |
-| [LiteFury](../hardware/acorn.md) | DDR3 | 512 MB | 16-bit | Active |
+| [Digilent Arty A7](../hardware/arty-a7.md) | DDR3 | 256 MiB | 16-bit | Active |
+| [Kosagi NeTV2](../hardware/netv2.md) | DDR3 | 512 MiB | 32-bit | Active |
+| [Sqrl Acorn CLE-215+](../hardware/acorn.md) | DDR3 | 1 GiB | 16-bit | Active |
+| [LiteFury](../hardware/acorn.md) | DDR3 | 512 MiB | 16-bit | Active |
 
 ## Prerequisites
 
-- FPGA programmed with DDR memory test bitstream (LiteX SoC with SDRAM enabled)
-- UART connection for reading test results
-- No other DRAM access during test (test runs at boot before any application firmware)
+- The FPGA runs the DDR test design ([designs/ddr-memory](../../designs/ddr-memory/README.md))
+- The board's UART reaches the host
 
 ## How It Works
 
-### Step 1: DRAM Initialization
+The design's LiteX BIOS calibrates the DRAM and tests it once as it starts. The host script does not use that output, which may be gone, or old, when the port is opened. It finds the BIOS prompt and asks again:
 
-On boot, the LiteX BIOS automatically initializes the DRAM subsystem:
-
-1. **PHY initialization:** Configures the DDR PHY timing parameters (CAS latency, write leveling delays, etc.)
-2. **Read leveling:** Adjusts read DQS delays to center the data eye for each byte lane.
-3. **Write leveling:** Adjusts write DQS delays relative to CK for each byte lane.
-4. **Calibration:** Fine-tunes all timing parameters for reliable operation at the target frequency.
-
-All calibration results are printed over UART as they complete.
-
-### Step 2: Memory Size Detection
-
-The BIOS probes the memory to determine its size, verifying it matches the expected capacity for the board.
-
-### Step 3: Built-in Memtest
-
-The LiteX BIOS runs its built-in memory test suite, which includes:
-
-| Test Pattern | Description | What It Catches |
-|-------------|-------------|-----------------|
-| Walking 1s | Shifts a single `1` bit through each position | Stuck-at-0 faults, data line shorts |
-| Walking 0s | Shifts a single `0` bit through each position | Stuck-at-1 faults, data line shorts |
-| Address bus test | Writes unique patterns to power-of-2 addresses | Address line faults, aliasing |
-| Random data | Writes pseudo-random patterns and reads back | Intermittent faults, pattern sensitivity |
-
-The BIOS tests a configurable region of memory (typically the first few MB).
-
-### Step 4: Result Reporting
-
-Results are printed over UART:
-
-- **Pass:** `Memtest OK`
-- **Fail:** `Memtest KO` followed by the error count and first failing address
-
-Source: [LiteX BIOS memtest](https://github.com/enjoy-digital/litex/blob/master/litex/soc/software/bios/cmds/cmd_mem.c)
+1. **`ident`:** the design answering is the DDR test design for this board.
+2. **`mem_list`:** the design was built for as much DRAM as the board has. The BIOS does not detect the size; the design declares it.
+3. **`sdram_init`:** the DRAM is initialised and calibrated again (read leveling), and the BIOS tests the first 2 MiB and measures its speed.
+4. **`sdram_test`:** a memory test over 1/32 of the DRAM.
+5. **Address test:** a different word goes to the base and to each address bit. The caches are flushed and the words read back.
 
 ## Pass/Fail Criteria
 
 | Criterion | Pass | Fail |
 |-----------|------|------|
-| DRAM calibration | Completes successfully (read/write leveling converges) | Calibration fails or times out |
-| Memory size | Correct size detected for the board | Wrong size or no memory detected |
-| Walking 1s | 0 errors | Any errors |
-| Walking 0s | 0 errors | Any errors |
-| Address bus test | 0 errors | Any errors |
-| Random data test | 0 errors | Any errors |
-| Overall result | UART outputs `Memtest OK` | UART outputs `Memtest KO` |
+| Calibration | Every byte lane of the board has a read window | A lane has none, or the number of lanes is not the board's |
+| Memory size | The design's DRAM is the board's size | Any other size |
+| Memory tests | `Memtest OK`, over the size the command should cover | `Memtest KO`, with the bus, address and data error counts, or too little tested |
+| Address test | Every word reads back | An address holds another address's word, or a wrong one |
+
+The BIOS's memory tests cover a small range at the bottom of the DRAM. Only the size check and the address test reach the rest. They do not find a fault that needs several address bits set at once.
 
 ## LiteX DRAM Details
 
@@ -93,31 +62,17 @@ Source: [LiteDRAM library](https://github.com/enjoy-digital/litedram)
 | `--with-sdram` | Enable SDRAM controller (default for boards with DRAM) |
 | `--sdram-module` | Specify DRAM chip model (e.g., `MT41K128M16`) |
 | `--sdram-rate` | Data rate: `1:1`, `1:2`, or `1:4` |
-| `--sdram-size` | Override detected memory size |
+| `--sdram-size` | Use less memory than the module has |
 
 ### BIOS Memtest Output Format
 
-Example successful output (Arty A7):
+A memory test that passes ends with `Memtest OK`. One that fails gives its error counts first:
 
 ```
-SDRAM now under software control
-Read leveling:
-  m0, b0: |00000000000000000000000001111100000| delays: 25+-2
-  best: m0, b0 delays: 25+-2
-...
-Memtest at 0x40000000 (2.0MiB)...
-  Write: 0x40000000-0x40200000 2MiB
-   Read: 0x40000000-0x40200000 2MiB
-Memtest OK
-```
-
-Example failed output:
-
-```
-Memtest at 0x40000000 (2.0MiB)...
-  Write: 0x40000000-0x40200000 2MiB
-   Read: 0x40000000-0x40200000 2MiB
-Memtest KO: 42 errors
+  bus errors:  256/256
+  addr errors: 0/8192
+  data errors: 524288/524288
+Memtest KO
 ```
 
 ## Board-Specific Details
@@ -161,26 +116,7 @@ Source: [ULX3S documentation](https://github.com/emard/ulx3s)
 
 ## Host-Side Test Script
 
-The host script monitors UART output for the memtest result:
-
-```python
-import serial
-
-ser = serial.Serial('/dev/ttyUSBx', 115200, timeout=30)
-
-# Wait for memtest result (BIOS runs it automatically on boot)
-while True:
-    line = ser.readline().decode('utf-8', errors='replace').strip()
-    if 'Memtest OK' in line:
-        print("PASS: DDR memory test passed")
-        break
-    elif 'Memtest KO' in line:
-        print(f"FAIL: {line}")
-        break
-    elif 'calibration' in line.lower() and 'fail' in line.lower():
-        print(f"FAIL: DRAM calibration failed: {line}")
-        break
-```
+[`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py). How to run it and what it prints: [DDR3 Memory Test: testing](../../designs/ddr-memory/README.md#testing).
 
 ## References
 
