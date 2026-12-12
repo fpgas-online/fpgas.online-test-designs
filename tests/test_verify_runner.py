@@ -719,6 +719,25 @@ def test_a_check_stopped_by_sigterm_puts_everything_back_and_says_so(opts, tmp_p
     assert sent[1][1]["result"] == "error" and signal.getsignal(signal.SIGTERM) == before
 
 
+def test_the_next_board_is_not_started_when_a_clean_up_hid_the_stop(opts, tmp_path, monkeypatch):
+    class Hidden(Fake):
+        def check(self, host, found, options):
+            try:
+                os.kill(os.getpid(), signal.SIGTERM)
+                core.stop_if_asked()
+            finally:
+                raise OSError("the clean-up failed")
+
+    arty, tt = Hidden("arty", seen=[{"variant": "a7-35"}]), Fake("tt-fpga", seen=[{"variant": "up5k"}])
+    monkeypatch.setattr(runner, "installed", lambda: _boards(arty, tt))
+    monkeypatch.setattr(runner, "usb_devices", lambda: [])
+    monkeypatch.setattr(runner, "pci_devices", lambda: [])
+    out = tmp_path / "r.json"
+    monkeypatch.setattr(runner.config, "configured", lambda *_a: ("auto", "test"))
+    assert runner.run({**opts, "report": str(out)}) == 143
+    assert not tt.checked and runner.STOPPED in json.loads(out.read_text())["reason"]
+
+
 def test_the_start_is_published_before_the_result(opts, tmp_path, monkeypatch):
     monkeypatch.setattr(runner, "installed", lambda: _boards(Fake("arty", seen=[{"variant": "a7-35"}])))
     monkeypatch.setattr(runner, "usb_devices", lambda: [])

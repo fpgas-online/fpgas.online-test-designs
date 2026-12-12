@@ -277,6 +277,7 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
     for (_, _, found), key in zip(targets, keys):
         event("fpga-board-found", {"board": key, "variant": found.get("variant"), "where": _where(found)})
     for (board, host, found), key in zip(targets, keys):
+        stop_if_asked(again=True)
         identified, kept = [], []  # the identified event sent; the identity the check built (identity.keep())
 
         def board_event(stage, d, key=key, identified=identified):
