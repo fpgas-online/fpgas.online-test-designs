@@ -29,7 +29,7 @@ import sys
 import time
 
 # In the repository the helper is in designs/_host; installed, it is beside this script.
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_host"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "../../_host"))
 
 from put_back import Stopped, then_put_back
 
@@ -683,9 +683,9 @@ def restore_alt_functions(functions, run=subprocess.run):
                   f"drives it. After the FPGA is reset: pinctrl set {gpio} {func}")
             continue
         try:
-            p = run(["pinctrl", "set", str(gpio), func], capture_output=True, text=True)
+            p = run(["pinctrl", "set", str(gpio), func], capture_output=True, text=True, timeout=10)
             why = None if p.returncode == 0 else p.stderr.strip() or f"pinctrl exited {p.returncode}"
-        except OSError as e:
+        except (OSError, subprocess.TimeoutExpired) as e:
             why = str(e)
         if why:
             failed.append(f"GPIO{gpio} could not be set to {func}: {why}")
@@ -836,4 +836,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

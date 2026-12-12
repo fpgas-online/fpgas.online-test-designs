@@ -1937,15 +1937,19 @@ def test_a_write_to_a_board_that_stopped_reading_ends(deaf_board):
     os.close(link.fd)
 
 
-def test_a_stop_is_still_the_reason_when_the_board_stops_reading_in_the_teardown(monkeypatch, capsys, deaf_board):
+@pytest.mark.parametrize("gone", [False, True])
+def test_a_stop_is_still_the_reason_when_the_board_stops_reading_in_the_teardown(monkeypatch, capsys, deaf_board, gone):
+    """Or leaves USB in it."""
     env, fallbacks = _Env(), []
     _Env.faults = []
     monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: env)
     monkeypatch.setattr(ttw, "HatGpio", _Hat)
     monkeypatch.setattr(ttw, "load_sibling", lambda name: object())
     monkeypatch.setattr(ttw, "make_pin_id_scanner", lambda pinid: None)
-    monkeypatch.setattr(ttw, "sdk_fallback", fallbacks.append)
+    monkeypatch.setattr(ttw, "sdk_fallback", lambda port: fallbacks.append(port) or "no SDK_START line")
     monkeypatch.setattr(ttw, "start_firmware", lambda link, firmware: ["READY"])
+    if gone:
+        monkeypatch.setattr(ttw, "stop_firmware", lambda link: os.write(-1, b""))
     monkeypatch.setattr(ttw, "mem_free", lambda ready: ttw.MIN_HEAP_FREE)
 
     def test(link, *_a, **_k):
@@ -1957,8 +1961,10 @@ def test_a_stop_is_still_the_reason_when_the_board_stops_reading_in_the_teardown
     monkeypatch.setattr(ttw, "run_wiring_test", test)
     assert ttw.main(["--port", deaf_board, *ASIC, "--no-daemon"]) == 2
     assert env.left == [True] and fallbacks == [deaf_board]
-    (line,) = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith(ttw.SAYS)]
+    out = capsys.readouterr().out.splitlines()
+    (line,) = [ln for ln in out if ln.startswith(ttw.SAYS)]
     assert "was stopped (signal 15)" in line and "out of step" in line
+    assert "Not put back: the board's SDK did not start again (no SDK_START line)" in out
 
 
 @pytest.mark.parametrize("stopped", [False, True])

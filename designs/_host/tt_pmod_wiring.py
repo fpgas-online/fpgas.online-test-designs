@@ -2564,8 +2564,9 @@ TIME_LIMIT = 90
 # it sent), resync 5 s, mem 5 s, sdk restore 30 s, leaving the command server 6 s; putting the Pi back: 22 pinctrl
 # calls at PINCTRL_TIMEOUT (44 s) and 6 commands at COMMAND_TIMEOUT (30 s). Then, only if the board was not put
 # back, the SDK fallback, at most FALLBACK_SECONDS.
-# Closing the port may wait for output the board never took (30 s by Linux's default). It is not in the sum: a write
-# to such a board gives up after WRITE_TIMEOUT, so "sdk restore" then takes seconds, not its 30 s.
+# Closing the port may wait for output the board never took (30 s by Linux's default). That is not in the sum. It is
+# for a board that stopped reading, where the first command that fails skips the ones after it; with every pinctrl call
+# at its limit as well, the check may have to kill the script.
 TEARDOWN_SECONDS = 10 + 5 + 5 + 30 + 6 + 22 * 2 + 6 * 5
 FALLBACK_SECONDS = 75
 # Lines a reader of the boot report needs, which keeps only the end of the output: said again after the report.
@@ -2622,6 +2623,7 @@ def main(argv=None):
             return 2
         pin_scanner = make_pin_id_scanner(pinid)
     result, code, line, back = None, 2, None, []
+    sdk_down = None  # that its SDK did not start after that either, or None
     board_back = None  # why the board could not be put back from RAM, or None
     link, hat, served = None, None, False
     before = {sig: signal.signal(sig, _stop) for sig in STOPS}
@@ -2674,7 +2676,7 @@ def main(argv=None):
                     board_back = f"the board's SDK state could not be put back from RAM: {e}"
             try:
                 stop_firmware(link)
-            except ProtocolError as e:  # raised here it would take the place of why the test ended
+            except (ProtocolError, OSError) as e:  # raised here it would take the place of why the test ended
                 board_back = board_back or f"the board could not be taken out of the test's command server ({e})"
             served = board_back is not None
     except Unclear as e:
@@ -2713,6 +2715,8 @@ def main(argv=None):
                 back = [f"putting the Pi back failed: {type(e).__name__}: {e}"]
             if link is not None and (served or board_back):
                 why_not = sdk_fallback(args.port)
+                if why_not is not None:
+                    sdk_down = f"the board's SDK did not start again ({why_not})"
                 started = "it was started again" if why_not is None else f"starting it again failed too ({why_not})"
                 out(
                     f"FALLBACK: the board was not put back from RAM, so its SDK was started by a soft reset "
@@ -2740,6 +2744,8 @@ def main(argv=None):
         code, line = 2, f"{line}; and the Pi was not put back as it was ({'; '.join(back)})"
     if board_back:
         code, line = 2, f"{line}; and {board_back}"
+    if sdk_down:
+        print(f"Not put back: {sdk_down}")  # a stopped check reports this line (core.end)
     print("")
     if result is not None and code == 1:
         for reading in result.get("readings", []):

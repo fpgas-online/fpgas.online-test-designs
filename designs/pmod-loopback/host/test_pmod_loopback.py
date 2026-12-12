@@ -25,7 +25,7 @@ import time
 import gpiod
 
 # In the repository the helper is in designs/_host; installed, it is beside this script.
-sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_host"))
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent / "../../_host"))
 
 from put_back import Stopped, then_put_back
 
@@ -119,7 +119,8 @@ class PmodHatGpio:
         self._read_lines = []
 
     def open(self):
-        """Configure drive pins as outputs and read pins as inputs."""
+        """Configure drive pins as outputs and read pins as inputs. Each line is an input until close() can set it
+        back, so that a stop here leaves none driven."""
         if _GPIOD_V2:
             self._open_v2()
         else:
@@ -131,11 +132,16 @@ class PmodHatGpio:
                 self.chip_path,
                 consumer="pmod-loopback-test",
                 config={
+                    tuple(self.drive_pins): gpiod.LineSettings(direction=gpiod.line.Direction.INPUT),
+                },
+            )
+            self._drive_request.reconfigure_lines(
+                config={
                     tuple(self.drive_pins): gpiod.LineSettings(
                         direction=gpiod.line.Direction.OUTPUT,
                         output_value=gpiod.line.Value.INACTIVE,
                     ),
-                },
+                }
             )
         if self.read_pins:
             self._read_request = gpiod.request_lines(
@@ -152,8 +158,9 @@ class PmodHatGpio:
         self._chip = gpiod.Chip(self.chip_path)
         for pin in self.drive_pins:
             line = self._chip.get_line(pin)
-            line.request(consumer="pmod-loopback-test", type=gpiod.LINE_REQ_DIR_OUT, default_val=0)
+            line.request(consumer="pmod-loopback-test", type=gpiod.LINE_REQ_DIR_IN)
             self._drive_lines.append(line)
+            line.set_direction_output(0)
         for pin in self.read_pins:
             line = self._chip.get_line(pin)
             line.request(consumer="pmod-loopback-test", type=gpiod.LINE_REQ_DIR_IN)
@@ -315,10 +322,22 @@ def run_test(board_name, config):
             else:
                 print("  OK:   0x{:0{}X} -> ~=0x{:0{}X}".format(pattern, hex_w, expected, hex_w))
 
+    left = []
+
+    def close():
+        try:
+            gpio.close()
+        except OSError as e:
+            left.append(str(e))
+            print(f"Not put back: the pins the test drives: {e}")  # a stopped check reports this line (core.end)
+
     try:
-        then_put_back(drive, gpio.close)
+        then_put_back(drive, close)
     except Stopped as e:
         print(f"The test was stopped ({e})")
+        return False
+
+    if left:
         return False
 
     # Results
