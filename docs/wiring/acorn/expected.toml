@@ -30,7 +30,7 @@ vccbram_v = [0.95, 1.05]
 # and acorn-hawthorn (cle-101) 1362 and 1385 on 2026-12-12, both on a Raspberry Pi 5. 1100 leaves about
 # 17 % for board-to-board and run-to-run spread, and is still far above the 800 MB/s a controller that lost
 # one of its two byte lanes would at best give. The cle-101 has the same DRAM width and clock and the same
-# controller; it has not been measured yet.
+# controller.
 [ddr."cle-215+"]
 min_write_MBps = 1100
 min_read_MBps = 1100
