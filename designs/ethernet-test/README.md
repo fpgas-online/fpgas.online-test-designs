@@ -38,7 +38,7 @@ The designs build litex_boards' SoC, whose own ident (`LiteX SoC on Arty A7`) do
 is, so they replace it with the design's.
 
 A run that does not pass ends with `ETHERNET: <why>`, the reason `fpgas-verify` shows, and exits 1 (the test failed)
-or 2 (it could not run: no port, or `ip`, `arping` or `ping` failed). The last line is the whole result:
+or 2 (it could not run: not root, no port, or `ip`, `arping` or `ping` failed). The last line is the whole result:
 
 ```text
 RESULT_JSON {"test": "ethernet", "board": "arty", "result": "pass", "ident": "...", "interface": "eth1", "link_seconds": 1.8,
