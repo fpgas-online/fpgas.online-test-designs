@@ -36,15 +36,14 @@ from put_back import Stopped, then_put_back
 
 BOARD_CONFIGS = {
     "arty": {
-        # Empirically confirmed loopback pairs (4-transition verification on pi5):
-        # FPGA does: pmodb = ~pmoda (per-bit inversion, 8-bit)
-        # Cables: HAT JA → Arty JA (pmoda), HAT JB → Arty JB (pmodb).
-        # 6 of 8 pairs confirmed; pins 2-4 shared between JA/JB (SPI bus).
-        #   drive (pmoda): JA7, JC8, JA9, JA8, JA4, JA1
-        #   read  (pmodb): JB7, JA3, JB9, JB8, JA2, JB1
-        "drive_pins": [19, 12, 20, 21, 11, 8],
-        "read_pins": [26, 9, 3, 13, 10, 7],
-        "width": 6,
+        # FPGA does: pmodb = ~pmoda (per-bit inversion), on Pmod pins 1 and 7-10. Not on 2-4: the HAT joins
+        # those of JA and JB, so one wire would have two drivers.
+        # Cables: HAT JA → Arty JA (pmoda), HAT JB → Arty JB (pmodb), as identify_pmod_pins.BOARDS["arty"].
+        #   drive (pmoda): JA1, JA7, JA8, JA9, JA10
+        #   read  (pmodb): JB1, JB7, JB8, JB9, JB10
+        "drive_pins": [8, 19, 21, 20, 18],
+        "read_pins": [7, 26, 13, 3, 2],
+        "width": 5,
     },
     "netv2": {
         "drive_pins": [14],  # RPi GPIO14 (TX) -> FPGA E13 (RX)
