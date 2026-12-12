@@ -88,7 +88,7 @@ The DFU bootloader has a ~3 minute timeout. If no DFU activity occurs within thi
 | Pull-up | 35 | LVCMOS33 |
 | Pull-down | 36 | LVCMOS33 |
 
-The USB interface is active only when the DFU bootloader or a USB-enabled bitstream is loaded. Custom test bitstreams (UART echo, GPIO loopback) do not include USB, so the Fomu disappears from USB after programming.
+The USB interface is active only when the DFU bootloader or a USB-enabled bitstream is loaded. Custom test bitstreams (UART echo, pin identification) do not include USB, so the Fomu disappears from USB after programming.
 
 ## USB Monitoring
 
@@ -136,7 +136,7 @@ touch pads). They reach no Pi pin ([the Pi's header](#the-pis-header)), so the E
 
 ## Testing the header's lines
 
-`sudo fpgas-fomu-debug test pmod-pin-id` tests the six `dbg` lines of the header (GPIO 2, 3, 4, 18, 22, 7): each sends its iCE40 pin's number, and the Pi reads which number arrives on which GPIO. The other Pi lines an iCE40 design can drive are the UART (GPIO 14, 15), which the `uart` test covers, and the SPI pins it shares with its flash (GPIO 8-11, 24, 25; only once it has loaded a design, and never while the Pi reads the flash with the iCE40 held in reset), which the `header` test covers.
+`sudo fpgas-fomu-debug test pmod-pin-id` tests the six `dbg` lines of the header (GPIO 2, 3, 4, 18, 22, 7): each sends its iCE40 pin's number, and the Pi reads which number arrives on which GPIO. The Pi's side of those lines is set to inputs before the design is loaded, and left so. The other Pi lines an iCE40 design can drive are the UART (GPIO 14, 15), which the `uart` test covers, and the SPI pins it shares with its flash (GPIO 8-11, 24, 25; only once it has loaded a design, and never while the Pi reads the flash with the iCE40 held in reset), which the `header` test covers.
 
 ## SPI Flash
 

@@ -138,6 +138,7 @@ def program(board, host, args, then_test=False):
 def _program(board, host, args, bitstream, then_test):
     for step in board.pre_steps(args.test, host):
         _live(step)
+    board.free_pins(args.test, lambda argv, timeout: (_live(argv), ""))
     if board.tests[args.test].get("runner") == "tt-bridge":  # loads the design and bridges the UART in one go
         if not then_test:
             return _load(board, board.program_argv(bitstream, host, args.test))

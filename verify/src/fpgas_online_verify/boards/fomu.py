@@ -221,7 +221,8 @@ class Fomu(TestBoard):
         # The six DBG lines of its header, against identify_pmod_pins.BOARDS["fomu"]; -debug only. The EVT's Pmod
         # pads reach no Pi pin, so it has no Pmod test (#202). Its `wiring` is derived (derives).
         "pmod-pin-id": {"artifact": "pmod-pin-id-fomu-{v}/kosagi_fomu_evt.bin", "script": "identify_pmod_pins.py",
-                        "args": ["--board", "fomu"], "pre": SPI_PRE, "needs": ("foboot",)},
+                        "args": ["--board", "fomu"], "pre": SPI_PRE, "inputs": (2, 3, 4, 7, 18, 22),
+                        "needs": ("foboot",)},
     }  # fmt: skip
     closing_test = "foboot-after"
     # what the closing step runs, for docs/verify/checks.md (finish() below)

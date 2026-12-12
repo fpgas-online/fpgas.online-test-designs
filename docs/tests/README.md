@@ -71,7 +71,7 @@ Source: [Project README Test Matrix](../../README.md#test-matrix)
 
 ### PMOD Loopback
 
-Verifies PMOD/GPIO pin connectivity between the RPi and the FPGA board using pure combinational gateware (`output = ~input`). The RPi drives known bit patterns on one set of GPIO pins and reads the inverted result on another set. No UART, no CPU, no firmware needed. Supports Arty A7 (8-bit), NeTV2 (1-bit), TT FPGA (8-bit), and Acorn (1-bit serial loopback). A Fomu EVT (4-bit) design is built, but its pins reach no pin of the Pi's header ([#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
+Verifies PMOD/GPIO pin connectivity between the RPi and the FPGA board using pure combinational gateware (`output = ~input`). The RPi drives known bit patterns on one set of GPIO pins and reads the inverted result on another set. No UART, no CPU, no firmware needed. Supports Arty A7 (8-bit), NeTV2 (1-bit), TT FPGA (8-bit), and Acorn (1-bit serial loopback). The Fomu EVT has none: its Pmod pads reach no pin of the Pi's header.
 
 See: [pmod-loopback.md](pmod-loopback.md)
 

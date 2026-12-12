@@ -1615,6 +1615,29 @@ def test_the_fomu_has_a_pin_test_of_its_own_header_and_no_pmod_loopback():
     assert FOMU.tests["pmod-pin-id"]["args"] == ["--board", "fomu"] and not FOMU.tests["pmod-pin-id"].get("verify")
 
 
+def _fomu_pin_test(monkeypatch, tmp_path, live):
+    monkeypatch.setattr(debug, "_live", live)
+    monkeypatch.setattr(debug, "_load", lambda board, argv: live(argv))
+    args = _fomu_debug(monkeypatch, "test", test="pmod-pin-id", extra=[])
+    args.images = _install(tmp_path, FOMU)
+    return debug.run(FOMU, args)
+
+
+def test_the_pi_lets_go_of_the_fomus_lines_before_a_design_drives_them(monkeypatch, tmp_path):
+    """GPIO7 is the Pi's SPI0 CE1, an output: the design must not be loaded while the Pi drives it."""
+    ran = []
+    assert _fomu_pin_test(monkeypatch, tmp_path, lambda argv: ran.append([str(a) for a in argv]) or 0) == 0
+    free, load = ran.index(["pinctrl", "set", "2,3,4,7,18,22", "ip"]), [a[0] for a in ran].index("openFPGALoader")
+    assert ran[0][0] == "rmmod" and free < load
+
+
+def test_a_line_the_pi_would_not_let_go_of_stops_the_load(monkeypatch, tmp_path, capsys):
+    ran = []
+    live = lambda argv: ran.append(argv[0]) or (1 if argv[0] == "pinctrl" else 0)  # noqa: E731
+    assert _fomu_pin_test(monkeypatch, tmp_path, live) == 1
+    assert "openFPGALoader" not in ran and "could not be set to inputs" in capsys.readouterr().out
+
+
 def test_debug_check_finds_a_damaged_bitstream(tmp_path, capsys):
     images = _install(tmp_path, FOMU, corrupt="pmod-pin-id-fomu-evt/kosagi_fomu_evt.bin")
     args = cli.argparse.Namespace(command="check", images=images, variant=None, port=None)

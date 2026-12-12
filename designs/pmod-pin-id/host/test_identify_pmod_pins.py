@@ -483,3 +483,14 @@ class _NoReader:
         pass
 
     close = open
+
+
+@pytest.mark.parametrize(("stderr", "said"), [
+    ("rmmod: ERROR: Module spidev is not currently loaded\n", "No kernel modules needed unloading."),
+    ("rmmod: ERROR: Module spidev is in use\n", "Could not unload spidev: rmmod: ERROR: Module spidev is in use"),
+])  # fmt: skip
+def test_a_module_that_would_not_unload_is_said(monkeypatch, capsys, stderr, said):
+    monkeypatch.setattr(ident, "_MODULES_TO_UNLOAD", ["spidev"])
+    monkeypatch.setattr(ident.subprocess, "run", lambda *a, **k: ident.subprocess.CompletedProcess(a, 1, "", stderr))
+    ident.release_kernel_gpio_drivers()
+    assert capsys.readouterr().out.strip() == said

@@ -656,16 +656,20 @@ def release_kernel_gpio_drivers():
 
     SPI0 claims GPIO7-11 which are on HAT ports JA/JB pins 1-4.
     """
-    unloaded = []
+    unloaded, failed = [], []
     for mod in _MODULES_TO_UNLOAD:
         result = subprocess.run(
             ["rmmod", mod], capture_output=True, text=True
         )
         if result.returncode == 0:
             unloaded.append(mod)
+        elif "not currently loaded" not in result.stderr:
+            failed.append(f"Could not unload {mod}: {result.stderr.strip()}")
+    for why in failed:
+        print(why)
     if unloaded:
         print(f"Unloaded kernel modules: {', '.join(unloaded)}")
-    else:
+    elif not failed:
         print("No kernel modules needed unloading.")
 
 
