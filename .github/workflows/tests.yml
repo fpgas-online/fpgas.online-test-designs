@@ -41,8 +41,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y verilator gcc-riscv64-unknown-elf libevent-dev libjson-c-dev meson ninja-build
 
+      # On the Python the gateware is built with, which .python-version names.
       - name: Install the Python environment
-        run: uv sync --locked --python 3.12 --extra build --extra dev
+        run: uv sync --locked --extra build --extra dev
 
       - name: Run every test
         run: |
