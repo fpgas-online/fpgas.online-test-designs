@@ -5,8 +5,12 @@ variable names (e.g. ``self.cd_sys = ClockDomain()`` -> name "cd_sys").
 It only knows about opcodes up to Python 3.10.  Python 3.11 replaced
 ``CALL_FUNCTION`` / ``CALL_METHOD`` with ``CALL`` (and later ``CALL_KW``),
 and widened all instruction words to 2 bytes (``CACHE`` / ``EXTENDED_ARG``
-padding).  Without this patch every ``ClockDomain()`` without an explicit
-name raises ``ValueError: Cannot extract clock domain name from code``.
+padding).  Python 3.13 joins a ``STORE_FAST`` with a load after it on the
+same line, and 3.14 loads local variables with ``LOAD_FAST_BORROW`` and small numbers with
+``LOAD_SMALL_INT``.  Without this patch every ``ClockDomain()`` without an
+explicit name raises ``ValueError: Cannot extract clock domain name from code``.
+A new Python may add instructions again: ``tests/test_migen_compat.py`` is the
+list of statements whose names must be found, run on every Python we build with.
 
 Import this module *before* any migen / litex import to apply the fix::
 
@@ -55,6 +59,9 @@ if sys.version_info >= (3, 11):
                 return instr.argval
             if instr.opname == "STORE_DEREF":
                 return instr.argval
+            # 3.13: `y = Signal(); f(y)` on one line stores y and loads f in one instruction: argval is both names.
+            if instr.opname == "STORE_FAST_LOAD_FAST":
+                return instr.argval[0]
             # Skip over CACHE, RESUME, PRECALL, POP_TOP, COPY,
             # CALL, CALL_KW, PUSH_NULL, LOAD_*, BUILD_*, NOP, etc.
             if instr.opname in (
@@ -63,6 +70,8 @@ if sys.version_info >= (3, 11):
                 "PUSH_NULL", "COPY",
                 "LOAD_GLOBAL", "LOAD_ATTR", "LOAD_FAST",
                 "LOAD_DEREF", "LOAD_CONST",
+                "LOAD_FAST_LOAD_FAST",  # 3.13
+                "LOAD_FAST_BORROW", "LOAD_FAST_BORROW_LOAD_FAST_BORROW", "LOAD_SMALL_INT",  # 3.14
                 "DUP_TOP", "BUILD_LIST", "BUILD_TUPLE",
             ):
                 continue
