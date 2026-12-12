@@ -16,6 +16,7 @@ import contextlib
 import importlib.util
 import itertools
 import pathlib
+import re
 import socket
 import sys
 import threading
@@ -1646,6 +1647,11 @@ def test_a_short_between_neighbouring_wires_points_nowhere_wrong_and_makes_us_fi
         code, line = 1, ttw.UNCLEAR.format(ribbons="")
     assert code == 1 and line.startswith("the readings fit no single open wire, swapped or turned ribbon"), line
     assert "DIP" not in line and "factory" not in line
+    # and it names the two bridged pins (#184); uio[6:7], on JB9 and JB10, are walked as one
+    joined = re.search(r"bridged pins \((.*) read as one\)$", line)[1]
+    pins = [{int(n) for n in re.findall(r"\d+", side)} for side in joined.split(" and ")]
+    assert len(pins) == 2 and ((a in pins[0] and b in pins[1]) or (b in pins[0] and a in pins[1])), line
+    assert pins[0] | pins[1] <= ({a, b, 9, 10} if port == "JB" else {a, b}), line
     ours = [c for c in model.contentions if any(d[0] == "rp2" for d in c)]
     assert ours == [], ours
 
