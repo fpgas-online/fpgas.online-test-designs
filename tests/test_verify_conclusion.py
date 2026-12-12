@@ -6,6 +6,7 @@ is a real one: a Compute Blade with a CM5 and an Acorn CLE-101 still on SQRL's f
 it after following docs/verify.md.
 """
 
+import ast
 import json
 import pathlib
 import re
@@ -191,6 +192,16 @@ def test_a_boards_own_reasons_are_its_reason_without_its_tests_parts():
     assert conclusion.own_reasons({"tests": []}) == []
 
 
+def _alternatives(pattern):
+    """The pattern split at each "|" that is in no group."""
+    out, depth = [""], 0
+    for token in re.findall(r"\\.|.", pattern):
+        depth += {"(": 1, ")": -1}.get(token, 0)
+        out[-1:] = [out[-1], ""] if token == "|" and not depth else [out[-1] + token]
+    assert depth == 0, pattern
+    return out
+
+
 def test_every_advice_pattern_matches_a_reason_the_code_gives():
     """Each entry is found by a reason as the check words it. Where the code has the wording as a value it is
     taken from there, so rewording it there without the entry fails here; the rest are copies."""
@@ -216,6 +227,8 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "wiring fail: the ui_in ribbon (to HAT JA): ui_in[5] (Pmod pin 8) is held against the pulls on the demo board",
         "wiring fail: the uo_out ribbon (to HAT JC): uo_out[6] … (that line is held low: a short to ground?)",
         "wiring fail: the uio ribbon (to HAT JB): uio[6] … could not be tested: something holds its line low",
+        tt_fpga.sdk_check("tt-asic", {"chip": "asic", "shuttle": "ttgf0p2", "commit": "deadbeef"})[1],
+        "wiring fail: the readings were not steady, so the wiring is not known to be right: GPIO5 …",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",
         runner.STOPPED,
         "GPIO8 was left op, not an input",
@@ -237,7 +250,7 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
     ]
     for pattern, _ in conclusion.ADVICE:
         assert any(conclusion.re.search(pattern, r) for r in reasons), pattern
-    for alternative in [a for pattern, _ in conclusion.ADVICE for a in pattern.split("|")]:
+    for alternative in [a for pattern, _ in conclusion.ADVICE for a in _alternatives(pattern)]:
         assert any(conclusion.re.search(alternative, r) for r in reasons), alternative
 
 
@@ -366,6 +379,42 @@ def test_a_uio_bit_sharing_a_held_ui_in_line_gets_only_the_dip_switch_advice():
     )
     says = advice_for(reason)
     assert len(says) == 1 and "DIP switches off" in says[0]
+
+
+def test_the_advice_knows_how_every_part_of_the_wiring_line_starts():
+    """A part that NEXT_PART does not know is read as one more fault of the ribbon before it, and a board whose
+    only fault is a held line is then told to reseat that ribbon."""
+    starts = {  # how the code that adds a part begins: what that part looks like
+        "f'the {a} and {b} ribbons": ["the uio and uo_out ribbons are on each other's HAT ports"],
+        "f\"{('the ' + offset[0] + ' ribbon is'": ["the ui_in ribbon is plugged in", "these ribbons are plugged in"],
+        "f'{ribbon(group, port)}: ": ["the uio ribbon (to HAT JB): uio[1] (Pmod pin 2) did not reach HAT JA/JB pin 2"],
+        "f\"and some {": ["and some uio and uo_out signals could not be tested until then"],
+        "f\"{which} not tested": [
+            "uio and uo_out were not tested", "uo_out was not tested",
+            "uio[6] (Pmod pin 9) and uo_out were not tested",
+            "uio[6] (Pmod pin 9), uio[7] (Pmod pin 10) and uo_out were not tested"],
+        "'; '.join(stray": [],  # only ever the first part
+    }  # fmt: skip
+    root = pathlib.Path(__file__).resolve().parents[1]
+    tree = ast.parse((root / "designs/_host/tt_pmod_wiring.py").read_text())
+    verdict = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "verdict")
+    added = [n.args[0] for n in ast.walk(verdict) if isinstance(n, ast.Call) and ast.unparse(n.func) == "parts.append"]
+    code = [ast.unparse(part) for node in added
+            for part in ([node.body, node.orelse] if isinstance(node, ast.IfExp) else [node])]  # fmt: skip
+    known = {c: [s for s in starts if _plain(c).startswith(_plain(s))] for c in code}
+    assert code and not [c for c, found in known.items() if not found], "a part NEXT_PART may not know"
+    assert {s for found in known.values() for s in found} == set(starts)
+    held = "wiring fail: the ui_in ribbon (to HAT JA): ui_in[0] (Pmod pin 1) is held low on the demo board"
+    for part in [p for parts in starts.values() for p in parts]:
+        assert re.match(conclusion.NEXT_PART, part), part
+        if "not tested" in part or part.startswith("and some"):  # says nothing of a ribbon's own
+            assert not any("Seat it" in s for s in advice_for(f"{held}; {part}")), part
+    assert not re.match(conclusion.NEXT_PART, "uio[4] (Pmod pin 7) did not reach HAT JB pin 7")
+
+
+def _plain(code):
+    """Source without the quotes and brackets that ast.unparse writes differently from one Python to the next."""
+    return re.sub(r"[\"'() ]", "", code)
 
 
 THIS = pathlib.Path(__file__).name

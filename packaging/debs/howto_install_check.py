@@ -130,7 +130,7 @@ NOT_FOR = {"acorn": {"python3-libgpiod"}}
 NEVER = {"sudo"}
 # The releases a page might name in a command; such a command must sit in a step limited to that release.
 RELEASES = ("bookworm", "trixie", "forky")
-# The boards that load the FPGA with openFPGALoader: their install must bring one.
+# Every board's FPGA is loaded with openFPGALoader: each install must bring one. Debian's has no tt_fpga board (#369).
 OPENFPGALOADER = {"openfpgaloader-fpgasonline", "openfpgaloader-fpgasonline-git", "openfpgaloader"}
 
 
@@ -609,13 +609,12 @@ def judge(board, package, page, got, asked, all_boards, failures):
     """The verdicts on what one board's install would install."""
     if f"fpgas-online-{board}-tools" not in got:
         failures.append(f"{page}: installing {package} does not install fpgas-online-{board}-tools")
-    # The TT FPGA's tools Depend on fpgas.online's openFPGALoader since #368; the published packages this judges
-    # carry that from the first release after it, and #369 drops this exemption then.
-    if board != "tt-fpga":
-        if not OPENFPGALOADER & set(got):
-            failures.append(f"{page}: installing {package} brings no openFPGALoader")
-        elif any("fpgas.online-fpga-tools" in s for s in page_sources()) and "openfpgaloader-fpgasonline" not in got:
-            failures.append(f"{page}: fpgas.online's openFPGALoader repository is added, but {package} gets another")
+    if not OPENFPGALOADER & set(got):
+        failures.append(f"{page}: installing {package} brings no openFPGALoader")
+    elif board == "tt-fpga" and not OPENFPGALOADER - {"openfpgaloader"} & set(got):
+        failures.append(f"{page}: {package} gets Debian's openFPGALoader, which has no tt_fpga board")
+    elif any("fpgas.online-fpga-tools" in s for s in page_sources()) and "openfpgaloader-fpgasonline" not in got:
+        failures.append(f"{page}: fpgas.online's openFPGALoader repository is added, but {package} gets another")
     for p in foreign(board, got, all_boards, asked):
         failures.append(f"{page}: installing {package} pulls in {p}, which is not this board's")
 

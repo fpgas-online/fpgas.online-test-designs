@@ -2293,7 +2293,7 @@ def test_the_report_of_a_chip_board_whose_ribbon_is_wrong_reads_plainly(tmp_path
     ({"shuttle": "tt03p5", "sdk": "2.0.4"}, "tt-asic",
      "a tt03p5 chip needs SDK 1.2.x on an RP2040, and the board runs SDK 2.0.4 on an RP2040"),
     ({"shuttle": "tt10"}, "tt-asic",
-     "no SDK release is recorded as supporting a tt10 chip: add its row to SDK_SUPPORTED"),
+     "no SDK release is recorded as supporting a tt10 chip"),
     # a TT09 chip sits on the RP2350 demo board: an RP2040 saying it carries one is not a board the SDK supports
     ({"shuttle": "tt09"}, "tt-asic",
      "a tt09 chip needs SDK 3.0.x on an RP2350 or SDK 3.1.x on an RP2350, and the board runs SDK 2.0.4 on an RP2040"),
@@ -2324,11 +2324,44 @@ def test_a_board_whose_sdk_is_not_one_for_its_chip_fails_the_sdk_test_with_what_
     # the RP2350 demo boards at welland, as each said on 2026-11-25
     ("tt09", "3.0.7", "RP2350"), ("tt09", "3.1.1", "RP2350"),
     ("ttgf0p2", "3.1.1", "RP2350"), ("ttgf0p2", "3.0.7", "RP2350"), ("ttgf0p3", "3.1.1", "RP2350"),
+    # board 223925d0950e70a7, as its boot check said on 2026-11-27; 3.1.1 builds its shuttle file in too
+    ("ttsky25b", "3.0.7", "RP2350"), ("ttsky25b", "3.1.1", "RP2350"),
 ])  # fmt: skip
 def test_every_chip_the_fleet_has_passes_the_sdk_test_on_the_release_line_for_it(shuttle, sdk, mcu):
-    facts = {"chip": "asic", "shuttle": shuttle, "mcu": mcu, "sdk": sdk}
+    # the commit only matters where dies share the shuttle's name: the two ttgf0p2 boards gave 7416232b, 2026-11-26
+    facts = {"chip": "asic", "shuttle": shuttle, "commit": "7416232b", "mcu": mcu, "sdk": sdk}
     result, reason, lines = tt_fpga.sdk_check("tt-asic", facts)
     assert (result, reason) == ("pass", None) and f"supports a {shuttle} chip" in lines[-1]
+
+
+TTGF0P2 = {**TT_V3_CHIP, "shuttle": "ttgf0p2", "repo": "TinyTapeout/tinytapeout-gf-0p2", "commit": "7416232b"}
+
+
+def test_the_two_dies_that_say_ttgf0p2_are_told_apart_by_the_rom_commit(tmp_path, monkeypatch):
+    """#374: TTGF0p2 and its power-gated variant have the same shuttle name in their ROM and are different chips."""
+    _installed(monkeypatch)
+
+    def check(commit):
+        said = {**TT_CHIP_BOARD, **TTGF0P2, "commit": commit}
+        return _check(TT, tmp_path / str(commit), TT_FOUND, Runner([_rpi_hwid(said)]))
+
+    plain = check("7416232b")
+    assert plain["result"] == "pass" and plain["identity"]["tinytapeout_die"] == "ttgf0p2"
+    gated = check("ff701baa")
+    assert gated["identity"]["shuttle"] == "ttgf0p2" and gated["identity"]["tinytapeout_die"] == "ttgf0p2-powergate"
+    assert gated["result"] == "fail"
+    assert gated["tests"][0]["reason"] == "no SDK release is recorded as supporting a ttgf0p2-powergate chip"
+    for commit in ("12345678", None):
+        other = check(commit)
+        assert other["result"] == "fail" and "tinytapeout_die" not in other["identity"]
+        assert other["tests"][0]["reason"] == (
+            f"the chip's ROM says ttgf0p2, the name of 2 different dies, and its commit is {commit or 'not given'}, "
+            "which is neither 7416232b (ttgf0p2) nor ff701baa (ttgf0p2-powergate)")  # fmt: skip
+
+
+def test_a_shuttle_name_that_is_one_dies_alone_needs_no_commit():
+    assert tt_fpga.die("tt07", None) == "tt07" and tt_fpga.die(None, None) is None
+    assert all(len(c) == 8 and c == c.lower() for dies in tt_fpga.DIES.values() for c in dies)
 
 
 def test_single_tests_asked_of_a_chip_board_are_refused_and_nothing_is_loaded(tmp_path, monkeypatch):

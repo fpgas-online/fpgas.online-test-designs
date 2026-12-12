@@ -262,6 +262,7 @@ When it fails:
 |---|---|
 | `fail`: `wiring fail: the ui_in ribbon (to HAT JA): ui_in[5] (Pmod pin 8) did not reach HAT JA pin 8…` | a demo board with a Tiny Tapeout chip whose Pmod ribbon to the Pi's Pmod HAT is not where it should be: the reason names the ribbon (`ui_in` to HAT JA, `uio` to JB, `uo_out` to JC), the signal and the pins. `none of its signals reached the Pi` is a ribbon not plugged in; `on each other's HAT ports` is two ribbons swapped; `turned round and one position over` is a ribbon plugged in the wrong way round; `is held high on the demo board` is a DIP switch that is on. Seat, move or switch as it says and run the check again. [The wiring test](tt-fpga.md#the-wiring-test) |
 | `error`: `wiring error: the wiring could not be tested: …` | the wiring test could not make its reading (the board did not answer, its SDK could not select the factory test, too little RP2040 heap, `pinctrl` or gpiod could not read the HAT GPIOs), or did not put the Pi or the board back as they were: the reason says which. [The wiring test](tt-fpga.md#the-wiring-test) |
+| `fail`: `wiring fail: the readings were not steady, so the wiring is not known to be right: …` (a chip board) | a wire read differently from one moment to the next, most often a loose contact: seat the ribbons and run the check again. [The wiring test](tt-fpga.md#the-wiring-test) |
 | `fail`: `wiring fail: N/24 pins match: HAT JA reads …, HAT JB reads …, HAT JC reads …` (TT FPGA, Arty), maybe ending `(no signal on HAT JA.10, …)` | the Pmod HAT cabling differs from the board's expected map. The reason names, for each HAT connector, the Arty connector (or the TT's `ui_in`, `uio` or `uo_out`) whose pins it actually reads, and the HAT pins nothing was heard on. In the test's output, the table above that line shows each wire, what was expected on it and what was heard. All 24 signal wires of the cabling are tested. HAT JA pins 2-4 and JB pins 2-4 share three Pi pins, so two names belong on each of those: a row that shows only the other wire's name means that this wire is open or goes elsewhere |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
@@ -425,14 +426,15 @@ Group on the dashboards: `board-specific`.
 
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
-| TT FPGA Demo Board | `tt-fpga`, `tt-asic` | the board's chip, shuttle, microcontroller and SDK release are a combination the SDK supports | judges what the check read: before the tests, over the board's USB serial: `tt_main_py.py` reads main.py's SHA-256 (a main.py that is not the SDK's stops it there); then, where rpi-hwid is installed, `tt_sdk_start.py` starts the SDK (a soft reset) and rpi-hwid asks the board what it is; nothing is loaded |
-| TT FPGA Demo Board | not yet known | the board's chip, shuttle, microcontroller and SDK release are a combination the SDK supports | the tests of the board's own variant (the rows above), once the board has said which it is |
+| TT FPGA Demo Board | `tt-fpga`, `tt-asic` | the board's chip, its die, microcontroller and SDK release are a combination the SDK supports | judges what the check read: before the tests, over the board's USB serial: `tt_main_py.py` reads main.py's SHA-256 (a main.py that is not the SDK's stops it there); then, where rpi-hwid is installed, `tt_sdk_start.py` starts the SDK (a soft reset) and rpi-hwid asks the board what it is; nothing is loaded |
+| TT FPGA Demo Board | not yet known | the board's chip, its die, microcontroller and SDK release are a combination the SDK supports | the tests of the board's own variant (the rows above), once the board has said which it is |
 
 When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
 | `fail`: `sdk fail: a tt06 chip needs SDK 2.0.x on an RP2040, and the board runs SDK …` / `no SDK release is recorded as supporting …` | the Tiny Tapeout SDK on the demo board is not a release known to work with the chip it carries. The firmware is installed by whoever looks after the board; the check writes nothing to it. [The `sdk` test](tt-fpga.md#the-sdk-test) |
+| `fail`: `sdk fail: the chip's ROM says ttgf0p2, the name of 2 different dies, and its commit is …` | two dies carry this shuttle name, told apart by the commit in the chip's ROM, and this chip gave neither commit (or none): which SDK it needs is not known. Report the line. [The `sdk` test](tt-fpga.md#the-sdk-test) |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
