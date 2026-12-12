@@ -160,12 +160,14 @@ ON_A_BLADE = {
     "not start. " + NOT_ON_A_BLADE,
 }
 
-# A CLE-101 on a Raspberry Pi 5 is not to be converted either: loaded over JTAG, our design did not come back on PCIe,
-# and the flash is written over PCIe (issue 329). A CLE-215+ comes back.
+# The conversion steps do not work on a CLE-101 on a Raspberry Pi 5: loaded over JTAG, our design did not come back on
+# PCIe, and they write the flash over PCIe (issue 329). A CLE-215+ comes back. One CLE-101 was converted by writing its
+# flash over JTAG instead, once; there are no steps for that yet.
 CLE_101 = "cle-101"
 LEAVE_A_CLE_101 = (
-    "Leave a CLE-101 on the image it has: after the fpgas.online design is loaded into one, its PCIe endpoint does "
-    f"not come back, so fpgas-acorn-flash cannot write its flash: {ISSUES}/329"
+    "Leave a CLE-101 on the image it has for now: after the fpgas.online design is loaded into one over JTAG, its PCIe "
+    "endpoint does not come back, so fpgas-acorn-flash cannot write its flash. Writing the flash over JTAG worked the "
+    f"one time it was done; there are no steps for it yet: {ISSUES}/329"
 )
 UNCONVERTED_CLE_101 = {
     r"unconverted: runs SQRL's factory image": "The Acorn still runs the image it was sold with, not the "

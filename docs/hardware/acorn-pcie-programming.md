@@ -275,6 +275,10 @@ If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on bo
 
 ## Converting a factory board on a Pi 5 with the Waveshare HAT
 
+**These steps do not work on a CLE-101.** After step 1 its PCIe endpoint does not come back, and steps 2 and 3 need it.
+One CLE-101 was converted by writing its flash over JTAG instead, once
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
+
 These steps replace Sqrl's factory firmware (or an older release of ours) with
 the images of the release pinned in
 [`packaging/acorn-pcie/release.toml`](../../packaging/acorn-pcie/release.toml).

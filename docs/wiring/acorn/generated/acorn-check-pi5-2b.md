@@ -6,7 +6,7 @@ The check's own words, from the tool's list of [common failures](https://docs.fp
 
 | It says | Meaning, and what to do |
 |---|---|
-| `fail`: `unconverted: …` | an Acorn on SQRL's factory image (or the XDMA sample). Convert a CLE-215 or CLE-215+ ([How to install the fpgas.online images on an Acorn](https://docs.fpgas.online/en/latest/boards/acorn/setup/install-images.html)), and leave a CLE-101 on the image it has: after the design is loaded its PCIe endpoint does not come back, so `fpgas-acorn-flash` cannot write its flash ([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)). |
+| `fail`: `unconverted: …` | an Acorn on SQRL's factory image (or the XDMA sample). Convert it ([How to install the fpgas.online images on an Acorn](https://docs.fpgas.online/en/latest/boards/acorn/setup/install-images.html)). Those steps do not work on a CLE-101: after the design is loaded its PCIe endpoint does not come back, so `fpgas-acorn-flash` cannot write its flash. Leave a CLE-101 on the image it has for now ([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)). |
 | `fail`: `… is not a design we built` | a Xilinx PCIe design the Acorn check does not know; its flash is not read |
 | `fail`: `pcie-bar0 fail: running the golden image` | the Acorn's operational slot did not boot; it fell back to golden |
 | `fail`: `pcie-link fail: link is x2, expected x1` | the Acorn's PCIe link is not the setup's (`expected.toml`) |
