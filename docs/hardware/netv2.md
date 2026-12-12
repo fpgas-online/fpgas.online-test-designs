@@ -106,6 +106,8 @@ openFPGALoader is the primary tool for programming the NeTV2. It supports multip
 
 The boot check itself loads with OpenOCD on a Raspberry Pi 3 or 4, and with openFPGALoader's `rp1pio` cable on a Raspberry Pi 5 ([what the NeTV2 check does](../verify/tests.md#the-netv2-check-at-boot)). The openFPGALoader commands below are for loading by hand.
 
+**On a Raspberry Pi 5, first run `lspci -d 10ee:`.** If it prints a line, the FPGA is on the Pi's PCIe bus, and loading any design under it can crash the Pi. [Detach it first](https://docs.fpgas.online/en/latest/boards/netv2/setup/load-pi-5.html) (steps 1 and 2). The boot check and `fpgas-netv2-debug` refuse to load then.
+
 #### RPi 3B+ (GPIO bitbang)
 
 On a Raspberry Pi 3B+, openFPGALoader uses `libgpiod` to drive the JTAG signals through the Linux GPIO subsystem:
@@ -162,7 +164,7 @@ This is tracked in the openFPGALoader fork: [mithro/openFPGALoader (feature/rp1-
 | FPGA TX | E14      | GPIO15 (RXD) | Pin 10         | LVCMOS33     |
 | FPGA RX | E13      | GPIO14 (TXD) | Pin 8          | LVCMOS33     |
 
-The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On a Pi 5, and on a Pi 3 or 4 with Bluetooth off, this serial port is `/dev/ttyAMA0`. On a Pi 3 or 4 with Bluetooth on it is `/dev/ttyS0`, and `/dev/ttyAMA0` is the Bluetooth chip's. `fpgas-verify` takes the right one by itself: `/dev/ttyS0` when `/dev/serial0` points to it.
+The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On a Pi 5 set up with `dtoverlay=uart0-pi5`, and on a Pi 3 or 4 with Bluetooth off, this serial port is `/dev/ttyAMA0`. On a Pi 3 or 4 with Bluetooth on it is `/dev/ttyS0`, and `/dev/ttyAMA0` is the Bluetooth chip's. `fpgas-verify` takes the right one by itself: `/dev/ttyS0` when `/dev/serial0` points to it. With no `/dev/serial0` at all the Pi's serial port is off (`enable_uart=1` in `config.txt` turns it on), and the `uart` test then fails whatever the board does.
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 

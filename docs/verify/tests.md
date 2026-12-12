@@ -28,7 +28,7 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 | Board | Found by | Loaded with | UART | Boot-check tests, in order | Only in `-debug` | Recorded state |
 |---|---|---|---|---|---|---|
 | Arty A7 | USB `0403:6010` | `openFPGALoader -b arty` | `/dev/ttyUSB1` | `jtag`, `uart`, `ddr`, `flash`, `ethernet`, `wiring` | `pmod` | FTDI serial, IDCODE, device DNA, flash JEDEC ID, sha256 of the flash's first 2.1 MiB |
-| NeTV2 | JTAG IDCODE over GPIO 4/17/27/22 | openocd (Pi 3/4), openFPGALoader `rp1pio` (Pi 5) | `/dev/ttyAMA0` | `jtag`, `uart`, `ddr`, `flash` (`ethernet` is planned but not run yet, which fails the board: [#341](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341)), and `wiring` derived from `jtag` and `uart` | `ethernet`, `pmod`, `pmod-pin-id` (the Pmod pin-ID scan; there is no Pmod HAT cabling on the NeTV2) | IDCODE, device DNA, flash JEDEC ID, sha256 of the flash's boot image |
+| NeTV2 | JTAG IDCODE over GPIO 4/17/27/22 | openocd (Pi 3/4), openFPGALoader `rp1pio` (Pi 5) | `/dev/ttyAMA0`, or `/dev/ttyS0` when `/dev/serial0` is that | `jtag`, `uart`, `ddr`, `flash` (`ethernet` is planned but not run yet, which fails the board: [#341](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341)), and `wiring` derived from `jtag` and `uart` | `ethernet`, `pmod`, `pmod-pin-id` (the Pmod pin-ID scan; there is no Pmod HAT cabling on the NeTV2) | IDCODE, device DNA, flash JEDEC ID, sha256 of the flash's boot image |
 | Fomu EVT | CDONE (GPIO17) and the flash's /HOLD (GPIO25) high on the Pi's header, or USB `1209:5bf0` (foboot) | openFPGALoader, over the Pi's header and over DFU | `/dev/serial0` | `header`, `foboot` (both load nothing), `header-load` (over the header), `uart` and `flash` (over DFU, each after a reset back into foboot through the header), and `wiring` derived from `header` and `uart` | `pmod-pin-id`: the six DBG lines of its header | the flash's JEDEC ID and unique ID, read over the header |
 | TT FPGA | USB `2e8a:0005`, `2e8a:000f` (and `2e8a:0003`, the RP2's boot loader, which fails) | `openFPGALoader -b tt_fpga` (through the RP2350) | `/dev/ttyACM0` | `sdk` (loads nothing), `dip-switches`, `wiring`, `uart`, `spram`; a board with a Tiny Tapeout chip: `sdk`, then `wiring` (nothing is loaded) | `pmod` | USB serial |
 
@@ -167,8 +167,11 @@ Then, in this order:
    only once steps 1 and 2 passed. A read that fails is the identity's `flash_error`, and the board's result is
    `error`; the tests still run.
 4. It loads the UART, DDR and SPI flash (`flash`) test designs into SRAM, and runs each design's host test on
-   `/dev/ttyAMA0`.
+   `/dev/ttyAMA0`, or on `/dev/ttyS0` when `/dev/serial0` points to it.
 5. It reads back the flash's boot image region.
+
+Steps 3 to 5 replace the FPGA's design, so they are refused, each as an `error`, while a Xilinx device is on the Pi's PCIe
+bus: losing it can crash a Raspberry Pi 5. [Detach the NeTV2 first](https://docs.fpgas.online/en/latest/boards/netv2/setup/load-pi-5.html).
 
 What `changed` compares is the IDCODE, the device DNA, the flash's JEDEC ID (from step 3) and the sha256 of that
 flash region.
