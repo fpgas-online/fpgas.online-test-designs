@@ -6,8 +6,8 @@ CRESET on GPIO27, its CDONE on GPIO17, and its SPI flash (a W25Q128JV) on the Pi
 iCE40's configuration port. So:
 
   * Finding it reads CDONE and the flash's /HOLD with pinctrl and drives nothing: both high means an iCE40 on
-    the header has loaded a design. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not needed: a Fomu whose USB is
-    being analysed, or that runs a design with no USB, is still the Fomu.
+    the header has loaded a design. foboot's DFU bootloader on USB (`1209:5bf0`) finds it too, but is not
+    needed: a Fomu whose USB is being analysed, or that runs a design with no USB, is still the Fomu.
   * The check identifies it (port_facts, before any test): fomu_header_id.py holds the iCE40 in reset, reads
     the flash's JEDEC ID and 64-bit unique ID, puts every line back to an input and lets the iCE40 boot from
     its flash again, into foboot, as at power-up. That stops whatever design was running, so only the check
