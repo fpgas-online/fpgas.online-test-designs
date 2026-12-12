@@ -20,7 +20,8 @@ The verdict is these runs', not the one the BIOS made while it booted: that outp
 Pi's own UART is opened (the NeTV2), and is an old log on an FTDI UART (the Arty). See
 designs/_host/bios_console.py.
 
-The last line of output is the result for fpgas-verify: RESULT_JSON {"test": "ddr", "result": ...}.
+A failure is said in one line, `DDR: <why>`, which the boot check gives as its reason. The last line of
+output is the whole result: RESULT_JSON {"test": "ddr", "result": ...}.
 
 Usage:
     uv run python designs/ddr-memory/host/test_ddr.py --port /dev/ttyUSB1
@@ -56,7 +57,11 @@ BOARDS = {
     "acorn": {"ident": "Acorn", "lanes": 2, "ram": (512 * MIB, 1024 * MIB)},
 }
 
-# How long each command is given. sdram_test prints a progress line per 128 KiB: at 115200 baud that
+# The whole run ends within this, however many commands hang: the boot check kills a test after 300 s
+# (testbench.TEST_TIMEOUT), and a killed test says nothing. A good run takes far less.
+RUN_LIMIT_S = 270
+
+# How long each command is given, at most. sdram_test prints a progress line per 128 KiB: at 115200 baud that
 # printing, not the memory, is most of its time.
 COMMAND_TIMEOUT_S = {
     "ident": 10,
@@ -199,12 +204,16 @@ def address_test(ask, base, size):
 def run_ddr_test(bios, board, attach_timeout=ATTACH_TIMEOUT_S):
     """Run the test on an open BIOS console. Returns the result's fields ("result", "reason", ...)."""
     found = {"test": "ddr", "board": board, "commands": []}
+    end = bios.clock() + RUN_LIMIT_S
 
     def ask(command):
         name = command.split()[0]
         if name not in found["commands"]:
             found["commands"].append(name)
-        return bios.command(command, COMMAND_TIMEOUT_S[name])
+        left = end - bios.clock()
+        if left <= 0:
+            raise bios_console.NoPrompt(f"the test had run for {RUN_LIMIT_S} s before `{command}`")
+        return bios.command(command, min(left, COMMAND_TIMEOUT_S[name]))
 
     def failed(reason):
         print(f"FAIL: {reason}")
@@ -359,6 +368,7 @@ def main(argv=None):
         print("RESULT: PASS — DDR memory test completed successfully")
     else:
         print("RESULT: FAIL — DDR memory test had failures")
+        print(f"DDR: {found['reason']}")
     bios_console.print_result_json(found)
     return 0 if found["result"] == "pass" else 1
 

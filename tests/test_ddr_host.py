@@ -25,6 +25,30 @@ def run(fake, board="netv2"):
     return test_ddr.run_ddr_test(bios_console.BiosConsole(fake, clock=fake.clock), board, attach_timeout=10)
 
 
+def test_a_failure_is_one_ddr_line_for_the_boot_check(capsys, monkeypatch):
+    fake = FakeBios(ddr_replies("netv2", good=False))
+    monkeypatch.setattr(test_ddr, "open_port", lambda port, baud, timeout: fake)
+    monkeypatch.setattr(test_ddr.time, "monotonic", fake.clock)
+    assert test_ddr.main(["--port", "/dev/ttyAMA0", "--board", "netv2"]) == 1
+    out = capsys.readouterr().out
+    (said,) = [line for line in out.splitlines() if line.startswith("DDR: ")]
+    assert said == f"DDR: {result_json(out)['reason']}"
+
+
+def test_a_run_that_is_out_of_time_ends_itself_and_says_so():
+    """Commands that each take long without hanging must not outlast the boot check's own limit."""
+    fake = FakeBios(ddr_replies("netv2"))
+    answer = fake.reply
+
+    def slow(command):
+        fake.now += 100
+        return answer(command)
+
+    fake.reply = slow
+    found = test_ddr.run_ddr_test(bios_console.BiosConsole(fake, clock=fake.clock), "netv2")
+    assert found["result"] == "fail" and "had run for 270 s before `" in found["reason"]
+
+
 def result_json(out):
     payload = [line for line in out.splitlines() if line.startswith("RESULT_JSON ")]
     assert len(payload) == 1

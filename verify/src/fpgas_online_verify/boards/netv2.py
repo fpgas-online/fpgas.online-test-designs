@@ -61,13 +61,10 @@ class NeTV2(TestBoard):
     tests: ClassVar[dict] = {
         "uart": {"artifact": "uart-test-netv2-{v}/kosagi_netv2.bit", "script": "test_uart.py",
                  "args": ["--port", "{port}", "--board", "netv2", "--skip-banner"], "verify": True},
-        # The BIOS prints "Switching SDRAM to software control." once, at start, before the memtest, and
-        # test_ddr.py needs that line and "Memtest OK": opened after the load, the Pi's own UART had already
-        # dropped it (every Welland NeTV2's boot check, found 2026-10-08). So it listens from before the load,
-        # and its timeout covers the load, as flash's does.
+        # It finds the BIOS's prompt and asks for its tests, so what the BIOS printed at start, which the Pi's own
+        # UART drops while it is closed, is not needed (#86).
         "ddr": {"artifact": "ddr-test-netv2-{v}/kosagi_netv2.bit", "script": "test_ddr.py",
-                "args": ["--port", "{port}", "--board", "netv2", "--timeout", "180"], "verify": True,
-                "listen": True},
+                "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "DDR:"},
         # It prints its JEDEC ID once, at start, onto the Pi's own UART, so it listens from before the load
         # (listen.py), and its timeout covers the load too (openocd on a Pi 3 takes a minute or more).
         "flash": {"artifact": "spiflash-test-netv2-{v}/kosagi_netv2.bit", "script": "test_spiflash.py",
@@ -93,7 +90,7 @@ class NeTV2(TestBoard):
     abouts: ClassVar[dict] = {
         "jtag": "over the Pi's header, the JTAG IDCODE is the variant's part and the device DNA reads",
         "uart": "printable text sent to the UART test design echoes back over the header's UART",
-        "ddr": "the LiteX BIOS calibrates the DDR3 and its memory test passes",
+        "ddr": "the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass",
         "flash": "a test design reads the SPI flash's JEDEC ID",
         "ethernet": "the design answers ARP and ping through a Pi USB Ethernet adapter cabled to the NeTV2's RJ45",
         "pmod": "the 1-bit loopback through the header's UART pins reads back",
