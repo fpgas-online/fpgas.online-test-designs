@@ -544,6 +544,9 @@ def mem_free(fields):
     return None
 
 
+WRITE_TIMEOUT = 2.0  # seconds without the board taking anything of what it is sent
+
+
 class ProtocolError(Exception):
     """The RP2 answered with ERR, went silent, or left the command loop."""
 
@@ -581,9 +584,18 @@ class Rp2Link:
     def write(self, data):
         if isinstance(data, str):
             data = data.encode()
+        deadline = time.monotonic() + WRITE_TIMEOUT
         while data:
-            n = os.write(self.fd, data)
+            # A board that stopped dead takes nothing more, and the Pi is put back only after the last write to it.
+            left = deadline - time.monotonic()
+            if left <= 0 or not select.select([], [self.fd], [], left)[1]:
+                raise ProtocolError("the board stopped reading what it is sent")
+            try:
+                n = os.write(self.fd, data)
+            except BlockingIOError:
+                continue
             data = data[n:]
+            deadline = time.monotonic() + WRITE_TIMEOUT
 
     def _fill(self, deadline):
         """Read more input before *deadline*; return False on timeout/EOF."""
@@ -673,7 +685,7 @@ class Rp2Link:
 
 def open_raw_serial(port):
     """Open a serial port in raw mode at 115200 baud using termios (no pyserial)."""
-    fd = os.open(port, os.O_RDWR | os.O_NOCTTY)
+    fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)  # so that no write can wait for ever (Rp2Link.write)
     tty.setraw(fd)
     attrs = termios.tcgetattr(fd)
     baud = termios.B115200
@@ -2680,7 +2692,7 @@ def main(argv=None):
         try:
             if link is not None:
                 if served:  # stopped part way: leave the command server and the raw REPL, as start-up errors do
-                    with contextlib.suppress(OSError):
+                    with contextlib.suppress(OSError, ProtocolError):
                         link.write(b"\r\x03\x03\x02")
                 os.close(link.fd)
             if hat is not None:
