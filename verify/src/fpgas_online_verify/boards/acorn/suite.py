@@ -40,6 +40,11 @@ A kernel driver holding BAR0 (litepcie.ko) is unbound for the check, only when a
 and bound again after it. No events are sent while it is unbound: they are held and sent once it is bound
 again.
 
+A board that resets or leaves PCIe during the check (check.lost, #327) is one fault, not one per test. Whenever a
+test does not pass, the design's identifier is read again; if it is gone and PCI config space shows why, that is the
+test's reason, what it read is dropped (it is not the board's), and no later test is run: each would blame a flash, a
+DRAM or a cable that may be good.
+
 A test that raises something unexpected is recorded as an error with what it raised, and the rest still run.
 """
 
@@ -47,7 +52,7 @@ import contextlib
 import time
 
 from ... import identity
-from ...core import Problem, pi_model, run, worst
+from ...core import PIN_NOT_BACK, Problem, pi_model, run, worst
 from . import bist, check, links
 from . import setup as setups
 
@@ -112,6 +117,8 @@ class _Suite:
         self.bus = self.csrs = None
         self.bar0 = {}  # what BAR0 gave: identifier, build, dna
         self.gate_problem = self.bar0_problem = None
+        self.lost = None  # why no more tests are run: the board reset or left PCIe (check.lost)
+        self.silent = False  # BAR0 stopped reading the design's identifier, and a reason has said so (check.SILENT)
         self.driver = {}  # a kernel driver unbound for the check (check.driver_released)
         self.flash_error = None  # why the flash did not identify itself
 
@@ -136,6 +143,7 @@ class _Suite:
         """Run test `name` if it was asked for and nothing stops it; record it and say so as it goes."""
         if name not in self.wanted:
             return
+        why_not = why_not or self.lost  # a test this host never runs keeps its own reason
         if why_not:
             self.not_run[name] = why_not
             return
@@ -146,8 +154,38 @@ class _Suite:
             entry = {"test": name, "result": p.result, "reason": p.reason}
         except Exception as e:  # anything else is the check's own fault: say so, and go on with the rest
             entry = {"test": name, "result": "error", "reason": f"{type(e).__name__}: {e}"}
+        if entry["result"] != "pass":
+            entry = self._lost(name, entry.get("reason", "")) or self._silent(entry)
         self.report["tests"].append(entry)
         self.event("fpga-test-finished", {"test": name, "result": entry["result"], "reason": entry.get("reason", "")})
+
+    def _silent(self, entry):
+        """`entry`, saying so if it is the first failure with BAR0 no longer answering on a board that is not lost:
+        what this test and the later ones read there is then not the board's."""
+        if self.bus is not None and not self.silent and not check.answers(self.bus, self.bar0["identifier"]):
+            self.silent = True
+            return {**entry, "reason": f"{entry.get('reason', '')}; {check.SILENT}"}
+        return entry
+
+    def _lost(self, name, reason=""):
+        """The entry for test `name`, which failed for `reason`, if the board was lost by then, else None. A Pi pin
+        that could not be put back is the Pi's fault, not the lost board's, so it is still said."""
+        why = self.bus and check.lost(self.bus, self.bar0["identifier"], self.found["bdf"], self.root)
+        if not why:
+            return None
+        self.lost = f"{why} (found in the {name} test)"
+        pins = [part for part in reason.split("; ") if part.startswith(PIN_NOT_BACK)]
+        if pins:
+            self.faults.append(("error", f"{name}: {'; '.join(pins)}"))
+        if not any(t["test"] == "pcie-bar0" for t in self.report["tests"]):  # it reads the flash's identity and the
+            self.report.pop("flash", None)  # DNA: what it read of them, if it ran, is not the board's
+            self.bar0.pop("dna", None)
+            self.flash_error = f"not read: {why}"
+            if self.bar0["build"] == "golden" and "pcie-bar0" in self.wanted:  # known from the gate; check() says it
+                self.faults.append(("fail", GOLDEN))  # when pcie-bar0 was not asked for
+        elif name == "flash":
+            self.report.get("flash", {}).pop("slots", None)
+        return {"test": name, "result": "fail", "reason": why}
 
     def _needs_setup(self):
         return None if self.setup else "this host's setup is not known"
@@ -305,13 +343,16 @@ class _Suite:
         """Leave this boot's marker in the scratch register, so the next boot's check can tell whether the
         FPGA was configured in between. Only after the power-cycle test passed: a board that failed it is
         left as it was found, and fails again until it is power-cycled."""
-        if self.marker is None or self.bus is None:
+        if self.marker is None or self.bus is None or self.lost:
             return
         try:
             addr = self.csrs.addr("ctrl_scratch")
             self.bus.write(addr, self.marker)
             got = self.bus.read(addr)
-            if got != self.marker:
+            lost = got != self.marker and self._lost(POWER_CYCLE)
+            if lost:
+                self.faults.append((lost["result"], lost["reason"]))
+            elif got != self.marker:
                 self.faults.append(
                     ("fail", f"power-cycle: wrote the marker {self.marker:#010x} to scratch, read {got:#010x}")
                 )
@@ -395,6 +436,8 @@ class _Suite:
             elif jtag["result"] != "pass":  # the jtag test stopped before it said
                 stopped = jtag.get("reason") or jtag["result"]
                 dna_errors.append(f"not read over P1 JTAG: the jtag test stopped: {stopped}")
+        elif dna is None and self.lost:
+            dna_errors.append(f"not read: {self.lost}")
         if dna is not None:
             out["dna"] = identity.dna(dna)
         elif dna_errors:
@@ -463,7 +506,7 @@ class _Suite:
         self._flush()
         if self.driver:
             self.report["driver"] = self.driver
-            if "rebind_error" in self.driver:
+            if "rebind_error" in self.driver and not self.lost:  # a driver cannot bind to a board that is gone
                 self.faults.append(("error", self.driver["rebind_error"]))
         return self.finish()
 

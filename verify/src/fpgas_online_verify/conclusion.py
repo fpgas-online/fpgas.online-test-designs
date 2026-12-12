@@ -69,6 +69,14 @@ ADVICE = (
      "This host is not one of the Acorn setups the check knows the wiring of (a Raspberry Pi 5 with the PCIe "
      "HAT, a Compute Blade with a CM4 or CM5), so the tests that use its wires (JTAG, the P2 UART and GPIO) "
      "were not run. The tests over PCIe were."),
+    (r"the board reset during the check|the board dropped off PCIe during the check",
+     "The FPGA restarted, or lost its PCIe link, while it was being tested, so the check stopped there. This says "
+     "nothing against its flash, its DRAM or its cables: do not write the flash because of it. Power-cycle the Pi; "
+     "the check runs again at boot. If it happens again, add the report to fpgas.online-test-designs issue 327 "
+     f"(an Acorn that reset during its boot check): {ISSUES}/327"),
+    (r"BAR0 no longer reads the running design's identifier",
+     "The card stopped answering over PCIe during the check, so what that test and the later ones read there is not "
+     "what the card holds: do not write its flash because of it. Power-cycle the Pi; the check runs again at boot."),
     (r"the FPGA has not restarted since",
      "The FPGA kept its configuration across the Pi's restart: power-cycle the Pi (not a reboot), then run the "
      "check again."),
