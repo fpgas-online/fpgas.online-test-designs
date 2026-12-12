@@ -1147,7 +1147,7 @@ def test_a_board_that_resets_is_one_fault_and_nothing_is_tested_after_it(tmp_pat
     assert (report["result"], report["reason"]) == ("fail", f"{during} fail: {RESET}")
     at = suite.TESTS.index(during)
     assert _results(report) == {**dict.fromkeys(suite.TESTS[:at], "pass"), during: "fail"}
-    assert report["not_run"] == dict.fromkeys(suite.TESTS[at + 1 :], f"{RESET} (found in the {during} test)")
+    assert report.get("not_run", {}) == dict.fromkeys(suite.TESTS[at + 1 :], f"{RESET} (found in the {during} test)")
 
 
 def test_what_a_lost_board_read_is_not_taken_for_its_flash_or_dna(tmp_path, images):
@@ -1188,15 +1188,20 @@ def test_a_golden_image_that_resets_is_still_said_to_be_golden(tmp_path, images)
 
 def test_a_driver_that_cannot_bind_to_a_lost_board_is_not_a_second_fault(tmp_path, images, monkeypatch):
     rig = Rig(tmp_path, images, driver="litepcie")
-    bus = rig.bar.soc = Resets(rig, "flash", CLEARED)
-    real = pathlib.Path.write_text
+    bus = rig.bar.soc = Resets(rig, None, CLEARED)
+    real_write, real_flash = pathlib.Path.write_text, suite._Suite.flash
 
     def write_text(path, *args):
         if path.name == "bind" and bus.dead:
             raise OSError("No such device")
-        return real(path, *args)
+        return real_write(path, *args)
+
+    def flash(self):
+        bus.die()
+        return real_flash(self)
 
     monkeypatch.setattr(pathlib.Path, "write_text", write_text)
+    monkeypatch.setattr(suite._Suite, "flash", flash)
     report = rig.check()
     assert (report["result"], report["reason"]) == ("fail", f"flash fail: {RESET}")
     assert "could not be bound again" in report["driver"]["rebind_error"]
