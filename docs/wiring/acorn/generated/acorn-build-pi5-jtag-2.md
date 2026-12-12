@@ -53,7 +53,7 @@ Each wire beeps from its contact on the plug to the terminal in its own cavity (
 
 ## If it fails
 
-A contact of a wire you cut back beeps: do not fit this housing. Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing and look at the plug. If the wire farthest from flag 1 is still long, cut it back as in step 6 of [How to prepare the JTAG cable's wires (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/jtag-wires.html). In any other case this half is spoiled, above all if the short wire is at flag 1's end: make the cable again.
+A contact of a wire you cut back beeps: do not fit this housing. Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing and look at the plug, counting from flag 1. If wires 1 to 5 are all long and wire 6 is still long too, cut wire 6 back as in step 6 of [How to prepare the JTAG cable's wires (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/jtag-wires.html), then fill the housing again from step 1 of this page. In any other case this half is spoiled: make the cable again.
 
 A wire beeps in no cavity: touch its contact again, then crimp its terminal again.
 

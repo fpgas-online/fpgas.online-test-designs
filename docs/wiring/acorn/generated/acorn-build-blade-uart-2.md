@@ -57,7 +57,7 @@ Each wire except wire 3 beeps from its contact on the plug to the terminal in it
 
 ## If it fails
 
-A contact of a wire you cut back beeps: do not fit this housing. Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing and look at the plug. If the wire farthest from flag 1 is still long, cut it back as in step 4 of [How to prepare the UART cable's wires (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-wires.html). In any other case this half is spoiled, above all if the short wire is at flag 1's end: make the cable again.
+A contact of a wire you cut back beeps: do not fit this housing. Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing and look at the plug, counting from flag 1. If wires 1, 2 and 3 are all long and any of wires 4, 5 and 6 is still long too, cut that wire back as in step 4 of [How to prepare the UART cable's wires (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-wires.html), then fill the housing again from step 1 of this page. In any other case this half is spoiled: make the cable again.
 
 A wire other than wire 3 beeps in no cavity: touch its contact again, then crimp its terminal again.
 

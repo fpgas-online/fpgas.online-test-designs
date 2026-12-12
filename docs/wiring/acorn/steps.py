@@ -169,12 +169,21 @@ def flag_wrong(c, connector, cut):
     """What a beep on a cut-back wire means, for the housing page's "If it fails". `cut`: the step that cuts it back.
     The check of wire 1 cannot be done again here: the last wire is a covered stub, the others are in the housing."""
     part, _ = GUIDE[connector]
+    pins, gone = wiring.CONNECTORS[connector]["pins"], housing(c, connector).cut
+    cut_n = [n for n, s in enumerate(pins, 1) if s in gone]
+    kept = number_list([n for n, s in enumerate(pins, 1) if s not in gone])
+    one = len(cut_n) == 1
+    long, back = (
+        (f"{number_list(cut_n)} is still long too", number_list(cut_n))
+        if one
+        else (f"any of {number_list(cut_n)} is still long too", "that wire")
+    )
     return (
         "Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of "
         "a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing "
-        "and look at the plug. If the wire farthest from flag 1 is still long, cut it back as in step "
-        f"{cut} of {pages.link(c.key, f'{part}-1')}. In any other case this half is spoiled, above all if the short "
-        "wire is at flag 1's end: make the cable again."
+        f"and look at the plug, counting from flag 1. If {kept} are all long and {long}, cut {back} back as in step "
+        f"{cut} of {pages.link(c.key, f'{part}-1')}, then fill the housing again from step 1 of this page. In any "
+        "other case this half is spoiled: make the cable again."
     )
 
 

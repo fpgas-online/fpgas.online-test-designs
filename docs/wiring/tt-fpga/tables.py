@@ -128,7 +128,8 @@ def before_plugging():
         "end marked 3V3 on the Pmod HAT and beside the small L on the demo board. A ribbon one "
         f"position over joins {W.pmod['power']} to {W.pmod['power']}, or to ground. Then, with the meter on "
         "continuity, touch hole 6 of the demo board's header and hole 6 of the HAT's port: it must stay silent. "
-        "Nobody has tried this meter check on our boards yet.\n"
+        "Nobody has tried this meter check on our boards yet. If a hole is wrong or the meter beeps, give neither "
+        "board power: take the ribbon off and start again at item 3.\n"
     )
 
 

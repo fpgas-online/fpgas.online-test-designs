@@ -1165,7 +1165,10 @@ def test_a_housing_pages_if_it_fails_sends_nobody_back_to_a_check_that_cannot_be
         fails = fill.split("## If it fails")[1]
         assert "wire 1 check" not in fails
         cut = steps.numbered(prepare.splitlines(), steps.BEFORE_CUT)
-        assert f"cut it back as in step {cut} of " in fails
+        assert f"back as in step {cut} of " in fails and "then fill the housing again from step 1" in fails
+        pins = wiring.CONNECTORS[connector]["pins"]
+        gone = [pins.index(s) + 1 for s in steps.housing(c, connector).cut]
+        assert f"{steps.number_list(gone)} is still long too, cut " in fails
         n = steps.resistor_wire(c, connector)
         other = f" other than wire {n}" if n else ""
         assert f"A wire{other} beeps in no cavity: " in fails  # a good resistor wire beeps in none
