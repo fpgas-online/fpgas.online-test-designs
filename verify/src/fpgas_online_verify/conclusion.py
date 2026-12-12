@@ -137,7 +137,8 @@ ADVICE = (
      "ribbons at the demo board's Pmod connectors and at the Pi's Pmod HAT, and run the check again: "
      f"{DOCS}/tt-fpga.html#the-wiring-test"),
     # not for a board whose SDK came back after the soft reset the test then gives it: that one needs nothing
-    (r"the board (?:stopped answering while it was sent|did not finish)(?!.*its SDK was started again)",
+    (r"the board (?:stopped answering while it was sent|did not finish|could not start the command loop [^;]*timeout)"
+     r"(?!.*its SDK was started again)",
      "The demo board's microcontroller stopped in the middle of the wiring test's set-up, and a reset over its serial "
      "port did not bring it back. Power-cycle it with its Raspberry Pi. If the next check ends the same way, report "
      f"the line above: {ISSUES}"),

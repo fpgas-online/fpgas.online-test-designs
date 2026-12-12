@@ -236,6 +236,8 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "wiring error: the wiring could not be tested: the board did not finish piece 2 of the command server "
         "(9000 bytes of heap free before it); and the board was left in the test's command server; its SDK did not "
         "start again (no prompt)",
+        "wiring error: the wiring could not be tested: the board could not start the command loop (9000 bytes of heap "
+        "free before it): timeout waiting for the RP2",
         "wiring error: the wiring could not be tested: RP2 heap too low: 9000 bytes free with the command server "
         "loaded (the test needs 27000)",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",

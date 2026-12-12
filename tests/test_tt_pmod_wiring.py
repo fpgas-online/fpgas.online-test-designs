@@ -1498,9 +1498,9 @@ MEMORY, STOPPED = "too little free memory", "Power-cycle it with its Raspberry P
         ({"block": 3000, "fail": PIECE, "error": None}, None, STOPPED),  # takes a piece and never ends it
         ({"block": 3000, "fail": PIECE}, MEMORY, MEMORY),
         ({"block": 3000, "fail": LOOP}, MEMORY, MEMORY),
-        # neither memory nor a board known to be stopped: the line says what there is to say
+        ({"block": 3000, "fail": LOOP, "error": None}, None, STOPPED),  # takes the loop and says nothing
+        # neither memory nor a board that stopped: the line says what there is to say
         ({"block": 3000, "fail": PIECE, "error": b"SyntaxError: invalid syntax"}, None, None),
-        ({"block": 3000, "fail": LOOP, "error": None}, None, None),
     ],
 )
 def test_the_advice_fits_each_way_the_set_up_can_fail(monkeypatch, fake, back, not_back):
