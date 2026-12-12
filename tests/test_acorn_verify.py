@@ -1235,8 +1235,11 @@ def test_a_reset_found_by_the_link_test_says_what_bar0_would_have_said(tmp_path,
 
 
 def test_a_reset_when_only_the_flash_was_asked_for(tmp_path, images):
-    report = _resets(tmp_path, images, "flash", options={"tests": ["flash"]})
+    report = _resets(tmp_path / "1", images, "flash", options={"tests": ["flash"]})
     assert report["reason"] == f"flash fail: {RESET}"
+    golden = {"identifier": fk.GOLDEN_IDENT_ON_CHIP, "golden": True}
+    report = _resets(tmp_path / "2", images, "flash", options={"tests": ["flash"]}, **golden)
+    assert report["reason"] == f"{suite.GOLDEN}; flash fail: {RESET}"  # golden is said once
 
 
 def test_a_pi_pin_that_could_not_be_put_back_is_said_though_the_board_reset(tmp_path, images):
