@@ -43,14 +43,20 @@ is connected.
    GitHub keeps a build for a limited time. If the first command prints nothing, or the second says the artifact has
    expired, [build the bitstream yourself](#usage).
 
-2. On the Pi, let the boot check finish, or it would load its own design over this one, and free the serial port:
+2. On the Pi, look which serial port the header has: `readlink -f /dev/serial0`. If it prints `/dev/ttyS0` (a Raspberry
+   Pi 3 or 4 with Bluetooth on), write `ttyS0` for `ttyAMA0` in every step below; `/dev/ttyAMA0` is the Bluetooth chip's
+   then. Let the boot check finish, or it would load its own design over this one, and free the port:
 
    ```bash
    systemctl is-active fpgas-verify       # wait until it no longer says "activating"
    sudo systemctl stop serial-getty@ttyAMA0
    ```
 
-3. Load the design. It is gone again after a power cycle.
+3. **On a Raspberry Pi 5, first run `lspci -d 10ee:`.** If it prints a line, the FPGA is on the Pi's PCIe bus, and loading
+   any design under it can crash the Pi:
+   [detach it first](https://docs.fpgas.online/en/latest/boards/netv2/setup/load-pi-5.html) (steps 1 and 2).
+
+   Load the design. It is gone again after a power cycle.
 
    ```bash
    sudo openFPGALoader --cable libgpiod --pins 27:22:4:17 kosagi_netv2.bit    # Raspberry Pi 3 or 4
@@ -81,7 +87,7 @@ is connected.
 | `INCOMPLETE n/4 pairs` | a pair does not arrive: reseat the cable, then try another. If it stays, the socket or its wiring is at fault |
 | `CHANNELS CROSSED` or `POLARITY MISMATCH` | the pairs are wired another way than the [platform file](#expected-polarity) says. With more than one cable that shows it, the board or the platform file is at fault, not the cable |
 | `RESULT: FAIL` with only good connections | the cables are in other sockets than you named: compare the Connections list |
-| `RESULT: ERROR` | no whole report arrived, so nothing was judged: the design is not loaded, or a login console holds the port |
+| `RESULT: ERROR` | no whole report arrived, so nothing was judged: the design is not loaded, a login console holds the port, or it is not the header's port (step 2) |
 
 ## How It Works
 
