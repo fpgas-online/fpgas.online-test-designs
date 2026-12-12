@@ -52,7 +52,10 @@ class NeTV2(TestBoard):
     # and flash_uid or flash_uid_note, as flash_uid_state says (identify.missing; rpi-hwid's label needs them)
     label_fields = ("idcode", "dna", "flash_jedec", "flash_uid_state")
     port = "/dev/ttyAMA0"
-    user_bus = False  # JTAG_GPIOS (4, 17, 27, 22) and the UART: no GPIO2/3
+    # It is wired to GPIO2/3: MCU_INT0 and MCU_INT1 of its header, FPGA balls D15 and G13. They are scanned all the
+    # same: without the scan, a NeTV2 host whose header is not read another way has no Pi label. The risk is a design
+    # that drives them during the scan; none of ours does. To scan only while the FPGA drives nothing: #392.
+    user_bus = False
     flash_region: ClassVar[dict] = {
         "a7-35": 0x220000,
         "a7-100": 0x3B0000,
