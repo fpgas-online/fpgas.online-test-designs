@@ -1526,7 +1526,7 @@ def procedure_parts(c, restart=False):
             cavity[connector],
         )
         step(
-            f"{CHECK_EACH} Set the meter to continuity. The probes go as in the picture: one on a contact of the "
+            f"{CHECK_EACH} The probes go as in the picture: one on a contact of the "
             "plug, the other on a terminal. The other probe goes through the opening on the pin side of the housing. "
             "The plug's contacts are 1.2 mm apart: use a fine probe or a sewing pin held to the probe.",
             ("A meter between the plug and the housing", png(check_name(c, connector))),
@@ -1881,7 +1881,7 @@ def assumed_check(c, connector):
 
 # The words the meter check of a finished cable starts with, on each connector's second page: how the probes go,
 # then the check of each wire against the cavity picture, the next step.
-CHECK_EACH = "Check each wire with a meter on continuity."
+CHECK_EACH = "Set the meter to continuity."
 CHECK_CAVITY = "Then check each wire against its cavity."
 
 

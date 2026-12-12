@@ -16,4 +16,4 @@
 | `rp1-pio` | no wire: `/dev/pio0` on a Pi 5 or CM5 | nothing about the wiring (not run on other hosts) | yes |
 | `flash`, `ddr`, `scratch` | no wire of the cable, except that `scratch` also goes over the serial pair | nothing about the wiring | no |
 
-On a card that has not been converted, `pcie-link` and `jtag` are the wiring tests. The P2 wires are tested once the card runs the fpgas.online design ([How to install the fpgas.online images on an Acorn](https://docs.fpgas.online/en/latest/boards/acorn/setup/install-images.html)).
+On a card that has not been converted, `pcie-link` and `jtag` are the wiring tests. The P2 wires are tested once the card runs the fpgas.online design ([How to install the fpgas.online images on an Acorn](https://docs.fpgas.online/en/latest/boards/acorn/setup/install-images.html)). Those steps do not work on a CLE-101: its PCIe endpoint does not come back after the load. Leave it on the image it has for now ([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
