@@ -414,6 +414,21 @@ def test_an_unknown_part_on_the_chain_is_an_error():
         NETV2.probe(_host(NETV2), runner=Runner([("init", (0, "tap/device found: 0x13636093"))]))
 
 
+@pytest.mark.parametrize(("serial0", "port"), [
+    ("ttyS0", "/dev/ttyS0"),  # a Pi 3 or 4 whose Bluetooth has the other UART, /dev/ttyAMA0
+    ("ttyAMA0", "/dev/ttyAMA0"),  # the same, with Bluetooth off
+    ("ttyAMA10", "/dev/ttyAMA0"),  # a Pi 5: serial0 is its debug connector
+    (None, "/dev/ttyAMA0"),
+])  # fmt: skip
+def test_the_netv2s_uart_is_the_one_on_the_pis_header(tmp_path, monkeypatch, serial0, port):
+    if serial0:
+        (tmp_path / serial0).touch()
+        (tmp_path / "serial0").symlink_to(serial0)
+    monkeypatch.setattr(core, "SERIAL0", tmp_path / "serial0", raising=False)
+    assert NETV2.facts()["port"] == port
+    assert NETV2.facts("/dev/ttyUSB0")["port"] == "/dev/ttyUSB0"  # what --port says goes
+
+
 def test_the_peripheral_base_is_read_from_the_device_tree(tmp_path):
     pi3, pi4 = tmp_path / "pi3", tmp_path / "pi4"
     pi3.write_bytes(struct.pack(">6I", 0x7E000000, 0x3F000000, 0x01000000, 0x40000000, 0x40000000, 0x1000))

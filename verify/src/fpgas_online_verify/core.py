@@ -280,6 +280,16 @@ def host_facts(port=None):
     return {"model": pi_model(), "port": port}
 
 
+SERIAL0 = pathlib.Path("/dev/serial0")
+
+
+def header_uart(usual):
+    """The UART on GPIO14/15 of the Pi's header: `usual`, unless that is the Bluetooth chip's. On a Pi 3 or 4 with
+    Bluetooth on, the header has the mini UART, and Raspberry Pi OS points /dev/serial0 to it. Only that is looked for:
+    on a Pi 5 /dev/serial0 may be the debug connector's."""
+    return "/dev/ttyS0" if SERIAL0.resolve().name == "ttyS0" else usual
+
+
 def _read(path):
     try:
         return path.read_text().strip()

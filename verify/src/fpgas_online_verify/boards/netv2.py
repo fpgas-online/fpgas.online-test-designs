@@ -26,7 +26,7 @@ import contextlib
 from typing import ClassVar
 
 from .. import idcode
-from ..core import Problem, host_facts, is_pi, is_pi5, peripheral_base, pin_states, restore_pins, run, tail
+from ..core import Problem, header_uart, host_facts, is_pi, is_pi5, peripheral_base, pin_states, restore_pins, run, tail
 from ..testbench import TestBoard
 
 TCK, TMS, TDI, TDO = 4, 17, 27, 22
@@ -54,7 +54,7 @@ class NeTV2(TestBoard):
     idcodes: ClassVar[dict] = {variant: code for code, variant in PARTS.items()}
     # and flash_uid or flash_uid_note, as flash_uid_state says (identify.missing; rpi-hwid's label needs them)
     label_fields = ("idcode", "dna", "flash_jedec", "flash_uid_state")
-    port = "/dev/ttyAMA0"
+    port = "/dev/ttyAMA0"  # or /dev/ttyS0 (facts)
     # It is wired to GPIO2/3: MCU_INT0 and MCU_INT1 of its header, FPGA balls D15 and G13. They are scanned all the
     # same: without the scan, a NeTV2 host whose header is not read another way has no Pi label. The risk is a design
     # that drives them during the scan; none of ours does. To scan only while the FPGA drives nothing: #392.
@@ -101,7 +101,7 @@ class NeTV2(TestBoard):
     }
 
     def facts(self, port=None):
-        host = {**host_facts(), "port": port or self.port, "base": None}
+        host = {**host_facts(), "port": port or header_uart(self.port), "base": None}
         if is_pi(host["model"]) and not is_pi5(host["model"]):
             with contextlib.suppress(Problem):  # openocd_argv says so if it is needed
                 host["base"] = peripheral_base()
