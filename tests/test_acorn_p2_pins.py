@@ -32,9 +32,9 @@ def test_the_shared_pins_are_the_wiring():
     assert list(acorn_p2.SPARE_GPIO) == _wired("both")  # in P2 pin order, as p2_gpio's bits
 
 
-def test_switch_bits_follow_p2_pin_order():
-    p2 = WIRING["connectors"]["P2"]["pins"]
-    assert sorted(acorn_p2.SWITCH_BITS, key=p2.index) == sorted(acorn_p2.SWITCH_BITS, key=acorn_p2.SWITCH_BITS.get)
+def test_switch_bits_are_j2_then_k2():
+    # Fixed by the released images and docs/hardware/acorn.md, not by P2's pin order (K2 is pin 2, J2 pin 3)
+    assert acorn_p2.SWITCH_BITS == {"J2": 0, "K2": 1}
 
 
 def test_no_acorn_design_takes_the_platform_unchanged_from_litex_boards():

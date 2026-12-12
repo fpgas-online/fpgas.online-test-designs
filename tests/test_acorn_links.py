@@ -9,6 +9,7 @@ P2 UARTBone (2026-10-01). tests/test_acorn_verify.py runs them inside the whole 
 import ast
 import os
 import pathlib
+import struct
 
 import pytest
 from fpgas_online_verify.boards.acorn import check, links, setup, uartbone_link
@@ -358,3 +359,198 @@ def test_scratch_over_p2_leaves_the_link_at_the_reset_rate():
     far = fk.SoCLink(fk.FakeSoC())
     assert links.uart_scratch(PI5, _builds(), far.open, far.settle) == []
     assert uartbone_link.FAST_BAUD in far.opened_at and far.baud == uartbone_link.RESET_BAUD
+
+
+# -- the Pi 5's RP1 PIO ----------------------------------------------------------------------------------
+
+# pi-sw2-p47's kernel journal (bootloader 2024/11/05 3c4fc886, 2026-10-02): rp1_pio loaded, no /dev/pio0.
+P47_KERNEL = (
+    "sdhci-brcmstb 1000fff000.mmc: Got CD GPIO\n"
+    "rp1-pio 1f00178000.pio: failed to contact RP1 firmware\n"
+    "rp1-pio 1f00178000.pio: probe with driver rp1-pio failed with error -2\n"
+)
+
+
+def _modules(tmp_path, names=links.RP1_PIO_MODULES):
+    for name in names:
+        (tmp_path / "module" / name).mkdir(parents=True)
+    return str(tmp_path / "module")
+
+
+def _journal(text, rc=0):
+    calls = []
+
+    def run(argv, timeout):
+        calls.append(argv)
+        return rc, text
+
+    return run, calls
+
+
+def test_rp1_pio_passes_with_both_modules_and_a_device_that_opens(tmp_path):
+    run, calls = _journal(P47_KERNEL)
+    entry = links.rp1_pio(run, sysfs_module=_modules(tmp_path), dev="/dev/null")  # a character device anyone opens
+    assert entry["result"] == "pass" and entry["test"] == "rp1-pio"
+    assert calls == []  # the journal is only read to explain a failure
+
+
+def test_a_missing_pio0_fails_with_the_kernels_reason(tmp_path):
+    run, _ = _journal(P47_KERNEL)
+    entry = links.rp1_pio(run, sysfs_module=_modules(tmp_path), dev=str(tmp_path / "pio0"))
+    assert entry["result"] == "fail"
+    assert f"{tmp_path / 'pio0'}: No such file or directory" in entry["reason"]
+    assert "kernel: rp1-pio 1f00178000.pio: probe with driver rp1-pio failed with error -2" in entry["reason"]
+    assert entry["output"] == [line for line in P47_KERNEL.splitlines() if "rp1-pio" in line]
+
+
+def test_an_unloaded_module_is_named_when_pio0_is_missing(tmp_path):
+    run, _ = _journal("")
+    entry = links.rp1_pio(run, sysfs_module=_modules(tmp_path, ("rp1_fw",)), dev=str(tmp_path / "pio0"))
+    assert entry["result"] == "fail"
+    assert entry["reason"] == f"{tmp_path / 'pio0'}: No such file or directory; kernel module rp1_pio is not loaded"
+
+
+def test_a_built_in_driver_with_a_working_pio0_passes(tmp_path):
+    run, _ = _journal("")
+    entry = links.rp1_pio(run, sysfs_module=_modules(tmp_path, ()), dev="/dev/null")  # no /sys/module entries
+    assert entry["result"] == "pass"
+
+
+def test_a_pio0_that_will_not_open_says_why(tmp_path, monkeypatch):
+    def refuse(path, flags):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(links.os, "open", refuse)
+    run, _ = _journal("")
+    entry = links.rp1_pio(run, sysfs_module=_modules(tmp_path), dev="/dev/null")
+    assert entry["result"] == "fail" and entry["reason"] == "cannot open /dev/null: Permission denied"
+
+
+@pytest.mark.parametrize("journal", ["exits", "raises"])
+def test_a_journal_that_cannot_be_read_leaves_the_failure_as_it_is(tmp_path, journal):
+    def run(argv, timeout):
+        if journal == "raises":
+            raise Problem("error", "journalctl is not installed")
+        return 1, P47_KERNEL
+
+    entry = links.rp1_pio(run, sysfs_module=_modules(tmp_path), dev=str(tmp_path / "pio0"))
+    assert entry["result"] == "fail" and entry["reason"] == f"{tmp_path / 'pio0'}: No such file or directory"
+    assert entry["output"] == []
+
+
+def test_a_pio0_that_is_not_a_character_device_fails(tmp_path):
+    (tmp_path / "pio0").write_text("")
+    run, _ = _journal("", rc=1)  # and a journal that cannot be read adds nothing
+    entry = links.rp1_pio(run, sysfs_module=_modules(tmp_path), dev=str(tmp_path / "pio0"))
+    assert entry["result"] == "fail" and entry["reason"] == f"{tmp_path / 'pio0'} is not a character device"
+
+
+@pytest.mark.parametrize(
+    ("compatible", "why"),
+    [
+        (b"raspberrypi,5-model-b\0brcm,bcm2712\0", None),
+        (b"raspberrypi,5-compute-module\0brcm,bcm2712\0", None),
+        (b"raspberrypi,4-model-b\0brcm,bcm2711\0", "not a BCM2712 (Pi 5 / CM5): no RP1 PIO"),
+    ],
+)
+def test_rp1_pio_runs_only_on_a_bcm2712(tmp_path, compatible, why):
+    (tmp_path / "compatible").write_bytes(compatible)
+    assert links.not_rp1_host(str(tmp_path / "compatible")) == why
+
+
+def test_a_host_without_a_device_tree_skips_rp1_pio(tmp_path):
+    assert links.not_rp1_host(str(tmp_path / "none")).startswith("cannot read ")
+
+
+# -- a JTAG pin the kernel will not hand out (#127) -----------------------------------------------------------
+
+UART_HOLDS_TMS = {14: "1f00030000.serial (uart0)"}
+
+
+def test_a_jtag_pin_held_by_a_driver_is_said_plainly_and_the_tool_is_not_run():
+    """On a Compute Blade TMS is GPIO14, the UART's TX. A kernel whose pin controller is strict refuses a GPIO
+    request for it while the UART has it, and openFPGALoader 0.13.1 then aborts on a libgpiod assertion."""
+    pi = fk.FakePi(idcode=0x13631093)
+    t = links.jtag(BLADE, "cle-101", pi, gpiochip=lambda c: "/dev/gpiochip0", held=lambda chip, gpios: UART_HOLDS_TMS)
+    assert t["result"] == "fail"
+    uart = "GPIO14 (TMS) is held by 1f00030000.serial (uart0)"
+    assert t["reason"] == f"P1 JTAG could not be probed: {uart}: {links.HELD}"
+    assert links.HELD == "the kernel does not hand out a pin that is held, so the JTAG chain cannot be scanned"
+    assert t["dna_error"].startswith("not read over P1 JTAG: P1 JTAG could not be probed: GPIO14 (TMS) is held")
+    assert not pi.ran("openFPGALoader")
+    assert pi.pins[14][:2] == ["a4", "pn"]  # still the UART's
+
+
+def test_the_pins_asked_about_are_the_setups_jtag_pins_on_its_header_chip():
+    asked = []
+    pi = fk.FakePi(idcode=0x13631093)
+    t = links.jtag(BLADE, "cle-101", pi, gpiochip=lambda c: "/dev/chip", held=lambda *a: asked.append(a) or {})
+    assert asked == [("/dev/chip", [2, 3, 4, 14])] and t["result"] == "pass"
+
+
+def test_every_held_pin_is_named_with_its_signal():
+    reason = links.pins_held(BLADE, {14: "1f00030000.serial (uart0)", 2: "a kernel driver"})
+    uart = "GPIO14 (TMS) is held by 1f00030000.serial (uart0)"
+    assert reason == f"GPIO2 (TDI) is held by a kernel driver, {uart}: {links.HELD}"
+
+
+def test_the_header_chip_is_handed_back_for_asking_about_its_lines(tmp_path):
+    sysfs, dev = _gpio_sysfs(tmp_path, PI5_CHIPS)
+    assert links.header_gpiochip(PI5.gpiochip, f"{dev}/gpiochip0", sysfs, dev) == f"{dev}/gpiochip0"
+
+
+def test_a_chip_that_cannot_be_asked_holds_nothing_so_the_tool_still_runs(tmp_path):
+    assert links.held_pins(str(tmp_path / "no-such-chip"), [2, 3, 4, 14]) == {}
+    plain = tmp_path / "gpiochip0"
+    plain.write_text("")  # not a GPIO chip: the ioctl is refused
+    assert links.held_pins(str(plain), [2, 3, 4, 14]) == {}
+
+
+def test_the_holder_is_named_from_the_pin_controllers_pinmux_pins(tmp_path):
+    """/sys/bus/gpio/devices/gpiochip0 is a link into the controller's device; debugfs names its pinmux by it."""
+    device = tmp_path / "devices" / "1f000d0000.gpio"
+    (device / "gpiochip0").mkdir(parents=True)
+    sysfs = tmp_path / "bus"
+    sysfs.mkdir()
+    (sysfs / "gpiochip0").symlink_to(device / "gpiochip0")
+    debugfs = tmp_path / "debug"
+    for name, text in {
+        "1f000d0000.gpio-pinctrl-rp1": "Pinmux settings per pin\npin 2 (gpio2): UNCLAIMED\n"
+                                       "pin 14 (gpio14): device 1f00030000.serial function uart0 group gpio14\n",
+        "107d504100.pinctrl-pinctrl-bcm2712": "pin 14 (gpio14): device other function spi group gpio14\n",
+    }.items():  # fmt: skip
+        (debugfs / name).mkdir(parents=True)
+        (debugfs / name / "pinmux-pins").write_text(text)
+    assert links._pinmux_owners("/dev/gpiochip0", str(sysfs), str(debugfs)) == {14: "1f00030000.serial (uart0)"}
+    # as kernel 6.12 writes it (read on a Pi 5): no word "device", and who has the pin as a GPIO in brackets
+    (debugfs / "1f000d0000.gpio-pinctrl-rp1" / "pinmux-pins").write_text(
+        "pin 8 (gpio8): (MUX UNCLAIMED) (GPIO UNCLAIMED)\n"
+        "pin 14 (gpio14): 1f00030000.serial (GPIO UNCLAIMED) function uart0 group gpio14\n"
+        # forms that name no one driver as the pin's function: no holder is taken from them
+        "pin 6 (gpio6): (MUX UNCLAIMED) pinctrl-rp1:577\n"
+        "pin 7 (gpio7): 1f00050000.spi pinctrl-rp1:578 function spi0 group gpio7\n"
+        "pin 9 (gpio9): 1f00050000.spi (GPIO UNCLAIMED) (HOG) function spi0 group gpio9\n"
+    )
+    assert links._pinmux_owners("/dev/gpiochip0", str(sysfs), str(debugfs)) == {14: "1f00030000.serial (uart0)"}
+    assert links._pinmux_owners("/dev/gpiochip0", str(sysfs), str(tmp_path / "none")) == {}
+
+
+def test_a_line_is_held_when_the_kernel_flags_it_used_and_the_holder_is_its_consumer(tmp_path, monkeypatch):
+    """The packing of GPIO_V2_GET_LINEINFO: the offset goes in at byte 64, the flags come back at byte 72 (bit 0
+    is "not available for request") and the consumer at byte 32. The kernel is a stand-in here."""
+    chip = tmp_path / "gpiochip0"
+    chip.write_text("")
+    asked = []
+
+    def ioctl(fd, request, info):
+        (gpio,) = struct.unpack_from("I", info, 64)
+        asked.append((request, len(info), gpio))
+        if gpio == 3:
+            raise OSError(22, "Invalid argument")
+        struct.pack_into("Q", info, 72, {14: 1, 2: 1, 4: 2}.get(gpio, 0))  # GPIO4: another flag, not "used"
+        info[32 : 32 + len(b"spi0 CS0")] = b"spi0 CS0" if gpio == 2 else b"\0" * 8
+
+    monkeypatch.setattr(links.fcntl, "ioctl", ioctl)
+    none = str(tmp_path / "none")
+    assert links.held_pins(str(chip), [2, 3, 4, 14], none, none) == {2: '"spi0 CS0"', 14: "a kernel driver"}
+    assert asked == [(0xC100B405, 256, g) for g in (2, 3, 4, 14)]

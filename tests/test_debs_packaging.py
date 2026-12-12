@@ -46,6 +46,13 @@ def test_the_core_has_every_module_but_the_boards_and_every_host_script(tmp_path
             assert pathlib.Path(c["src"]).is_file(), c["src"]
 
 
+def test_debians_own_openfpgaloader_must_be_new_enough_to_read_the_device_dna():
+    """--read-dna is in openFPGALoader from 0.13.0; Debian bookworm's 0.10.0 lacks it, so the Arty and NeTV2
+    checks would fail every board."""
+    assert bd.OPENFPGALOADER.split(" | ") == [
+        "openfpgaloader-fpgasonline", "openfpgaloader-fpgasonline-git", "openfpgaloader (>= 0.13.0)"]  # fmt: skip
+
+
 def test_each_board_tools_package_has_its_module_and_only_its_own_tooling(tmp_path):
     arty = bd.tools_nfpm(B["arty"], V, V, tmp_path)
     assert arty["name"] == "fpgas-online-arty-tools"
@@ -74,7 +81,9 @@ def test_each_board_tools_package_has_its_module_and_only_its_own_tooling(tmp_pa
     tt = bd.tools_nfpm(B["tt"], V, V, tmp_path)
     assert tt["name"] == "fpgas-online-tt-fpga-tools" and tt["recommends"] == ["micropython-mpremote", bd.PINCTRL]
     assert arty["recommends"] == [bd.PINCTRL]  # the PMOD HAT scan puts back the pins' UART/I2C/SPI functions
-    assert bd.OPENFPGALOADER not in tt["depends"] and "python3-libgpiod" in tt["depends"]
+    # the TT FPGA is loaded by fpgas.online's openFPGALoader only (its tt_fpga board), from the build with #18's clock
+    assert bd.TT_OPENFPGALOADER in tt["depends"] and "python3-libgpiod" in tt["depends"]
+    assert bd.OPENFPGALOADER not in tt["depends"] and "openfpgaloader (" not in bd.TT_OPENFPGALOADER
     for config in (arty, acorn, netv2, tt):
         assert "fpgas-online-setup-pi" not in config["depends"] + config.get("recommends", [])
         assert "sudo" not in config["depends"] + config.get("recommends", [])  # the checks run as root
@@ -175,3 +184,15 @@ def test_the_run_directory_and_every_lock_file_are_made_root_owned_at_boot(tmp_p
 def test_the_tmpfiles_postinst_creates_only_when_systemd_runs():
     text = (_REPO / "packaging" / "debs" / "tmpfiles.postinst").read_text()
     assert "[ -d /run/systemd/system ]" in text and "/usr/lib/tmpfiles.d/fpgas-online-*.conf" in text
+
+
+def test_the_file_the_unit_reads_its_options_from_is_installed_and_sets_nothing(tmp_path):
+    """`systemctl cat fpgas-verify` is where people look (issue #126): the EnvironmentFile it names exists, as a
+    conffile of comments, so an edit survives an upgrade and the boot run is `fpgas-verify` until someone edits."""
+    unit = (_REPO / "packaging" / "debs" / "fpgas-verify.service").read_text()
+    (named,) = [line.split("=", 1)[1].lstrip("-") for line in unit.splitlines() if line.startswith("EnvironmentFile=")]
+    entry = _dst(bd.verify_nfpm(V, tmp_path))[named]
+    assert named == bd.DEFAULTS == "/etc/default/fpgas-verify" and entry["type"] == "config|noreplace"
+    text = pathlib.Path(entry["src"]).read_text()
+    assert all(line.startswith("#") for line in text.splitlines())
+    assert "FPGAS_VERIFY_ARGS" in text and "$FPGAS_VERIFY_ARGS" in unit

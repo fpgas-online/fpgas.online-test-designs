@@ -6,7 +6,8 @@ Builds a SoC with CPU + BIOS + UART + SPI Flash access. The BIOS prints
 the SPI flash identification on boot. Additionally, custom firmware can
 be loaded to explicitly read the JEDEC ID via command 0x9F.
 
-Fomu EVT SPI Flash: AT25SF161 (16 Mbit), Quad SPI.
+Fomu EVT SPI Flash: W25Q128JV (128 Mbit, JEDEC ID ef7018: the EVT schematic's U4, as its header test reads),
+  Quad SPI.
   CS_N=pin 16, CLK=pin 15, MOSI=pin 14, MISO=pin 17, WP=pin 18, HOLD=pin 19.
 Clock: 48 MHz external (pin 44), 12 MHz system clock via PLL.
 UART: Serial RX=pin 21, TX=pin 13 (LVCMOS33).
@@ -14,7 +15,8 @@ UART: Serial RX=pin 21, TX=pin 13 (LVCMOS33).
 Build command:
     uv run python designs/spi-flash-id/gateware/spiflash_soc_fomu.py --build
 
-The bitstream is written to: designs/spi-flash-id/build/fomu/gateware/fomu_spiflash_test.bit
+The bitstream is written to:
+    designs/spi-flash-id/build/fomu-evt-yosys-nextpnr/gateware/kosagi_fomu_evt.bin
 """
 
 import argparse
@@ -23,7 +25,6 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 
-from litex.soc.cores.ram import Up5kSPRAM
 from litex.soc.integration.builder import Builder
 from litex.soc.integration.soc import SoCRegion
 from litex.soc.integration.soc_core import SoCCore
@@ -31,9 +32,10 @@ from litex_boards.platforms.kosagi_fomu_evt import Platform
 from migen import *
 
 import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
-from designs._shared.build_helpers import default_build_dir
+from designs._shared.build_helpers import board_dir, default_build_dir, flow_suffix
 from designs._shared.fomu_crg import FomuCRG
 from designs._shared.ice40_spi_flash import Ice40SPIFlash
+from designs._shared.up5k_spram import Up5kSPRAM, check_aligned
 
 kB = 1024
 
@@ -59,8 +61,11 @@ class BaseSoC(SoCCore):
         SoCCore.__init__(self, platform, sys_clk_freq, **kwargs)
 
         # 128KB SPRAM (used as 64kB SRAM / 64kB main RAM) -----------------------------------------
+        # Ours, not LiteX's Up5kSPRAM, whose bank select has one address bit too many: on the TT FPGA's SoC it chose
+        # no bank, so nothing was written (#343). This firmware uses no RAM; any that does would have read zeros (#355).
         self.spram = Up5kSPRAM(size=128*kB)
         self.bus.add_slave("psram", self.spram.bus, SoCRegion(size=128*kB))
+        check_aligned(self.bus.regions["psram"].origin, 128*kB)
         self.bus.add_region("sram", SoCRegion(
             origin = self.bus.regions["psram"].origin + 0*kB,
             size   = 64*kB,
@@ -97,7 +102,8 @@ def main():
         uart_baudrate = 115200,
     )
 
-    output_dir = args.output_dir or default_build_dir(__file__, "fomu")
+    output_dir = args.output_dir or default_build_dir(
+        __file__, board_dir("fomu", "evt") + flow_suffix("icestorm"))
     # Skip BIOS compilation — LiteX BIOS (~24 KB) does not fit in iCE40 EBR (15 KB).
     builder = Builder(soc, output_dir=output_dir, compile_software=False)
 

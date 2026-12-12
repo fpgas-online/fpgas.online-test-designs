@@ -23,6 +23,31 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 installed() { dpkg-query -W -f='${db:Status-Status}' "$1" 2>&1 | grep -qx installed; }
 enabled() { [ -L /etc/systemd/system/multi-user.target.wants/fpgas-verify.service ]; }
 
+# The boards need an openFPGALoader that has --read-dna: fpgas.online's build, or Debian's own from 0.13.0 on.
+# Bookworm's own is 0.10.0, so there a board is refused until apt.fpgas.online's build is available. The TT FPGA
+# board needs fpgas.online's build on every release (its tt_fpga board, from the build that starts the project
+# clock: build_debs.py's TT_OPENFPGALOADER), so it is refused everywhere until then. This repository has none, so
+# an empty stand-in named and versioned like it (pulling in Debian's binary) takes its place: on bookworm before
+# the first board, on trixie only before the TT FPGA's install, so the other boards there still take Debian's own.
+standin() {
+  mkdir -p /standin/DEBIAN
+  printf 'Package: openfpgaloader-fpgasonline\nVersion: 1.1.1+fpgasonline.0.0.post105~standin\nArchitecture: all\nDepends: openfpgaloader\nMaintainer: install test <noreply@fpgas.online>\nDescription: stand-in for the install test\n' \
+    > /standin/DEBIAN/control
+  dpkg-deb --build /standin /repo/openfpgaloader-fpgasonline_standin_all.deb >/dev/null
+  (cd /repo && dpkg-scanpackages --multiversion . > Packages)
+  apt-get update -qq
+}
+echo "--- without fpgas.online's openFPGALoader: fpgas-online-tt-fpga refused, for that"
+# -q, not -qq: bookworm's apt -qq prints only "held broken packages", not the dependency that cannot be met.
+if refused=$(apt-get install -q fpgas-online-tt-fpga 2>&1); then fail "fpgas-online-tt-fpga installed with Debian's openFPGALoader"; fi
+echo "$refused" | grep -q 'openfpgaloader-fpgasonline' || fail "fpgas-online-tt-fpga refused for another reason: $refused"
+if [ "$VERSION_CODENAME" = bookworm ]; then
+  echo "--- bookworm without fpgas.online's openFPGALoader: fpgas-online-arty refused"
+  if refused=$(apt-get install -q fpgas-online-arty 2>&1); then fail "fpgas-online-arty installed with openFPGALoader 0.10.0"; fi
+  echo "$refused" | grep -q 'openfpgaloader' || fail "fpgas-online-arty refused for another reason: $refused"
+  standin
+fi
+
 echo "--- one board: fpgas-online-arty"
 apt-get install -qq fpgas-online-arty >/dev/null
 # The boot check also runs the Arty's Ethernet test and PMOD HAT pin-ID scan, so their tools come with it.
@@ -37,6 +62,12 @@ done
 command -v openFPGALoader >/dev/null || fail "no openFPGALoader for the Arty"
 command -v arping >/dev/null || fail "no arping for the Arty's Ethernet test"
 enabled || fail "fpgas-verify.service not enabled by fpgas-online-arty"
+# The file the unit names is there, sets nothing, and is a conffile (kept across upgrades, removed by a purge).
+envfile=$(sed -n 's/^EnvironmentFile=-\{0,1\}//p' /usr/lib/systemd/system/fpgas-verify.service)
+[ "$envfile" = /etc/default/fpgas-verify ] || fail "the unit's EnvironmentFile is '$envfile'"
+[ -f "$envfile" ] || fail "the unit names $envfile, which is not installed"
+if grep -v '^#' "$envfile" | grep -q .; then fail "$envfile sets something: $(grep -v '^#' "$envfile")"; fi
+dpkg-query -W -f='${Conffiles}\n' fpgas-online-verify | grep -q "^ $envfile " || fail "$envfile is not a conffile"
 cat /usr/share/fpgas-online/verify/mode.d/*.ini
 set +e
 fpgas-verify --no-publish --report /tmp/r.json 2>/tmp/err; rc=$?
@@ -49,6 +80,33 @@ set +e; fpgas-arty-verify --no-publish --report /tmp/r2.json 2>/tmp/err2; rc=$?;
 [ $rc -ne 0 ] || fail "fpgas-arty-verify passed with no Arty"
 [ ! -e /var/lib/fpgas-online/verify-state.json ] || fail "state recorded for a board that is not there"
 fpgas-verify --list
+
+echo "--- publishing: nothing is sent unless /etc/fpgas-verify says so (the fpgas.online Pi root does)"
+# A stand-in fleet-event that records how it was called, where the fleet's own would be.
+printf '#!/bin/sh\necho "$@" >> /tmp/fleet-events\n' > /usr/local/bin/fleet-event && chmod +x /usr/local/bin/fleet-event
+set +e; fpgas-verify --report /tmp/r3.json 2>/tmp/err3; set -e
+[ ! -e /tmp/fleet-events ] || fail "a host with only the packages published: $(cat /tmp/fleet-events)"
+if grep -q 'could not publish' /tmp/err3; then fail "a host with only the packages tried to publish: $(cat /tmp/err3)"; fi
+grep -q '^  not published: no file says `publish = on`' /tmp/err3 \
+  || fail "the summary does not say nothing was published: $(cat /tmp/err3)"
+python3 -c 'import json; r = json.load(open("/tmp/r3.json")); assert r["publish"]["on"] is False and "no file" in r["publish"]["why"], r'
+mkdir -p /etc/fpgas-verify
+printf '[verify]\npublish = on\n' > /etc/fpgas-verify/fleet.ini
+set +e; fpgas-verify --report /tmp/r4.json 2>/tmp/err4; set -e
+grep -q '^fpga-verifying ' /tmp/fleet-events || fail "the fleet's file did not turn publishing on: $(cat /tmp/err4)"
+grep -q '^fpga-verified .*result=missing' /tmp/fleet-events || fail "no fpga-verified: $(cat /tmp/fleet-events)"
+grep -q '^  published to the fleet: `publish = on` in /etc/fpgas-verify/fleet.ini' /tmp/err4 \
+  || fail "the summary does not say it published: $(cat /tmp/err4)"
+python3 -c 'import json; r = json.load(open("/tmp/r4.json")); assert r["publish"] == {"on": True, "configured_by": "/etc/fpgas-verify/fleet.ini"}, r'
+rm /tmp/fleet-events
+set +e; fpgas-verify --no-publish --report /tmp/r5.json 2>/tmp/err5; set -e
+[ ! -e /tmp/fleet-events ] || fail "--no-publish published: $(cat /tmp/fleet-events)"
+printf '[verify]\npublish = sometimes\n' > /etc/fpgas-verify/fleet.ini
+set +e; fpgas-verify --report /tmp/r6.json 2>/tmp/err6; rc=$?; set -e
+[ $rc -ne 0 ] || fail "a bad publish setting was not an error"
+[ ! -e /tmp/fleet-events ] || fail "a bad publish setting still published: $(cat /tmp/fleet-events)"
+python3 -c 'import json; r = json.load(open("/tmp/r6.json")); assert r["result"] == "error" and "publish is" in r["reason"], r'
+rm -r /etc/fpgas-verify /usr/local/bin/fleet-event
 find /usr/lib/python3/dist-packages/fpgas_online_verify -name __pycache__ | grep -q . && fail "bytecode left in dist-packages"
 
 echo "--- swapping to fpgas-online-fomu removes fpgas-online-arty (the boards' packages conflict)"
@@ -79,6 +137,9 @@ python3 -c 'from fpgas_online_verify.boards.acorn import setup; s = setup.detect
   || fail "the Acorn's wiring.toml / expected.toml are not installed"
 apt-get purge -qq 'fpgas-online-*' >/dev/null
 apt-get autoremove -qq --purge >/dev/null
+
+# Trixie's boards above took Debian's own openFPGALoader (0.13.x); the TT FPGA needs fpgas.online's.
+[ "$VERSION_CODENAME" = bookworm ] || standin
 
 echo "--- every board: fpgas-online-all-boards"
 apt-get install -qq fpgas-online-all-boards >/dev/null

@@ -141,7 +141,7 @@ HOSTS = {
 PROGRAM_CMD = {
     "arty": "openFPGALoader -b arty {bitstream}",
     "fomu": "openFPGALoader -b fomu {bitstream}",
-    "tt": "python3 ~/tt_fpga_program.py /dev/ttyACM0 {bitstream}",
+    "tt": "openFPGALoader -b tt_fpga -d /dev/ttyACM0 {bitstream}",
     # Acorn on RPi 5 (docs/hardware/acorn-pinmap.md, "Pi 5" notes):
     #  1. detach the PCIe endpoint — reconfiguring an enumerated endpoint
     #     crashes the Pi 5 (2026-08-31, pi-sw2-p47);
@@ -189,7 +189,10 @@ DESIGNS = {
     "uart": {
         "test_script": "designs/uart/host/test_uart.py",
         "boards": {
-            "arty": {"artifact": "uart-test-arty/digilent_arty.bit", "test_args": "--port /dev/ttyUSB1 --board arty"},
+            "arty": {
+                "artifact": "uart-test-arty/digilent_arty.bit",
+                "test_args": "--port /dev/ttyUSB1 --board arty",
+            },
             "netv2": {
                 "artifact": "uart-test-netv2/kosagi_netv2.bit",
                 "test_args": "--port /dev/ttyAMA0 --board netv2 --skip-banner",
@@ -229,7 +232,10 @@ DESIGNS = {
     "ddr": {
         "test_script": "designs/ddr-memory/host/test_ddr.py",
         "boards": {
-            "arty": {"artifact": "ddr-test-arty/digilent_arty.bit", "test_args": "--port /dev/ttyUSB1 --board arty"},
+            "arty": {
+                "artifact": "ddr-test-arty/digilent_arty.bit",
+                "test_args": "--port /dev/ttyUSB1 --board arty",
+            },
             "netv2": {
                 "artifact": "ddr-test-netv2/kosagi_netv2.bit",
                 "test_args": "--port /dev/ttyAMA0 --board netv2",
@@ -280,10 +286,6 @@ DESIGNS = {
                     " true"
                 ),
             },
-            "tt": {
-                "artifact": "spiflash-test-tt-fpga/tt_fpga_platform.bin",
-                "test_args": "--port /dev/ttyACM0 --board tt",
-            },
             "acorn": {
                 "artifact": "spiflash-test-acorn-cle-215plus/sqrl_acorn.bit",
                 "test_args": "--port /dev/ttyAMA0 --board acorn",
@@ -295,21 +297,24 @@ DESIGNS = {
         "test_script": "designs/pmod-loopback/host/test_pmod_loopback.py",
         "boards": {
             "arty": {
-                "artifact": "gpio-loopback-arty-a7-35t/top.bit",
+                "artifact": "gpio-loopback-arty-a7-35t/digilent_arty.bit",
                 "test_args": "--board arty",
                 "pre_test": "rmmod spidev spi_bcm2835 2>&1; true",
             },
-            "netv2": {"artifact": "gpio-loopback-netv2/top.bit", "test_args": "--board netv2"},
+            "netv2": {
+                "artifact": "gpio-loopback-netv2-a7-35t/kosagi_netv2.bit",
+                "test_args": "--board netv2",
+            },
             "fomu": {
-                "artifact": "gpio-loopback-fomu-evt/top.bin",
+                "artifact": "gpio-loopback-fomu-evt/kosagi_fomu_evt.bin",
                 "test_args": "--board fomu",
                 "pre_test": "rmmod spidev spi_bcm2835 2>&1; true",
             },
             "tt": {
-                "artifact": "gpio-loopback-tt-fpga/top.bin",
+                "artifact": "gpio-loopback-tt-fpga/tt_fpga_platform.bin",
                 "test_args": "--board tt",
                 "pre_test": "rmmod spidev spi_bcm2835 2>&1; true",
-                "program_cmd": "python3 ~/tt_fpga_program.py /dev/ttyACM0 {bitstream} --gpio-release",
+                "program_cmd": "openFPGALoader -b tt_fpga -d /dev/ttyACM0 {bitstream}",
             },
             "acorn": {
                 "artifact": "gpio-loopback-acorn-cle-215plus/sqrl_acorn.bit",
@@ -333,9 +338,9 @@ DESIGNS = {
         "test_script": "designs/pmod-pin-id/host/identify_pmod_pins.py",
         "boards": {
             "acorn": {
-                # pmod_pin_id_acorn.py calls platform.build() directly, so the
-                # bitstream is build/acorn/top.bit and CI uploads that name.
-                "artifact": "pmod-pin-id-acorn-cle-215plus/top.bit",
+                # pmod_pin_id_acorn.py builds with build_name=platform.name, so the
+                # bitstream is .../gateware/sqrl_acorn.bit and CI uploads that name.
+                "artifact": "pmod-pin-id-acorn-cle-215plus/sqrl_acorn.bit",
                 "test_args": "--board acorn",
                 # Stop the login console so the host script can read GPIO14/15,
                 # and make sure GPIO14 is a plain input: with pin-ID loaded
@@ -371,7 +376,6 @@ EXTRA_UPLOADS = {
         ("designs/acorn-pcie/host/pcie_match_mps.py", "~/pcie_match_mps.py"),
     ],
     "tt": [
-        ("designs/_host/tt_fpga_program.py", "~/tt_fpga_program.py"),
         ("designs/_host/tt_test_wrapper.py", "~/tt_test_wrapper.py"),
     ],
 }
@@ -649,9 +653,9 @@ def run_single_test(test, skip_upload=False):
         ssh_run(test["host"], test["pre_test"], timeout=30)
 
     # TT FPGA boards: RP2350 sits between RPi and FPGA.
-    # UART/spiflash: combined program + bridge + test (UART goes through RP2350).
+    # UART: combined program + bridge + test (UART goes through RP2350).
     # PMOD: program via RP2350 wrapper (handles reset/retry), then test via RPi GPIO.
-    if test["board"] == "tt" and test["test_type"] in ("uart", "spiflash"):
+    if test["board"] == "tt" and test["test_type"] == "uart":
         wrapper_cmd = "python3 ~/tt_test_wrapper.py /dev/ttyACM0 {} {}".format(
             test["remote_bitstream"], test["test_cmd"]
         )
@@ -670,7 +674,7 @@ def run_single_test(test, skip_upload=False):
     output = stdout + stderr
     # Check for successful programming indicators:
     # - openFPGALoader: prints "done 1" in FPGA status register output
-    # - tt_fpga_program.py: returns rc=0
+    # - openFPGALoader -b tt_fpga: returns rc=0 (non-zero when the load, clock or pin release failed)
     programming_ok = rc == 0 or "done 1" in output.lower()
     if not programming_ok:
         # For Fomu: DFU bootloader may have timed out. PoE-reset to

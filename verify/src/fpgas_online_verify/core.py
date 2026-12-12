@@ -115,7 +115,9 @@ def _read(path):
 
 
 def usb_devices(root=SYSFS_USB):
-    """Every USB device: {"vendor", "product", "serial", "path"}, IDs as lower-case hex strings."""
+    """Every USB device: {"vendor", "product", "serial", "path", "devnum"}, IDs as lower-case hex strings. devnum is
+    the device's number on its bus, which the kernel gives anew at every enumeration: the same path with another
+    devnum is the device having left USB and come back."""
     found = []
     root = pathlib.Path(root)
     if not root.is_dir():
@@ -124,7 +126,7 @@ def usb_devices(root=SYSFS_USB):
         vendor, product = _read(dev / "idVendor"), _read(dev / "idProduct")
         if vendor and product:  # interfaces have no IDs
             found.append({"vendor": vendor.lower(), "product": product.lower(), "serial": _read(dev / "serial"),
-                          "path": dev.name})  # fmt: skip
+                          "path": dev.name, "devnum": _read(dev / "devnum")})  # fmt: skip
     return found
 
 
@@ -151,12 +153,16 @@ def pci_devices(root=SYSFS_PCI):
 
 # -- the Pi's pins -------------------------------------------------------------------------------------------
 
-# pinctrl get: "14: a4    pn | hi // GPIO14 = TXD0", "8: op dl pd | lo // GPIO8 = output"
-PIN_RE = re.compile(r"^\s*(\d+):\s+(\w+)(?:\s+d[hl])?\s+(p[udn])\s*\|\s*(\w+|--)", re.MULTILINE)
+# pinctrl get: "14: a4    pn | hi // GPIO14 = TXD0", "8: op dl pd | lo // GPIO8 = output": the function, an
+# output's drive, the pull, the level. What the SoC cannot read back, pinctrl prints as "--": the pull on a
+# Pi 3 and every one before the BCM2711 ("4: ip    -- | hi"), and an output's drive on all but a Pi 5
+# ("8: op -- pd | lo"; "27: op -- -- | lo" on a Pi 3).
+PIN_RE = re.compile(r"^\s*(\d+):\s+(\w+)(?:\s+(?:d[hl]|--))?\s+(p[udn]|--)\s*\|\s*(\w+|--)", re.MULTILINE)
+UNREAD_PULL = "--"
 
 
 def pin_states(run, gpios):
-    """{gpio: (function, pull, level)} from pinctrl."""
+    """{gpio: (function, pull, level)} from pinctrl. The pull is UNREAD_PULL where the SoC cannot read it."""
     rc, out = run(["pinctrl", "get", ",".join(str(g) for g in gpios)], 10)
     found = {int(m[0]): (m[1], m[2], m[3]) for m in PIN_RE.findall(out)}
     if rc != 0 or set(found) != set(gpios):
@@ -166,12 +172,14 @@ def pin_states(run, gpios):
 
 def restore_pins(run, saved, exact=True):
     """Put each pin back as it was found. `exact`: an output goes back to an output at the level it had;
-    otherwise to an input. Returns the faults."""
+    otherwise to an input. A pull that could not be read is not set: it is left as it is, and nothing that
+    uses this (a JTAG scan, a pin walk) changes a pull. Returns the faults."""
     faults = []
     for gpio, (func, pull, level) in sorted(saved.items()):
-        args = [func, pull]
+        pulls = [] if pull == UNREAD_PULL else [pull]
+        args = [func, *pulls]
         if func == "op":
-            args = [func, pull, "dh" if level == "hi" else "dl"] if exact else ["ip", pull]
+            args = [func, *pulls, "dh" if level == "hi" else "dl"] if exact else ["ip", *pulls]
         try:
             rc, out = run(["pinctrl", "set", str(gpio), *args], 10)
         except Problem as p:
