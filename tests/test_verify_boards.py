@@ -1777,7 +1777,8 @@ def test_a_board_with_a_tiny_tapeout_chip_has_its_wiring_tested_and_passes_with_
     argv = run.calls[_index(run, WIRING)]
     assert argv[0] == sys.executable and argv[1].endswith(WIRING)
     assert argv[2:] == ["--port", "/dev/ttyACM0", "--controller", "rp2040", "--cabling", "asic", "--no-daemon",
-                        "--time-limit", str(tt_fpga.WIRING_TIME_LIMIT)]  # fmt: skip
+                        "--asic-project", "tt_um_factory_test", "--time-limit",
+                        str(tt_fpga.WIRING_TIME_LIMIT)]  # fmt: skip
     stop = run.calls.index(["systemctl", "stop", "fpgas-tt.service"])
     assert stop < run.calls.index(RPI_HWID_TT) < _index(run, WIRING)
     # one SDK start, before rpi-hwid asks the board; none after the wiring test (no second boot.log rewrite)
@@ -1944,8 +1945,19 @@ def test_an_rp2350_board_that_did_not_say_it_is_a_ttdbv3_is_not_wiring_tested_an
         assert done["result"] == "error" and "pin map is the TTDBv3's" in done["reason"], board
     assert run.calls == []
     for board in ("TTDBv3", "TTDBv3 [3.2]"):
-        assert TT.script_values({"mcu": "RP2350", "demoboard": board}) == {"controller": "rp2350"}
-    assert TT.script_values({"mcu": "RP2040", "demoboard": None}) == {"controller": "rp2040"}
+        assert TT.script_values({"mcu": "RP2350", "demoboard": board}) == {
+            "controller": "rp2350", "asic_project": "tt_um_factory_test"}  # fmt: skip
+    assert TT.script_values({"mcu": "RP2040", "demoboard": None})["controller"] == "rp2040"
+
+
+@pytest.mark.parametrize("shuttle,project", [("tt03p5", "tt_um_test"), ("tt04", "tt_um_factory_test"),
+                                             ("tt08", "tt_um_factory_test")])  # fmt: skip
+def test_the_wiring_test_is_told_the_shuttles_loopback_project(shuttle, project):
+    """TT03p5 has no tt_um_factory_test; its tt_um_test is the same logic under another name."""
+    run = Runner([_wiring_said(0, "ok")])
+    TT.run_script_test("wiring", _host(TT), run, {"mcu": "RP2040", "shuttle": shuttle})
+    argv = next(c for c in run.calls if any("tt_pmod_wiring.py" in str(a) for a in c))
+    assert argv[argv.index("--asic-project") + 1] == project
 
 
 @pytest.mark.parametrize("found", [TT_FOUND, {**TT_FOUND, "pi_hat": "Pmod HAT Adaptor"}])
@@ -2061,7 +2073,7 @@ def test_the_two_dies_that_say_ttgf0p2_are_told_apart_by_the_rom_commit(tmp_path
     assert gated["tests"][0]["reason"] == "no SDK release is recorded as supporting a ttgf0p2-powergate chip"
     for commit in ("12345678", None):
         other = check(commit)
-        assert other["result"] == "fail" and "tinytapeout_die" not in other["identity"]
+        assert other["result"] == "fail" and other["identity"]["tinytapeout_die"] == "ttgf0p2-unknown"
         assert other["tests"][0]["reason"] == (
             f"the chip's ROM says ttgf0p2, the name of 2 different dies, and its commit is {commit or 'not given'}, "
             "which is neither 7416232b (ttgf0p2) nor ff701baa (ttgf0p2-powergate)")  # fmt: skip
