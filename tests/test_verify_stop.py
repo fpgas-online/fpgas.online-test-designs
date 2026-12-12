@@ -390,3 +390,9 @@ def test_a_program_killed_by_the_same_stop_is_not_taken_for_one_that_failed(call
     with _stops():
         call(["sh", "-c", "kill -TERM $PPID; kill -TERM $$"], 5)
         raise AssertionError("the check went on")
+
+
+def test_a_caller_may_say_itself_what_becomes_of_bytes_that_are_not_text():
+    assert core.run(["printf", r"\377"], 5) == (0, "\ufffd")
+    assert core.run(["printf", r"\377"], 5, errors="replace") == (0, "\ufffd")
+    assert core.run(["printf", r"\377"], 5, errors="backslashreplace") == (0, r"\xff")

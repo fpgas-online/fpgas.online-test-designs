@@ -192,9 +192,10 @@ def finish(child, argv, timeout=None):
 def run(argv, timeout, **kw):
     """Run argv, returning (returncode, combined output). A missing program or a timeout is a Problem."""
     argv = [str(a) for a in argv]
+    kw = {"text": True, "errors": "replace", **kw}
     stop_if_asked()
     try:
-        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, errors="replace", **kw)
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kw)
     except FileNotFoundError:
         raise Problem("error", f"{argv[0]} is not installed") from None
     with p:
