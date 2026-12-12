@@ -602,10 +602,19 @@ def test_the_waits_are_longer_than_the_datasheets_longest_times():
 
 
 def test_a_pi_that_stalls_past_the_limit_asks_the_flash_once_more_before_it_gives_up(bus, chip, monkeypatch):
-    times = iter([0, 0])  # the deadline is set, the first look is in time and finds it busy; then the Pi stalls
-    monkeypatch.setattr(sf.time, "monotonic", lambda: next(times, 1000))
+    """The stall comes between the flash's answer "busy" and the look at the clock."""
+    now = [0]
+    monkeypatch.setattr(sf.time, "monotonic", lambda: now[0])
     chip.then = {(0x21, 0): lambda: setattr(chip, "busy_polls", 1)}
     flash = sf.Flash(bus, allow_write=True)
+    real = flash._status
+
+    def stalls():
+        status = real()
+        now[0] = 1000
+        return status
+
+    monkeypatch.setattr(flash, "_status", stalls)
     flash._write_op([0x21, 0, 0, 0, 0], "erase at 0x0", sf.ERASE_TIMEOUT)
     assert chip.erases == [(0x21, 0)]
 
@@ -936,6 +945,16 @@ def test_a_link_lost_before_the_restore_is_no_blank_slot(bus, restore, monkeypat
     _when(monkeypatch, "before", lambda: setattr(bus, "lost", True))
     status, out = restore()
     assert status == 1 and "\nbefore, " not in out and out.endswith("nothing on the card was changed\nRESULT: FAIL\n")
+
+
+def test_a_port_that_fails_before_the_first_erase_is_a_plain_failure(chip, restore, monkeypatch):
+    def fail(*args):
+        raise OSError("the UART port is gone")
+
+    monkeypatch.setattr(sf.Flash, "_replace", fail)
+    status, out = restore()
+    assert status == 1 and chip.erases == []
+    assert out.endswith("error: the UART port is gone\nnothing on the card was changed\nRESULT: FAIL\n")
 
 
 def test_a_stop_after_the_restore_says_that_it_is_complete(chip, restore, monkeypatch):

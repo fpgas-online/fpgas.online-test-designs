@@ -519,14 +519,16 @@ what the `error:` line says. If it says `THE FLASH IS INCOMPLETE`, **leave the p
 FPGA, and it is what writes the flash. Run the same command again; it starts from the beginning. Do the same if your
 ssh connection dropped.
 
-If it says `the flash does not answer`, or the card is gone from `lspci`, load our design over JTAG (step 1 of the
-conversion above), then run the same command again.
+If it says `The restore itself is complete`, it is, whatever the `error:` line says: go on with step 4.
 
-If it says `The restore itself is complete`, it is: go on with step 4.
+Otherwise, if it says `the flash does not answer`, or the card is gone from `lspci`, load our design over JTAG (step 1 of
+the conversion above), then run the same command again.
 
 **If it fails again**, keep the power on and put our own two images back instead: step 3 of the conversion above, without
 its `BACKUP_SHA256` lines (for a CLE-101, with that card's files and `0x03631093`). If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
-restore can wait. If they fail too, the flash itself is at fault: leave the power on and ask the card's owner.
+restore can wait. If that step prints nothing, or `the flash does not answer`, our design is not running or its PCIe link
+is lost: load it over JTAG first (step 1 of the conversion), then repeat. If the writes still fail, leave the power on and
+ask the card's owner.
 
 If the power was lost, what the card starts depends on how far the restore had got. It replaces the flash in this
 order, and reads each part back before it erases the next:

@@ -771,7 +771,7 @@ def _run(args, flash):
                     raise FlashError(f"verify failed at {bad:#x}")
                 print(f"{len(data)} bytes at {args.addr:#x} match {args.file}")
         print("RESULT: PASS")
-    except (FlashError, Stopped) as e:
+    except (FlashError, Stopped, OSError) as e:  # OSError: the UART port, or a file that cannot be written
         print(f"error: {e}")
         if args.command == "restore" and not flash.changed:
             print("nothing on the card was changed")
