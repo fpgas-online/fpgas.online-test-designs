@@ -12,7 +12,7 @@ import pathlib
 import re
 import subprocess
 
-from fpgas_online_verify import checks, conclusion, runner
+from fpgas_online_verify import checks, conclusion, core, runner
 from fpgas_online_verify.boards import tt_fpga
 from fpgas_online_verify.boards.acorn import check, links, setup, suite
 
@@ -230,7 +230,7 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         tt_fpga.sdk_check("tt-asic", {"chip": "asic", "shuttle": "ttgf0p2", "commit": "deadbeef"})[1],
         "wiring fail: the readings were not steady, so the wiring is not known to be right: GPIO5 …",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",
-        runner.STOPPED,
+        core.STOPPED,
         "GPIO8 was left op, not an input",
         "the JTAG pins' state could not be read, so it could not be put back: pinctrl is not installed",
         "the NeTV2's JTAG was not scanned: the state of its pins could not be read, so it could not be put back: x",

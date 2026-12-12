@@ -35,7 +35,18 @@ import sys
 
 from . import config, identity, runner
 from .board import installed
-from .core import BUSY, Busy, Problem, hold_lock, pci_devices, sigterm_exits, usb_devices
+from .core import (
+    BUSY,
+    Busy,
+    Problem,
+    Terminated,
+    hold_lock,
+    pci_devices,
+    sigterm_exits,
+    stop_if_asked,
+    stop_report,
+    usb_devices,
+)
 
 ENV = "FPGAS_VERIFY_IDENTITY"
 LOCK_WAIT = 30  # seconds --identify waits for a board's lock before it says the board is busy
@@ -252,6 +263,7 @@ def read(options, boards=None, usb=None, pci=None):
             if not (said or (locks.skipped and p.result == "missing")):  # "none found": said by the busy board
                 gaps.append(f"{p.result}: {p.reason}")
         for (board, host, found), key in zip(targets, runner._keys(targets)):
+            stop_if_asked(again=True)
             why = {}
             # configured as in runner.verify: the Acorn reads a card it cannot name by its IDs only then (#155)
             board_options = {**{k: v for k, v in options.items() if k != "event"}, "board_key": key,
@@ -294,7 +306,11 @@ def read(options, boards=None, usb=None, pci=None):
 
 def run(options, prog="fpgas-verify", boards=None):
     """Print the document; 0 if every board's identity is whole, 1 otherwise (and say why on stderr)."""
-    doc, gaps = read(options, boards)
+    try:
+        doc, gaps = read(options, boards)
+    except Terminated as stopped:
+        print(f"{prog} --identify: {stop_report(stopped)}", file=sys.stderr)
+        raise
     sys.stdout.write(dumps(doc))
     for gap in gaps:
         print(f"{prog} --identify: {gap}", file=sys.stderr)

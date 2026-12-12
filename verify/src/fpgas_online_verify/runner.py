@@ -37,8 +37,11 @@ from .core import (
     publish,
     sigterm_exits,
     stop_asked,
-    stop_faults,
     stop_if_asked,
+    stop_if_hidden,
+    stop_report,
+    test_ends,
+    test_starts,
     uninterrupted,
     usb_devices,
     worst,
@@ -541,18 +544,14 @@ def write(report, where):
 NO_FILE = f"no file says `{config.PUBLISH} = on` (the fpgas.online Pi root has {config.ADMIN_DIR}/fleet.ini)"
 
 
-STOPPED = "the check was stopped (SIGTERM) before it finished"
-
-
-def _following(event, during):
-    """event, and `during` kept to the test that runs now, for the report of a check that is stopped."""
+def _following(event):
+    """event, and core told which test runs. (The Acorn tells it by itself too: it holds events back for a while.)"""
 
     def follow(stage, details):
         if stage == "fpga-test-started":
-            stop_if_asked(again=True)
-            during[:] = [f"in the {details.get('board', 'board')}'s {details['test']} test"]
+            test_starts(details.get("board", "board"), details["test"])
         elif stage == "fpga-test-finished":
-            during.clear()
+            test_ends(details.get("board", "board"), details["test"])
         event(stage, details)
 
     return follow
@@ -594,7 +593,6 @@ def _run(options, prog):
     # The services the checks stop are started here, after the report is written: one that reads the report
     # when it starts (the TT site's bridge) must find this run's, not the one before.
     stopped = []
-    during = []  # the test that runs: " in the netv2's ddr test"
     options = {**options, "restart_later": stopped}
     to_stdout, stopped_by = kept_in == "-", None
     not_started = None
@@ -603,21 +601,19 @@ def _run(options, prog):
             event = options.get("event") or _quiet
             if publishing:
                 # The site hears the check has started, and says the board is being verified until the result follows.
-                with uninterrupted():
-                    working = publish("fpga-verifying", {"started_at": _now()}, prog=prog, timeout=EVENT_TIMEOUT)
+                working = publish("fpga-verifying", {"started_at": _now()}, prog=prog, timeout=EVENT_TIMEOUT)
                 event = _Progress(prog, working)
-            options["event"] = _following(event, during)
+            options["event"] = _following(event)
             if unreadable:
                 report = {"schema_version": SCHEMA_VERSION, "result": unreadable.result, "checked_at": _now(),
                           "boards": [], "reason": unreadable.reason}  # fmt: skip
             else:
                 report = verify(options)
-            stop_if_asked(again=True)
+            stop_if_hidden()  # one that came after the last test leaves the result as it is
         except (Exception, Terminated) as e:  # whatever went wrong, the site still hears a result, and why
             why = f"fpgas-verify crashed: {type(e).__name__}: {e}"
-            if stop_asked():  # an error then is the putting back's, or the stopped program's
-                stopped_by = 128 + signal.SIGTERM
-                why = "; ".join([", ".join([STOPPED, *during]), *stop_faults()])
+            if stop_asked():
+                stopped_by, why = 128 + signal.SIGTERM, stop_report(e)
             report = {"schema_version": SCHEMA_VERSION, "result": "error", "checked_at": _now(), "boards": [],
                       "reason": why}  # fmt: skip
         # The result is there: it is written and sent, even if a stop comes now.
