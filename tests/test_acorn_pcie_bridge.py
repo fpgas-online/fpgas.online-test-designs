@@ -256,7 +256,9 @@ def test_a_check_that_crashes_after_the_bind_still_says_it(check, monkeypatch, t
     assert json.loads(out.read_text())["recovery"] == [SAID]
 
 
-@pytest.mark.parametrize("log", [UP, OTHER, Problem("error", "dmesg is not installed"), "x" * 5000])
+@pytest.mark.parametrize(
+    "log", [UP, OTHER, Problem("fail", "dmesg did not finish within 10 s: " + "x" * 500), "x" * 5000]
+)
 def test_each_sentence_fits_an_event_value(tmp_path, log):
     """The site keeps 300 characters of a value (checks.py)."""
     kernel = Kernel(tmp_path, log, rc=1 if log == "x" * 5000 else 0, answers=False)

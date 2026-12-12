@@ -34,7 +34,7 @@ def kernel_log(run=run):
     """The kernel log's text. A log that cannot be read is a Problem, never an empty one."""
     rc, log = run(["dmesg"], 10, errors="replace")
     if rc != 0:
-        raise Problem("error", f"dmesg exited {rc}: {log.strip()[-80:]}")
+        raise Problem("error", f"dmesg exited {rc}: {log.strip()}")
     return log
 
 
@@ -65,7 +65,7 @@ def recover(model, run=run, root=PLATFORM, bind=write_bind):
     try:
         log, unread = kernel_log(run), None
     except Problem as p:
-        log, unread = "", p.reason
+        log, unread = "", p.reason[:120]  # a sentence fits an event value (checks.fit)
     out = []
     for name in names:
         links = re.findall(LINK_RE.format(re.escape(name)), log)
