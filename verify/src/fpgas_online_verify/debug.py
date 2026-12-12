@@ -16,10 +16,10 @@ identification (a PMOD HAT) and Ethernet (a USB Ethernet adapter).
 import contextlib
 import json
 import subprocess
-import sys
 
 from . import bitstreams, identify, runner
 from .core import Problem, hold_lock, pci_devices, usb_devices
+from .core import run as run_command
 from .testbench import TestBoard
 
 
@@ -35,29 +35,37 @@ def _live(argv):
 
 def _load(board, argv):
     """A load, its output shown as it comes, judged as the boot check judges it: a load that exits 0 but did not
-    configure (board.load_failure) is exit 1, with the reason."""
+    configure (board.load_failure) is exit 1, with the reason. So is one after which the Pi's own JTAG pins (the
+    NeTV2's) could not be put back."""
     argv = [str(a) for a in argv]
     print("$ " + " ".join(argv), flush=True)
+    said, faults = [], []
+    with board.jtag_driven(run_command, faults):
+        rc = _live_load(argv, said)
+    why = board.load_failure(argv, "".join(said)) if rc == 0 else None
+    if why:
+        print(f"loading it failed: {why}", flush=True)
+    for fault in faults:
+        print(fault, flush=True)
+    return rc or (1 if why or faults else 0)
+
+
+def _live_load(argv, said):
+    """Run the load, its output shown as it comes and kept in `said`. Its exit status, 127 if not installed."""
     try:
         p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     except FileNotFoundError:
         print(f"{argv[0]} is not installed", flush=True)
         return 127
-    said = []
     try:
         for line in p.stdout:
             print(line, end="", flush=True)
             said.append(line)
-        rc = p.wait()
+        return p.wait()
     finally:  # interrupted: the load does not run on while the board's services are started again
         if p.poll() is None:
             p.terminate()
             p.wait()
-    why = board.load_failure(argv, "".join(said)) if rc == 0 else None
-    if why:
-        print(f"loading it failed: {why}", flush=True)
-        return 1
-    return rc
 
 
 def _find(board, host):
@@ -142,10 +150,6 @@ def _program(board, host, args, bitstream, then_test):
         if not then_test:
             return _load(board, board.program_argv(bitstream, host, args.test))
         return _live([*board.test_argv(args.test, host, bitstream), *args.extra])
-    if then_test and board.tests[args.test].get("listen"):  # the test listens first: see listen.py
-        test = [*board.test_argv(args.test, host, bitstream), *args.extra]
-        return _live([sys.executable, "-m", "fpgas_online_verify.listen", host["port"], str(len(test)), *test,
-                      *board.program_argv(bitstream, host, args.test)])  # fmt: skip
     rc = _load(board, board.program_argv(bitstream, host, args.test))
     left = board.left_by_load(args.test)
     if left:  # the boot check calls this an error too (Fomu.run_test): no test on top of it

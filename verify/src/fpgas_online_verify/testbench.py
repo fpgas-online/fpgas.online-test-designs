@@ -22,7 +22,6 @@ programmer and its tests; `tests` maps a test to:
   verify        True if the boot check runs it; the others need extra wiring (fpgas-<board>-debug runs them)
   pre           commands to run first (each may fail)
   runner        "tt-bridge": the script runs through the TT board's RP2350, which also loads the design
-  listen        True if the script must have the UART open before the design starts (listen.py)
   says          a prefix: when the script fails, its last line starting with it is the reason (else "the test
                 exited N"), and an exit of 2 under it is an error (it could not read), not a fail
 """
@@ -55,8 +54,6 @@ JEDEC_RE = re.compile(r"JEDEC ID: 0x([0-9A-Fa-f]{2}) 0x([0-9A-Fa-f]{2}) 0x([0-9A
 
 # openFPGALoader's last line after loading a 7-series FPGA over JTAG: "ir: 1 isc_done 1 isc_ena 0 init 1 done 1".
 DONE_RE = re.compile(r"^ir: [0-9a-f]+ isc_done [01] isc_ena [01] init [01] done ([01])\s*$", re.M)
-# listen.py's line when the programmer exited non-zero.
-LISTEN_LOAD_FAILED = re.compile(r"^loading the design failed \(exit (\d+)\)$", re.M)
 
 
 class TestBoard(Board):
@@ -120,9 +117,32 @@ class TestBoard(Board):
 
     @contextlib.contextmanager
     def jtag_driven(self, runner, faults):
-        """Held around a JTAG read that drives the Pi's own pins (the NeTV2's), so they are put back afterwards;
-        what goes wrong putting them back is added to `faults`. A board on USB drives none of the Pi's pins."""
+        """Held around anything over JTAG that drives the Pi's own pins (the NeTV2's), so they are put back
+        afterwards; what goes wrong putting them back is added to `faults`. A board on USB drives none of the Pi's
+        pins."""
         yield
+
+    def over_jtag(self, runner, argv, timeout, load=False):
+        """runner(argv, timeout) for a load (`load`) or a read over the board's JTAG, the Pi's pins put back after
+        it. A Problem when they could not be, since the board's lines would stay driven: it says first what went
+        wrong with the command itself, if anything did."""
+        faults, why, failed, rc, text = [], None, None, 0, ""
+        with self.jtag_driven(runner, faults):
+            try:
+                rc, text = runner(argv, timeout)
+            except Problem as p:
+                failed = p
+        if not faults:
+            if failed:
+                raise failed
+            return rc, text
+        if failed:
+            why = failed.reason
+        elif rc != 0:
+            why = f"{argv[0]} failed (exit {rc}): {' '.join(tail(text, 3))}"
+        elif load:
+            why = self.load_failure(argv, text)
+        raise Problem("error", (f"{why}; after it: " if why else f"after {argv[0]}: ") + "; ".join(faults))
 
     flash_region: ClassVar[dict] = {}  # variant -> bytes of flash holding the boot image (a whole .bit for that part)
     flash_note = ""  # when there is no readback: why the flash is not part of the state
@@ -244,32 +264,16 @@ class TestBoard(Board):
             for step in self.pre_steps(test, host):
                 with contextlib.suppress(Problem):
                     runner(step, 30)
-            if t.get("listen"):  # the test must be listening before the design starts: listen.py
-                test_argv = self.test_argv(test, host, bitstream)
+            if t.get("runner") != "tt-bridge":  # the bridge loads the design itself
                 program = self.program_argv(bitstream, host, test)
-                argv = [sys.executable, "-m", "fpgas_online_verify.listen", host["port"], str(len(test_argv)),
-                        *test_argv, *program]  # fmt: skip
-                rc, text = runner(argv, PROGRAM_TIMEOUT + TEST_TIMEOUT + 60)  # more than listen.py allows itself
-                # listen.py says a programmer that exited non-zero in its own words; otherwise the load is judged
-                # by its output, which listen.py passes on (the test may pass on stale output: the load says first)
-                failed = LISTEN_LOAD_FAILED.search(text)
-                if failed:
-                    return {**out, "result": "fail", "reason": f"loading it failed (exit {failed[1]})",
+                rc, text = self.over_jtag(runner, program, PROGRAM_TIMEOUT, load=True)
+                if rc != 0:
+                    return {**out, "result": "fail", "reason": f"loading it failed (exit {rc})",
                             "output": tail(text)}  # fmt: skip
                 why = self.load_failure(program, text)
                 if why:
                     return {**out, "result": "fail", "reason": f"loading it failed: {why}", "output": tail(text)}
-            else:
-                if t.get("runner") != "tt-bridge":  # the bridge loads the design itself
-                    program = self.program_argv(bitstream, host, test)
-                    rc, text = runner(program, PROGRAM_TIMEOUT)
-                    if rc != 0:
-                        return {**out, "result": "fail", "reason": f"loading it failed (exit {rc})",
-                                "output": tail(text)}  # fmt: skip
-                    why = self.load_failure(program, text)
-                    if why:
-                        return {**out, "result": "fail", "reason": f"loading it failed: {why}", "output": tail(text)}
-                rc, text = runner(self.test_argv(test, host, bitstream), TEST_TIMEOUT)
+            rc, text = runner(self.test_argv(test, host, bitstream), TEST_TIMEOUT)
         except Problem as p:
             return {**out, "result": p.result, "reason": p.reason}
         return {**out, **self.judged(t, rc, text)}
@@ -452,7 +456,7 @@ class TestBoard(Board):
             argv = self.flash_dump_argv(host, variant, size, out) if size else None
             if argv is None:
                 return None
-            rc, text = runner(argv, DUMP_TIMEOUT)
+            rc, text = self.over_jtag(runner, argv, DUMP_TIMEOUT)
             try:
                 with open(out, "rb") as f:
                     data = f.read()
@@ -569,7 +573,7 @@ class TestBoard(Board):
             entry = bitstreams.entry_for(manifest, spec["artifact"], self.bitstreams_package)
             bitstream = bitstreams.checked(images, entry)[0]
             argv = self.program_argv(bitstream, host, None)
-            rc, text = runner(argv, PROGRAM_TIMEOUT)
+            rc, text = self.over_jtag(runner, argv, PROGRAM_TIMEOUT, load=True)
         except Problem as p:
             return None, p.reason
         if rc != 0:

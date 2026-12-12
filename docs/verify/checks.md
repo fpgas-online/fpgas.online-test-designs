@@ -130,7 +130,14 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
-| `fail`: `flash fail: JEDEC ID mismatch -- expected 0xEF 0x70 0x18, got …` (Fomu) | the test design read another flash than the EVT's W25Q128JV over the FPGA's own SPI pins, while `header` read `ef7018` over the Pi's: the FPGA's path to its flash is faulty |
+| `fail`: `flash fail: the ID is …, not the ef7018 expected for the Fomu EVT` | the test design read another flash than the EVT's W25Q128JV over the FPGA's own SPI pins, while `header` read `ef7018` over the Pi's: the FPGA's path to its flash is faulty |
+| `uart fail: no BIOS prompt within 30 s: nothing on the UART answers …`, `flash fail: no BIOS prompt within 30 s: …` | the design loaded and does not answer on the UART. If only `flash` says so, look at that design. If `uart` says so too, look at the board's UART wires to the Pi. The Arty's UART and JTAG are in one USB cable, and its design was just loaded through it: there, look for a second USB serial adapter that took the port's name |
+| `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
+| `flash fail: the ID is …: no flash answered; …` | the design runs, and nothing answered it on the flash's pins: the flash is faulty or has no power, or the FPGA's path to it is broken |
+| `flash fail: … the ID read again is …, not …` | two readings a moment apart differ: the path between the FPGA and its flash is unreliable |
+| `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came |
+| `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -141,8 +148,8 @@ Group on the dashboards: `memory`.
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
 | Sqrl Acorn | every | the DRAM self-test over the whole DRAM: no errors, bandwidth at least the variant's minimum | the BIOS console read out (it lets the BIOS finish DRAM set-up, #47), then the DRAM BIST over the whole DRAM, two passes ([`bist.py`](../../verify/src/fpgas_online_verify/boards/acorn/bist.py)): no errors, and write and read bandwidth at least the variant's minimum ([`expected.toml`](../../docs/wiring/acorn/expected.toml)) |
-| Digilent Arty A7 | `a7-35` | the LiteX BIOS calibrates the DDR3 and its memory test passes | loads its test design, then runs [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) |
-| Kosagi NeTV2 | `a7-35`, `a7-100` | the LiteX BIOS calibrates the DDR3 and its memory test passes | loads its test design, then runs [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) |
+| Digilent Arty A7 | `a7-35` | the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass | loads its test design, then runs [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) |
+| Kosagi NeTV2 | `a7-35`, `a7-100` | the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass | loads its test design, then runs [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) |
 
 Not for:
 
@@ -153,7 +160,18 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
-| `fail`: `ddr fail: DRAM write … MB/s, below the … MB/s expected` / `ddr fail: … words wrong in the … half` | the DRAM is slow or broken; `selftest.py` shows more |
+| `ddr fail: no BIOS prompt within 60 s: …` (Arty, NeTV2) | the design loaded and its BIOS did not answer on the UART. If the `uart` test failed too, look at the UART's wires |
+| `ddr fail: … read leveling found no window on m<n>` (Arty, NeTV2) | byte lane `<n>` of the DDR3 could not be calibrated: on every lane, suspect the bitstream first (NeTV2 builds from before [#57](https://github.com/fpgas-online/fpgas.online-test-designs/pull/57) failed this way); on one lane, that chip or its lines |
+| `ddr fail: … Memtest KO (… errors …)` (Arty, NeTV2) | the memory read back wrong. Each count is wrong words of words tested: first the data bus, then the address lines, then the data. If read leveling failed too, start there. Otherwise load the design again: if it fails again, the DDR3 chips or their solder are faulty |
+| `ddr fail: the design on the UART is '…', not the DDR Test SoC for the …` (Arty, NeTV2) | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `ddr fail: … read leveling reported <n> byte lanes; the … has <m>`, `no read leveling result` or `less than 1/32 of the DRAM` (Arty, NeTV2) | the design is not the one this test was written for: update the `-bitstreams` and `-verify` packages together |
+| `ddr fail: … no memtest verdict` (Arty, NeTV2) | the BIOS's memory test stopped without a result, as it does when the memory does not respond at all. The BIOS's own lines are in the test's output: `fpgas-<board>-debug test ddr`. Treat it as a faulty memory, unless loading the design again clears it |
+| `ddr fail: … did not return to the prompt within … s` or `the test had run for 270 s` (Arty, NeTV2) | the design stopped answering, or lost a character, while the memory was tested. Run it again; if it repeats, suspect the memory, or the UART if `uart` fails too |
+| `ddr error: cannot open …`, `the UART failed …` or `did not finish within 285 s` (Arty, NeTV2) | the Pi could not use the serial port, so nothing is known about the memory. Something else may have the port open, or the Arty's USB cable may be loose |
+| `ddr error: the test itself failed: …` (Arty, NeTV2) | a fault in the test script, not in the board: report it with the test's output |
+| `ddr fail: … the design has … MiB of DRAM; the … has … MiB` (Arty, NeTV2) | the installed bitstream was built for another memory. On a NeTV2, 1024 MiB means a bitstream from before the fix of [#91](https://github.com/fpgas-online/fpgas.online-test-designs/issues/91): update `fpgas-online-netv2-bitstreams` |
+| `ddr fail: … address test: … holds the word written to …` (Arty, NeTV2) | two addresses reach one memory cell: an address line is broken or shorted, or the bitstream was built for a larger memory (the size reason is then there too) |
+| `fail`: `ddr fail: DRAM write … MB/s, below the … MB/s expected` / `ddr fail: … words wrong in the … half` (Acorn) | the DRAM is slow or broken; `selftest.py` shows more |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -271,7 +289,7 @@ Group on the dashboards: `peripherals`.
 
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
-| Digilent Arty A7 | `a7-35` | the UART test design's BIOS banner arrives and printable text echoes back | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
+| Digilent Arty A7 | `a7-35` | the UART test design answers at its prompt and every printable character echoes back | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
 | Fomu EVT | `evt` | a design loaded over DFU echoes printable text back over the header's UART | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
 | Kosagi NeTV2 | `a7-35`, `a7-100` | printable text sent to the UART test design echoes back over the header's UART | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
 | TT FPGA Demo Board | `tt-fpga` | printable text through the RP2350's bridge to the UART test design echoes back | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
@@ -287,6 +305,12 @@ When it fails:
 | It says | Meaning, and what to do |
 |---|---|
 | `fail`: `uart fail: the reset back into foboot before it: foboot (1209:5bf0) did not come back on USB…`, or the same for `flash` (Fomu) | the design loaded before it ran, but the reset through the header after that design did not bring foboot back, so this test's design was not loaded. Look at the Fomu's USB path, as for `foboot fail` |
+| `uart fail: no BIOS prompt within 30 s: nothing on the UART answers …`, `flash fail: no BIOS prompt within 30 s: …` | the design loaded and does not answer on the UART. If only `flash` says so, look at that design. If `uart` says so too, look at the board's UART wires to the Pi. The Arty's UART and JTAG are in one USB cable, and its design was just loaded through it: there, look for a second USB serial adapter that took the port's name |
+| `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `uart fail: echo: … bytes did not come back: 0x… came back as …` | the UART works but loses or changes characters. A few wrong ones: a bad contact. Many, each the character before it: one character too many arrived, and every later one is one behind |
+| `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
+| `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came |
+| `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -307,7 +331,20 @@ Not for:
 
 When it fails:
 
-Common failures lists no message of this check's own. Under the failed test, the check's summary shows the last lines its test printed, which say what went wrong; `fpgas-<board>-debug test <check>` shows all of them.
+| It says | Meaning, and what to do |
+|---|---|
+| `ethernet fail: no BIOS prompt within 60 s: …` (Arty) | the Ethernet test design loaded and does not answer on the UART: see whether `uart` passed. The network was not tried |
+| `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
+| `ethernet fail: no USB Ethernet adapter free for the test …` (Arty) | the test needs a USB Ethernet adapter on the Pi, cabled to the board's RJ45. None is there, or the one there carries the Pi's own network |
+| `ethernet fail: no link on … after 60 s, …` (Arty) | the adapter and the board see no cable between them: check the cable at both ends, then try another cable and another adapter. If there is still no link, the board's Ethernet is faulty |
+| `ethernet fail: … no ARP reply from 192.168.1.50 …`, `ethernet fail: … pings answered …` (Arty) | the link is up and the design does not answer, or answers too few pings. Follow the cable from the Pi's USB adapter: it must go to this board's RJ45, not to a switch or another board. Then try another cable and another adapter. If it still fails, the board's Ethernet is faulty. The LiteX BIOS misses some pings on a good board, so the test allows for that |
+| `ethernet fail: … ARP replies came from …, not 10:e2:d5:00:00:00` (Arty) | something other than this design answered for its address: the adapter is cabled to a network or to another device, not straight to this board's RJ45 |
+| `ethernet fail: more than one free USB Ethernet adapter …` (Arty) | the test cannot tell which adapter is cabled to the board: unplug the others. By hand, `--interface` names one |
+| `ethernet error: could not configure …`, `ethernet error: could not run: …` (Arty) | a tool on the Pi failed (`ip`, `arping` or `ping`), so nothing is known about the board's Ethernet |
+| `ethernet error: not running as root` (Arty) | the test sets the adapter's address and sends ARP, which need root: run it with `sudo` |
+| `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came |
+| `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 

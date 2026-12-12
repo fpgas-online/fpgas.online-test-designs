@@ -18,10 +18,10 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 | Test | Host script | Passes when |
 |---|---|---|
 | `jtag` | (no host script) | Arty and NeTV2: the JTAG IDCODE is the variant's part and the device DNA reads and is neither all zeros nor all ones. It runs on every check of these two, also when single tests are asked for with `--test`. (The Acorn's `jtag` is on [What an Acorn check tests](acorn.md#acorn).) |
-| `uart` | [`test_uart.py`](../../designs/uart/host/test_uart.py) | the LiteX BIOS banner arrives (Arty only) and printable ASCII echoes back |
-| `ddr` | [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) | the BIOS reports DRAM calibration and `Memtest OK` |
-| `flash` | [`test_spiflash.py`](../../designs/spi-flash-id/host/test_spiflash.py) | the design reads the flash's JEDEC ID and prints `SPI_FLASH_TEST: PASS` |
-| `ethernet` | [`test_ethernet.py`](../../designs/ethernet-test/host/test_ethernet.py) | the design answers ARP and ping through the Pi's USB Ethernet adapter (192.168.1.100/24 on that adapter only) |
+| `uart` | [`test_uart.py`](../../designs/uart/host/test_uart.py) | the design answers at its prompt, says it is the UART test design for this board, and echoes every printable ASCII character back |
+| `ddr` | [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) | asked at the BIOS prompt: the design's DRAM is the board's size, every byte lane finds a read window, the BIOS's memory tests pass, and each address bit reaches its own cell. [What it runs](../../designs/ddr-memory/README.md#testing) |
+| `flash` | [`test_spiflash.py`](../../designs/spi-flash-id/host/test_spiflash.py) | the design says it is the SPI flash design for this board and reads the flash's JEDEC ID twice, the same both times and not all `00` or all `ff` (on the Fomu: `ef7018`) |
+| `ethernet` | [`test_ethernet.py`](../../designs/ethernet-test/host/test_ethernet.py) | the design says it is the Ethernet design for this board, and answers ARP (from its own MAC) and ping through the Pi's USB Ethernet adapter (192.168.1.100/24 on that adapter only) |
 | `wiring` | [`identify_pmod_pins.py`](../../designs/pmod-pin-id/host/identify_pmod_pins.py) | each Pmod HAT GPIO the test covers receives the FPGA ball name the expected cabling puts there. TT FPGA: all 24 signal wires of the three ribbons, each on its own (the six that share three Pi pins send in turns). Arty: 18 of 24 (not the six on the shared pins). The test's last lines say which. Each scanned pin gets its function back only if that function listens. A pin whose function drives (UART TX, SPI, I2C) stays an input, with a line that gives the command to set it back once the FPGA is reset |
 | `pmod` | [`test_pmod_loopback.py`](../../designs/pmod-loopback/host/test_pmod_loopback.py) | the loopback wiring reads back; `-debug` only |
 

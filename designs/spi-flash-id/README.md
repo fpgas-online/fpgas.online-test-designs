@@ -26,8 +26,30 @@ uv run python designs/spi-flash-id/gateware/spiflash_soc_arty.py --toolchain ope
 ## Testing
 
 ```sh
-uv run python designs/spi-flash-id/host/test_spiflash.py --port /dev/ttyUSB1
+uv run python designs/spi-flash-id/host/test_spiflash.py --port /dev/ttyUSB1                 # Arty
+uv run python designs/spi-flash-id/host/test_spiflash.py --port /dev/ttyAMA0 --board netv2
 ```
+
+The firmware (`designs/_shared/ice40_firmware.py`, on every board) reads the ID when the design starts,
+prints it and the `litex> ` prompt, then waits. A newline on the UART makes it read the flash again. The
+test does not use the reading printed at start. It runs:
+
+| Step | Checked |
+|------|---------|
+| a newline | the `litex> ` prompt comes back: the firmware is there and answers |
+| `ident`, twice | each makes the firmware send `0x9F` to the flash again. The ident is the SPI flash test design for this board; the ID's manufacturer byte is not `00` or `ff`; the firmware's verdict is PASS; both readings agree; the ID is the board's known one (the Fomu EVT's `ef7018`) or the `--expected-jedec` given |
+
+Its last line is the result for `fpgas-verify`:
+
+```text
+RESULT_JSON {"test": "spiflash", "board": "netv2", "result": "pass", "ident": "...", "commands": ["read", "read"],
+             "rdid": "c22017", "manufacturer": "Macronix (MXIC)", "capacity_bytes": 8388608}
+```
+
+A failure adds `"reason"`. `capacity_bytes` is given only where the ID's third byte is the size's log2. A
+port that cannot be opened, or that fails during the test, is an `error` with that `reason`, and the
+script exits 2. Load the design before starting the script: a design still running from before
+would answer instead. `--timeout` is how long it waits for the prompt.
 
 ## Key Files
 

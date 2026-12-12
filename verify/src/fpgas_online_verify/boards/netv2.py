@@ -10,6 +10,10 @@ The scan drives GPIO 4, 17 and 27, so fpgas-verify only scans when this board is
 pinctrl before the scan and put back after it (an output as an input: openocd and openFPGALoader leave theirs
 driven); without pinctrl to do that, the scan is not run.
 
+Every load and every read over this JTAG has its pins put back the same way (TestBoard.over_jtag), so a check
+that ends by itself leaves none of them driven. One that is stopped during a load (`systemctl stop`) does not put
+them back.
+
 The device DNA is read with `openFPGALoader --read-dna` on the same pins (rp1pio on a Pi 5, libgpiod on a Pi 3/4,
 as the flash readback), its pins put back the same way.
 
@@ -60,19 +64,13 @@ class NeTV2(TestBoard):
     jtag_loads_7_series = True  # openFPGALoader's `done` line says whether it loaded (#300)
     tests: ClassVar[dict] = {
         "uart": {"artifact": "uart-test-netv2-{v}/kosagi_netv2.bit", "script": "test_uart.py",
-                 "args": ["--port", "{port}", "--board", "netv2", "--skip-banner"], "verify": True},
-        # The BIOS prints "Switching SDRAM to software control." once, at start, before the memtest, and
-        # test_ddr.py needs that line and "Memtest OK": opened after the load, the Pi's own UART had already
-        # dropped it (every Welland NeTV2's boot check, found 2026-10-08). So it listens from before the load,
-        # and its timeout covers the load, as flash's does.
+                 "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "UART:"},
+        # The test scripts find the design's prompt and ask it for its tests, so what it printed at start, which the
+        # Pi's own UART drops while it is closed, is not needed (#86).
         "ddr": {"artifact": "ddr-test-netv2-{v}/kosagi_netv2.bit", "script": "test_ddr.py",
-                "args": ["--port", "{port}", "--board", "netv2", "--timeout", "180"], "verify": True,
-                "listen": True},
-        # It prints its JEDEC ID once, at start, onto the Pi's own UART, so it listens from before the load
-        # (listen.py), and its timeout covers the load too (openocd on a Pi 3 takes a minute or more).
+                "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "DDR:"},
         "flash": {"artifact": "spiflash-test-netv2-{v}/kosagi_netv2.bit", "script": "test_spiflash.py",
-                     "args": ["--port", "{port}", "--board", "netv2", "--timeout", "180"], "verify": True,
-                     "listen": True},
+                  "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "SPIFLASH:"},
         "ethernet": {"artifact": "ethernet-test-netv2-{v}/kosagi_netv2.bit", "script": "test_ethernet.py",
                      "args": ["--board", "netv2", "--uart-port", "{port}"], "says": "ETHERNET:"},
         "pmod": {"artifact": "gpio-loopback-netv2-{v}/kosagi_netv2.bit", "script": "test_pmod_loopback.py",
@@ -93,7 +91,7 @@ class NeTV2(TestBoard):
     abouts: ClassVar[dict] = {
         "jtag": "over the Pi's header, the JTAG IDCODE is the variant's part and the device DNA reads",
         "uart": "printable text sent to the UART test design echoes back over the header's UART",
-        "ddr": "the LiteX BIOS calibrates the DDR3 and its memory test passes",
+        "ddr": "the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass",
         "flash": "a test design reads the SPI flash's JEDEC ID",
         "ethernet": "the design answers ARP and ping through a Pi USB Ethernet adapter cabled to the NeTV2's RJ45",
         "pmod": "the 1-bit loopback through the header's UART pins reads back",

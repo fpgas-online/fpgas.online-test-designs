@@ -41,13 +41,12 @@ Source: [Project README](../../README.md)
 
 ## Test Result Reporting
 
-All FPGA test designs communicate results over UART at 115200 baud (the LiteX default). The host-side test harness script:
+The UART, DDR, SPI flash and Ethernet designs answer over UART at 115200 baud (the LiteX default). The host-side test harness script:
 
 1. Opens the serial port connected to the FPGA (device path depends on board — see individual test specs).
-2. Waits for the FPGA to boot and emit its identification string.
-3. Sends test commands and reads responses.
-4. Parses UART output for known pass/fail markers (e.g., `Memtest OK` / `Memtest KO` for DDR tests, JEDEC ID values for SPI flash, echo correctness for UART tests).
-5. Aggregates results and reports overall pass/fail status.
+2. Gets the design's `litex> ` prompt and checks its identity: the right test design, for this board.
+3. Asks the design to make its test now, and judges the reply. What the design printed as it started is not used: it may be gone, or old.
+4. Ends with `RESULT_JSON {...}`, and on a failure with one line before it that says why.
 
 For tests that do not use UART as the primary interface (e.g., PCIe enumeration), the host script directly inspects the host OS state (e.g., `lspci` output).
 
@@ -77,13 +76,13 @@ See: [pmod-loopback.md](pmod-loopback.md)
 
 ### UART
 
-Verifies bidirectional UART serial communication between the FPGA and host. The FPGA sends an identification string on boot, then echoes back test patterns sent by the host. Validates basic SoC functionality and serial link integrity.
+Verifies bidirectional UART serial communication between the FPGA and host. The host gets the design's prompt, checks that it is the UART test design for this board, then types every printable character and expects each one back.
 
 See: [uart.md](uart.md)
 
 ### Ethernet
 
-Verifies Ethernet connectivity by reading the MAC address, responding to ARP requests, and passing ICMP ping tests. Optionally tests TFTP data transfer integrity. Applicable to boards with Ethernet PHYs (Arty A7, NeTV2).
+Verifies Ethernet connectivity with ARP and ping from the host to the design, over a cable between the two. The ARP reply must come from the design's own MAC address. Applicable to boards with Ethernet PHYs (Arty A7, NeTV2).
 
 See: [ethernet.md](ethernet.md)
 
@@ -101,7 +100,7 @@ See: [ddr-memory.md](ddr-memory.md)
 
 ### SPI Flash ID
 
-Verifies the FPGA can communicate with its SPI configuration flash by reading the JEDEC manufacturer/device ID and comparing against expected values. The most universal test — applicable to all boards with SPI flash.
+Verifies the FPGA can communicate with its SPI configuration flash by reading the JEDEC manufacturer/device ID twice. An ID that no flash has fails, and so do two readings that differ. On the Fomu EVT the ID must be the one its flash is known to have. Applicable to all boards with SPI flash.
 
 See: [spi-flash-id.md](spi-flash-id.md)
 

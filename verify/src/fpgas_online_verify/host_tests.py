@@ -13,6 +13,7 @@ SCRIPTS = {
     "test_spram.py": "designs/spram/host/test_spram.py",
     "test_pmod_loopback.py": "designs/pmod-loopback/host/test_pmod_loopback.py",
     "identify_pmod_pins.py": "designs/pmod-pin-id/host/identify_pmod_pins.py",
+    "bios_console.py": "designs/_host/bios_console.py",  # imported by the test scripts, from beside them
     "tt_test_wrapper.py": "designs/_host/tt_test_wrapper.py",
     "tt_sdk_start.py": "designs/_host/tt_sdk_start.py",
     "tt_main_py.py": "designs/_host/tt_main_py.py",

@@ -226,15 +226,14 @@ class Fomu(TestBoard):
                       "args": ["--port", "{port}", "--board", "fomu", "--skip-banner"], "verify": True,
                       "needs": ("header",)},
         "uart": {"artifact": "uart-test-fomu/kosagi_fomu_evt.bin", "script": "test_uart.py",
-                 "args": ["--port", "{port}", "--board", "fomu", "--skip-banner"], "verify": True,
+                 "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "UART:",
                  "needs": ("foboot",)},
-        # Its firmware prints the JEDEC ID once, as it starts: the script listens from before the load (listen.py).
         # It runs after uart's design, which has no USB: before_test resets the iCE40 back into foboot first (#342),
         # through the header, so it needs `header` to have passed too. So does uart, after header-load's design: its
         # before_test says so when it has not.
         "flash": {"artifact": "spiflash-test-fomu/kosagi_fomu_evt.bin", "script": "test_spiflash.py",
-                  "args": ["--port", "{port}", "--board", "fomu", "--timeout", "120"], "verify": True,
-                  "listen": True, "says": "FAIL:", "needs": ("header", "foboot")},
+                  "args": ["--port", "{port}", "--board", "fomu"], "verify": True, "says": "SPIFLASH:",
+                  "needs": ("header", "foboot")},
         "pmod": {"artifact": "gpio-loopback-fomu-{v}/kosagi_fomu_evt.bin", "script": "test_pmod_loopback.py",
                  "args": ["--board", "fomu"], "pre": PMOD_PRE, "needs": ("foboot",)},
         # The Pmod pin-ID scan, -debug only (#202: it cannot pass on the EVT). Its `wiring` is derived (derives).
