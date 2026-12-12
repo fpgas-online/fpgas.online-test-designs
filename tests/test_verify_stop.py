@@ -167,6 +167,23 @@ def test_a_second_stop_does_not_cut_the_putting_back_short(tmp_path, monkeypatch
     assert child.wait(10) == 1 and (tmp_path / "lines").read_text() == "closing\nclosed\n"
 
 
+def test_a_first_stop_during_the_putting_back_does_not_cut_it_short(monkeypatch):
+    """The test had ended by itself, and its pins are just being put back."""
+    monkeypatch.syspath_prepend(str(pathlib.Path(__file__).parents[1] / "designs" / "_host"))
+    from put_back import then_put_back
+
+    put_back = []
+
+    def pins():
+        for pin in (4, 17, 27):
+            put_back.append(pin)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+    before = signal.getsignal(signal.SIGTERM)
+    assert then_put_back(lambda: "tested", pins) == "tested"
+    assert put_back == [4, 17, 27] and signal.getsignal(signal.SIGTERM) == before
+
+
 def test_a_loopback_test_whose_pins_stay_driven_says_so(tmp_path, monkeypatch):
     stuck = LOOPBACK.replace('lambda: note("closed")', "lambda: (_ for _ in ()).throw(OSError('line busy'))")
     argv = _host_script(tmp_path, monkeypatch, "designs/pmod-loopback/host/test_pmod_loopback.py", stuck)
@@ -344,6 +361,7 @@ def test_a_service_that_was_being_stopped_when_the_stop_came_is_started_again(la
         calls.append(argv[1])
         if argv[1] == "stop":
             os.kill(os.getpid(), signal.SIGTERM)
+            core.stop_if_asked()  # as core.run does after the program it ran
         return 0, ""
 
     with _stops(), _Bridged().services_stopped(run, later):
