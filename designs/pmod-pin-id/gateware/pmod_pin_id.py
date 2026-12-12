@@ -115,3 +115,23 @@ class UARTTxIdentifier(Module):
                 )
             )
         ]
+
+
+class Turns(Module):
+    """`run[g]` is high while it is group g's turn: each group in order for `turn_ms`, with nobody for `gap_ms` after
+    each, and round again. Time is counted in milliseconds of `ticks_per_ms` clock cycles (a short counter and
+    registered outputs: one long counter compared at the 50 MHz clock missed timing on the iCE40)."""
+
+    def __init__(self, ticks_per_ms, turn_ms, gap_ms, groups=2):
+        self.run = [Signal() for _ in range(groups)]
+        slot = turn_ms + gap_ms
+        period = groups * slot
+        tick = Signal(max=ticks_per_ms)
+        self.ms = ms = Signal(max=period)
+        each_ms = Signal()
+        self.sync += [
+            each_ms.eq(tick == ticks_per_ms - 2),
+            If(each_ms, tick.eq(0)).Else(tick.eq(tick + 1)),
+            If(each_ms, If(ms == period - 1, ms.eq(0)).Else(ms.eq(ms + 1))),
+            *[run.eq((ms >= g * slot) & (ms < g * slot + turn_ms)) for g, run in enumerate(self.run)],
+        ]

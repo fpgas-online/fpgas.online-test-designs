@@ -90,9 +90,9 @@ BOARDS = {
     # JA, JB -> JB, JC -> JC (docs/hardware/arty-a7-pin-mapping.md, "PMOD
     # Cable Routing"). Arty JD is not connected.
     #
-    # Left out: GPIO10/9/11. They are HAT JA pins 2-4 *and* JB pins 2-4, so two
-    # cables drive them at once and whichever wins is read (JB's balls at PS1,
-    # JC's at Welland): they cannot tell a good cable from a bad one.
+    # All 24 wires are checked (#272). GPIO10/9/11 are each listed twice: they are HAT JA pins 2-4 *and* JB pins
+    # 2-4, so two wires end on each. Each Arty Pmod's top row sends in a turn of its own (pmod_pin_id_arty.py), so
+    # the GPIOs of every HAT top row are listened to for a whole cycle.
     #
     # Arty JC pins 1 and 2 read V12 and U12, the reverse of Digilent's order,
     # wherever that connector is cabled: on PS1's pi9 (HAT JC) and on all four
@@ -101,14 +101,21 @@ BOARDS = {
     "arty": {
         "description": "Arty A7 Pmod JA/JB/JC -> Digilent Pmod HAT JA/JB/JC",
         "wires": 24,
-        "untested": "HAT JA.2-4 and JB.2-4, which share GPIO10/9/11: this board's design sends on both at once",
+        "turns": (8, 10, 9, 11, 7, 16, 14, 15, 17),  # the HAT's top rows
+        "listen_s": 2.0,  # a cycle is 1.6 s and a turn 0.3 s: holds a whole turn of each wherever it starts
         "pins": [
             (8, "G13", "HAT JA.1 <- Arty JA.1"),
+            (10, "B11", "HAT JA.2 <- Arty JA.2"),
+            (9, "A11", "HAT JA.3 <- Arty JA.3"),
+            (11, "D12", "HAT JA.4 <- Arty JA.4"),
             (19, "D13", "HAT JA.7 <- Arty JA.7"),
             (21, "B18", "HAT JA.8 <- Arty JA.8"),
             (20, "A18", "HAT JA.9 <- Arty JA.9"),
             (18, "K16", "HAT JA.10 <- Arty JA.10"),
             (7, "E15", "HAT JB.1 <- Arty JB.1"),
+            (10, "E16", "HAT JB.2 <- Arty JB.2"),
+            (9, "D15", "HAT JB.3 <- Arty JB.3"),
+            (11, "C15", "HAT JB.4 <- Arty JB.4"),
             (26, "J17", "HAT JB.7 <- Arty JB.7"),
             (13, "J18", "HAT JB.8 <- Arty JB.8"),
             (3, "K15", "HAT JB.9 <- Arty JB.9"),
@@ -171,6 +178,7 @@ ARTY_PMODS = {
     "Arty JC": ("U12", "V12", "V10", "V11", "U14", "V14", "T13", "U13"),
     "Arty JD": ("D4", "D3", "F4", "F3", "E2", "D2", "H2", "G2"),
 }
+BOARDS["arty"]["not_cabled"] = ARTY_PMODS["Arty JD"]  # the design sends there too; the HAT has three connectors
 BOARDS["arty"]["sources"] = {ball: conn for conn, balls in ARTY_PMODS.items() for ball in balls}
 
 
@@ -191,8 +199,15 @@ def routing(board_name, rows):
     Arty JD, HAT JC reads Arty JB (no signal on HAT JA.10)". It has no "; ": the board's reason joins its tests'
     reasons with that. None for a map that is not of HAT connectors (the Acorn's P2 header). A connector whose
     wires come from more than one place names each, most wires first; a ball no connector has is named as
-    itself, and a garbled decode as "garbled"."""
+    itself, and a garbled decode as "garbled". On a GPIO two HAT connectors share, a label is put down to the
+    other connector alone when that one reads its source on wires of its own and this one does not."""
     known = sources(board_name)
+    hats_at, alone = {}, {}  # gpio -> the HAT connectors on it; HAT connector -> what its own wires read
+    for r in rows:
+        hats_at.setdefault(r["gpio"], []).append(r["label"].split(".", 1)[0])
+    for r in rows:
+        if len(hats_at[r["gpio"]]) == 1 and r["got"]:
+            alone.setdefault(hats_at[r["gpio"]][0], set()).update(known.get(g) for g in r["got"].split("+"))
     heard, silent = {}, []
     for r in rows:
         if not r["label"].startswith("HAT ") or " <- " not in r["label"]:
@@ -205,6 +220,10 @@ def routing(board_name, rows):
             silent.append(pin)
         for label in got:
             where = "garbled" if label.startswith("?") else known.get(label, label)
+            hat = pin.split(".", 1)[0]
+            others = [h for h in hats_at[r["gpio"]] if h != hat]
+            if where not in alone.get(hat, ()) and any(where in alone.get(h, ()) for h in others):
+                continue
             from_[where] = from_.get(where, 0) + 1
     said = []
     for hat, from_ in heard.items():
@@ -218,21 +237,23 @@ def evaluate_board(board_name, results):
 
     *results* maps ``gpio -> decoded_label`` as produced by :func:`scan_gpios`
     (a clean ball name like ``"K2"``, a ``"?garbled"`` string, or ``None`` for
-    no signal; for a GPIO two wires end on, a tuple of the labels heard there).
+    no signal; for a GPIO listened to for a whole cycle of turns, a tuple of the labels heard there).
     Returns ``(all_ok, rows)`` where each row is a dict with
     ``gpio``, ``label``, ``expected``, ``got`` and ``ok``. A pin passes only on
     an exact clean match — garbled and missing decodes both fail, because a
     miswired or unprogrammed board must not be reported as good. On a shared
     GPIO a wire passes when its own label is among those heard: each of the
-    two wires has its own row and its own label.
+    two wires has its own row and its own label. On a GPIO one wire ends on, a
+    second label is another wire shorted to it, and fails.
     """
     spec = BOARDS[board_name]
+    listed = [gpio for gpio, _ball, _label in spec["pins"]]
     rows = []
     all_ok = True
     for gpio, expected, label in spec["pins"]:
         got = results.get(gpio)
         if isinstance(got, tuple):
-            ok = expected in got
+            ok = expected in got if listed.count(gpio) > 1 else got == (expected,)
             got = "+".join(got)
         else:
             ok = got == expected
@@ -492,6 +513,8 @@ CAPTURE_SECONDS = 0.25
 # silence between (pmod_pin_id_tt.py: one cycle is 1.0 s). 1.3 s holds a whole
 # turn of each wherever in the cycle the capture starts.
 SHARED_CAPTURE_SECONDS = 1.3
+# Without a board's map (--hat-port, --gpios) any pin may be sending in turns: the longest cycle of any design.
+LONGEST_CAPTURE_SECONDS = max([SHARED_CAPTURE_SECONDS, *(b["listen_s"] for b in BOARDS.values() if "listen_s" in b)])
 
 
 def identify_pin(reader, capture_s=CAPTURE_SECONDS):
@@ -513,20 +536,29 @@ def identify_shared_pin(reader, capture_s=SHARED_CAPTURE_SECONDS):
     return labels_from_frames(decode_edges(events, max_start_candidates=24))
 
 
-def scan_gpios(gpio_list, chip_path, shared=()):
-    """Scan a list of GPIO pins and return {gpio: label} mapping. A GPIO in
-    *shared* is one two wires end on: it is listened to for a whole cycle of
-    turns, and its entry is a tuple of the labels heard."""
+def board_turns(board_name):
+    """(the GPIOs whose wires send in turns, how long to listen there) for a board: those the map says, and every
+    GPIO two wires end on."""
+    spec = BOARDS[board_name]
+    listed = [gpio for gpio, _ball, _label in spec["pins"]]
+    shared = {gpio for gpio in listed if listed.count(gpio) > 1} | set(spec.get("turns", ()))
+    return shared, spec.get("listen_s", SHARED_CAPTURE_SECONDS)
+
+
+def scan_gpios(gpio_list, chip_path, shared=(), shared_s=SHARED_CAPTURE_SECONDS):
+    """Scan a list of GPIO pins and return {gpio: label} mapping. The wires on a
+    GPIO in *shared* send in turns: it is listened to for *shared_s*, a whole
+    cycle of them, and its entry is a tuple of the labels heard."""
     results = {}
     for gpio_num in gpio_list:
         hat_label = HAT_GPIO_LABELS.get(gpio_num, f"GPIO{gpio_num}")
         reader = GpioReader(gpio_num, chip_path)
         try:
             reader.open()
-            label = identify_shared_pin(reader) if gpio_num in shared else identify_pin(reader)
+            label = identify_shared_pin(reader, shared_s) if gpio_num in shared else identify_pin(reader)
             results[gpio_num] = label
             if isinstance(label, tuple):
-                print(f"  GPIO{gpio_num:2d} ({'two wires end here':20s}) -> {' and '.join(label)}")
+                print(f"  GPIO{gpio_num:2d} ({hat_label:20s}) -> {' and '.join(label)}")
             elif label is None:
                 print(f"  GPIO{gpio_num:2d} ({hat_label:20s}) -> (no signal)")
             elif label.startswith("?"):
@@ -543,6 +575,7 @@ def scan_gpios(gpio_list, chip_path, shared=()):
 
 def print_mapping_table(results):
     """Print a formatted mapping table suitable for documentation."""
+    results = {gpio: " and ".join(got) if isinstance(got, tuple) else got for gpio, got in results.items()}
     valid = {gpio: label for gpio, label in results.items()
              if label and not label.startswith("?")}
     garbled = {gpio: label for gpio, label in results.items()
@@ -711,17 +744,18 @@ def main():
     if args.gpios or args.hat_port:  # an explicit scan is discovery, whatever --board says
         args.board = None
 
-    shared = set()
     if args.board:
         listed = [gpio for gpio, _ball, _label in BOARDS[args.board]["pins"]]
         gpio_list = list(dict.fromkeys(listed))  # each GPIO once, in the table's order
-        shared = {gpio for gpio in gpio_list if listed.count(gpio) > 1}
+        shared, shared_s = board_turns(args.board)
     elif args.gpios:
         gpio_list = args.gpios
     elif args.hat_port:
         gpio_list = PMOD_HAT_PORTS[args.hat_port]
     else:
         gpio_list = ALL_HAT_GPIOS
+    if not args.board:
+        shared, shared_s = set(gpio_list), LONGEST_CAPTURE_SECONDS
 
     if not args.no_unload:
         release_kernel_gpio_drivers()
@@ -736,7 +770,7 @@ def main():
 
     functions = alt_functions(gpio_list)
     try:
-        results = scan_gpios(gpio_list, chip_path, shared)
+        results = scan_gpios(gpio_list, chip_path, shared, shared_s)
     finally:
         restore_alt_functions(functions)
 
@@ -756,8 +790,8 @@ def main():
 
     print_mapping_table(results)
 
-    valid_count = sum(1 for v in results.values() if v and not v.startswith("?"))
-    garbled_count = sum(1 for v in results.values() if v and v.startswith("?"))
+    valid_count = sum(1 for v in results.values() if v and not str(v).startswith("?"))
+    garbled_count = sum(1 for v in results.values() if v and str(v).startswith("?"))
     print(f"\n{valid_count}/{len(gpio_list)} pins identified"
           f" ({garbled_count} garbled).")
     sys.exit(0 if valid_count > 0 else 1)

@@ -164,8 +164,8 @@ def test_the_host_scanner_s_map_names_only_balls_the_design_sends(board):
     sent = {label.removesuffix("\r\n") for _balls, label in _elaborate(board, *TARGETS[board][0]).sent}
     mapped = [ball for _gpio, ball, _label in HOST.BOARDS[board]["pins"]]
     assert set(mapped) <= sent, sorted(set(mapped) - sent)
-    if "untested" not in HOST.BOARDS[board]:  # a map that leaves nothing out checks every ball the design sends
-        assert set(mapped) == sent, sorted(sent - set(mapped))
+    # and it checks every ball the design sends, but those it says no cable reaches
+    assert sent - set(mapped) == set(HOST.BOARDS[board].get("not_cabled", ()))
 
 
 def test_the_scanner_s_table_of_every_arty_pmod_ball_is_the_platform_s():
