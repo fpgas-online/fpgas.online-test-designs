@@ -137,6 +137,8 @@ When it fails:
 | `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
 | `flash fail: the ID is …: no flash answered; …` | the design runs, and nothing answered it on the flash's pins: the flash is faulty or has no power, or the FPGA's path to it is broken |
 | `flash fail: … the ID read again is …, not …` | two readings a moment apart differ: the path between the FPGA and its flash is unreliable |
+| `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came |
+| `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -307,6 +309,8 @@ When it fails:
 | `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
 | `uart fail: echo: … bytes did not come back: 0x… came back as …` | the UART works but loses or changes characters. A few wrong ones: a bad contact. Many, each the character before it: one character too many arrived, and every later one is one behind |
 | `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
+| `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came |
+| `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -333,9 +337,14 @@ When it fails:
 | `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
 | `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
 | `ethernet fail: no USB Ethernet adapter free for the test …` (Arty) | the test needs a USB Ethernet adapter on the Pi, cabled to the board's RJ45. None is there, or the one there carries the Pi's own network |
-| `ethernet fail: no link on … after 60 s, …` (Arty) | the adapter and the board see no cable between them: check the cable at both ends |
-| `ethernet fail: … no ARP reply from 192.168.1.50 …`, `ethernet fail: … pings answered …` (Arty) | the link is up and the design does not answer, or answers too few pings: the board's Ethernet is faulty. The LiteX BIOS misses some pings on a good board, so the test allows for that |
+| `ethernet fail: no link on … after 60 s, …` (Arty) | the adapter and the board see no cable between them: check the cable at both ends, then try another cable and another adapter. If there is still no link, the board's Ethernet is faulty |
+| `ethernet fail: … no ARP reply from 192.168.1.50 …`, `ethernet fail: … pings answered …` (Arty) | the link is up and the design does not answer, or answers too few pings. Follow the cable from the Pi's USB adapter: it must go to this board's RJ45, not to a switch or another board. Then try another cable and another adapter. If it still fails, the board's Ethernet is faulty. The LiteX BIOS misses some pings on a good board, so the test allows for that |
+| `ethernet fail: ARP replies came from …, not 10:e2:d5:00:00:00` (Arty) | something other than this design answered for its address: the adapter is cabled to a network or to another device, not straight to this board's RJ45 |
+| `ethernet fail: more than one free USB Ethernet adapter …` (Arty) | the test cannot tell which adapter is cabled to the board: unplug the others. By hand, `--interface` names one |
 | `ethernet error: could not configure …`, `ethernet error: could not run: …` (Arty) | a tool on the Pi failed (`ip`, `arping` or `ping`), so nothing is known about the board's Ethernet |
+| `ethernet error: not running as root` (Arty) | the test sets the adapter's address and sends ARP, which need root: run it with `sudo` |
+| `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came |
+| `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
