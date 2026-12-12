@@ -308,6 +308,26 @@ def test_the_conversion_advice_follows_the_setup_the_report_names():
         assert conclusion.ACORN_PROGRAMMING in unknown and "On a Compute Blade, do not load" in unknown
 
 
+def test_the_conversion_advice_follows_the_variant_the_report_names():
+    """A CLE-101 on a Pi 5 does not come back on PCIe after the load (issue 329), so it is told to keep its image."""
+
+    def todo(variant, reason, board_setup="Raspberry Pi 5"):
+        board = _acorn("fail", [("pcie-link", "pass", "")], reason=reason, setup=board_setup)
+        board["variant"] = variant
+        return " ".join(line.strip() for line in conclusion.lines(_report("fail", [board])))
+
+    for reason in (UNCONVERTED, "unconverted: runs the vendor XDMA sample image, not the fpgas.online design"):
+        for variant in ("cle-215", "cle-215+"):
+            assert conclusion.ACORN_PROGRAMMING in todo(variant, reason)
+            assert "Leave a CLE-101" not in todo(variant, reason)
+        assert conclusion.ACORN_PROGRAMMING not in todo("cle-101", reason)
+        assert "Leave a CLE-101" in todo("cle-101", reason) and "/329" in todo("cle-101", reason)
+        assert conclusion.ACORN_PROGRAMMING in todo(None, reason) and "Leave a CLE-101" in todo(None, reason)
+        assert "Leave a CLE-101" not in todo("cle-101", reason, conclusion.BLADE)  # the blade's own advice
+    golden = "pcie-bar0 fail: running the golden image: the operational slot did not boot"
+    assert conclusion.ACORN_PROGRAMMING in todo("cle-101", golden)  # it runs our design: its flash can be written
+
+
 def test_a_held_line_gets_the_advice_for_it_and_not_the_ribbon_s():
     held = "wiring fail: the ui_in ribbon (to HAT JA): ui_in[4] (Pmod pin 7) is held high on the demo board (a DIP"
     wrong = "wiring fail: the ui_in ribbon (to HAT JA): ui_in[5] (Pmod pin 8) did not reach HAT JA pin 8"

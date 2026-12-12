@@ -160,14 +160,33 @@ ON_A_BLADE = {
     "not start. " + NOT_ON_A_BLADE,
 }
 
+# A CLE-101 on a Raspberry Pi 5 is not to be converted either: loaded over JTAG, our design did not come back on PCIe,
+# and the flash is written over PCIe (issue 329). A CLE-215+ comes back.
+CLE_101 = "cle-101"
+LEAVE_A_CLE_101 = (
+    "Leave a CLE-101 on the image it has: after the fpgas.online design is loaded into one, its PCIe endpoint does "
+    f"not come back, so fpgas-acorn-flash cannot write its flash: {ISSUES}/329"
+)
+UNCONVERTED_CLE_101 = {
+    r"unconverted: runs SQRL's factory image": "The Acorn still runs the image it was sold with, not the "
+    "fpgas.online one, so only its PCIe link and its JTAG could be tested. " + LEAVE_A_CLE_101,
+    r"unconverted: runs the vendor XDMA sample": "The board runs Xilinx's XDMA sample design, not the fpgas.online "
+    "one. " + LEAVE_A_CLE_101,
+}
 
-def _for_setup(pattern, text, setup):
-    """An entry's advice for the board's setup: the blade's own where the report says it is a blade, both where it
-    names no setup, and the entry's as it is on any other setup."""
+
+def _for_card(pattern, text, setup, variant):
+    """An entry's advice for the board's setup and variant: the blade's own where the report says it is a blade, else
+    the CLE-101's own for one; with no setup or no variant named, the entry's and what would hold for that one."""
     if pattern not in ON_A_BLADE:
         return text
     if setup == BLADE:
         return ON_A_BLADE[pattern]
+    if pattern in UNCONVERTED_CLE_101:
+        if variant == CLE_101:
+            text = UNCONVERTED_CLE_101[pattern]
+        elif variant is None:
+            text = f"{text} {LEAVE_A_CLE_101}"
     if setup is None:
         return f"{text} {NOT_ON_A_BLADE}"
     return text
@@ -248,8 +267,8 @@ def advice(report):
         board = about[0] or (mode if mode and mode != "auto" else None)
         if board == OTHER_PCIE and "<board>" in text:  # an Acorn tool is not for another board, nor is one ours
             continue
-        setup = next((b.get("setup") for b in report["boards"] if b["board"] == board), None)
-        text = _for_setup(pattern, text, setup)
+        found = next((b for b in report["boards"] if b["board"] == board), {})
+        text = _for_card(pattern, text, found.get("setup"), found.get("variant"))
         if "<board>" in text:
             text = text.replace("<board>", slug(board)) if board else f"{text} (<board> is {BOARDS})"
         out.append(text)
