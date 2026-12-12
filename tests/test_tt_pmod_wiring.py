@@ -987,6 +987,19 @@ def test_each_wrong_wiring_has_its_own_line_and_no_two_parties_ever_drive_one_ne
     assert wiring_line(wires) == (1, line, [])
 
 
+@pytest.mark.parametrize("group, port, missing", [("uo_out", JC, 5), ("uio", JB, 5)])
+def test_an_open_wire_is_named_before_the_lines_something_holds(group, port, missing):
+    """Two lines of a ribbon held and a third wire open: only two faults are named, and the open wire, which is
+    what the ribbon advice of the board page rests on, must not be the one behind "and 1 more"."""
+    grounded = {port[0], port[1 if group == "uo_out" else 4]}
+    model = BoardModel(standard_wires(cabling="asic", drop=(RP2040[group][missing],)), project="drives_uio",
+                       grounded=grounded)  # fmt: skip
+    result, _log = run_simulated(model, argv=ASIC, pin_id=True)
+    code, line = ttw.verdict(result)
+    first = line.split(f"the {group} ribbon (to HAT ", 1)[1].split("; ")[0]
+    assert code == 1 and f"{group}[{missing}]" in first and "did not reach" in first, line
+
+
 def test_the_boards_cabling_passes_with_pin_id_and_no_contention():
     code, line, fights = wiring_line(asic_wires())
     assert (code, fights) == (0, []) and line.startswith("all 24 Pmod signals reached the Pi where they should")
