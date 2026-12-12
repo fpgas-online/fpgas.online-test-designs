@@ -58,7 +58,7 @@ releases it, so the Pi can read the flash (the schematic: "To program SPI flash,
 how the check identifies the Fomu ([fpgas-verify: the Fomu](../verify/tests.md#arty-netv2-fomu-and-tt-fpga)):
 `fomu_header_id.py` reads the flash's JEDEC ID and unique ID with read commands only, sets every line back to
 an input before it lets CRESET go, and the iCE40 then boots from its flash as at power-up. Finding the board
-only reads CDONE.
+only reads CDONE and the flash's /HOLD (GPIO 17 and 25).
 
 
 ## Programming Interface

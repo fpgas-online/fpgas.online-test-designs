@@ -7,7 +7,8 @@ Every fpgas-verify page is listed in [fpgas-verify](../verify.md).
 
 | It says | Meaning, and what to do |
 |---|---|
-| `missing`: `no <board> found: this host is set up for one…` | the board is not on USB/PCI (or JTAG, or the Fomu's header). Check power and cables. A Fomu is found by its CDONE (GPIO17) reading high: low means it is off the header, or its iCE40 loaded no design from its flash |
+| `missing`: `no <board> found: this host is set up for one…` | the board is not on USB/PCI (or JTAG, or the Fomu's header). Check power and cables. A Fomu is found by its CDONE (GPIO17) and its flash's /HOLD (GPIO25) both reading high: CDONE low means it is off the header, or its iCE40 loaded no design from its flash |
+| `missing: … fomu not taken: GPIO17 is high as a Fomu's CDONE is, but GPIO25 is low, …` | no board was found, and the header looks like a NeTV2's, not a Fomu's: GPIO17 is the NeTV2's JTAG TMS, which idles high. The NeTV2 does not answer on JTAG: check its power and its header cable |
 | `…; OpenVizsla OV3 OV100662 on USB (1d50:607c at …), a debug tool, not a board` | an analyser on a Fomu's USB, there to debug its USB stack: named so it is not read as the board, and never checked. It says nothing about whether the Fomu is there |
 | `<test> fail: loading it failed: openFPGALoader exited 0 but did not say 'SRAM programming complete'` | a TT FPGA load through `openFPGALoader -b tt_fpga` ended without its last line, so whether the stream, the clock and the pin release all happened is not known. The output above it shows where it stopped. Run `sudo fpgas-tt-fpga-debug program <test>` to watch one load; `openFPGALoader --Version` must say `fpgasonline.0.0.post105` or later |
 | `header fail: CDONE stayed high with CRESET held low: …` | the Fomu's header does not reach an iCE40's reset: it is not seated on the header, or this is not a Fomu EVT. The flash was not read |

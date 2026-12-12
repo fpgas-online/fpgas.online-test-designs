@@ -57,6 +57,11 @@ def probing(board):
         yield True
 
 
+def _not_taken(hosts):
+    """What the probes saw that looked like a board and was not taken for it (Board.probe), for the report."""
+    return "".join(f"; {name} not taken: {host['not_taken']}" for name, host in hosts.items() if host.get("not_taken"))
+
+
 def find(boards, mode, options, usb, pci):
     """[(board, host, found)] to check, and how they were chosen. A board that is not there is a Problem.
 
@@ -76,9 +81,8 @@ def find(boards, mode, options, usb, pci):
         with probing_board(board) if board.probes else contextlib.nullcontext(True) as free:
             found = board.find(host, usb, pci) if free else []
         if not found:
-            raise Problem(
-                "missing", f"no {board.title} found: this host is set up for one, and nothing else is looked for"
-            )
+            raise Problem("missing", f"no {board.title} found: this host is set up for one, and nothing else is "
+                                     f"looked for{_not_taken({board.name: host})}")  # fmt: skip
         return [(board, host, f) for f in found], f"configured: {board.name}"
     if not boards:
         raise Problem("error", "fpga-board = auto, but no board module is installed (fpgas-online-<board>-tools)")
@@ -92,27 +96,26 @@ def find(boards, mode, options, usb, pci):
         how = "auto: USB/PCI IDs, probing disabled"
     else:
         try:
-            probed = []
-            for n, b in boards.items():
-                if b.probes:
+            probed, in_use = [], False  # in_use: the header's lines belong to a board someone is using
+            probers = [(n, b) for n, b in boards.items() if b.probes]
+            for n, b in sorted(probers, key=lambda item: item[1].probe_drives):  # those that only read first
+                if not (b.probe_drives and (probed or in_use)):
                     with probing_board(b) as free:
                         probed += [(b, hosts[n], f) for f in b.probe(hosts[n])] if free else []
+                        in_use = in_use or not (free or b.probe_drives)
         except Problem as p:
             if not spotted:
                 raise
             # The weak claims are still checked (and never pass); the probe's failure is said, not lost.
             return spotted, f"auto: USB/PCI IDs; probing as well failed: {p.reason}"
-        found = {b.name for b, _, _ in spotted + probed}
-        yielded = sorted({(b.name, b.yield_reason) for b, _, _ in probed if set(b.yields_to) & (found - {b.name})})
-        probed = [(b, h, f) for b, h, f in probed if b.name not in {name for name, _ in yielded}]
-        not_taken = "".join(f"; {name} not taken: {why}" for name, why in yielded)
+        not_taken = _not_taken(hosts)
         if probed:
             names = ", ".join(sorted({b.name for b, _, _ in probed}))
             how = ("auto: USB/PCI IDs and probed (" if spotted else "auto: probed (") + names + ")"
             return spotted + probed, how + not_taken
         if spotted:
             return spotted, "auto: USB/PCI IDs, and probing found nothing more" + not_taken
-        how = "auto: USB/PCI IDs, then probing"
+        how = "auto: USB/PCI IDs, then probing" + not_taken
     raise Problem("missing", f"none of the installed boards ({', '.join(boards)}) was found ({how})")
 
 

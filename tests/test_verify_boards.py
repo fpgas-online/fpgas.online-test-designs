@@ -1116,15 +1116,35 @@ def test_the_fomu_label_is_its_flash_unique_id_which_only_the_boot_check_reads()
     assert run.calls == []
 
 
-def test_finding_a_fomu_reads_cdone_and_drives_nothing():
-    run = Runner([("pinctrl get 17", (0, "17: ip    -- | hi // GPIO17 = input\n"))])
+# `pinctrl get 17,25` on the welland hosts: the Fomu EVT's, 8 October 2026, and four NeTV2s', 12 December 2026 (there
+# GPIO17 was an output their check had left; on a NeTV2 host that has just started it is an input, which reads high)
+FOMU_LINES = "17: ip    -- | hi // GPIO17 = input\n25: ip    -- | hi // GPIO25 = input\n"
+NETV2_LINES = "17: ip    -- | hi // GPIO17 = input\n25: ip    -- | lo // GPIO25 = input\n"
+
+
+def test_finding_a_fomu_reads_two_lines_and_drives_nothing():
+    run = Runner([("pinctrl get 17,25", (0, FOMU_LINES))])
     assert FOMU.probe(_host(FOMU), runner=run) == [{"variant": "evt", "cdone": "hi"}]
-    assert run.calls == [["pinctrl", "get", "17"]]
-    low = Runner([("pinctrl get 17", (0, "17: ip    -- | lo // GPIO17 = input\n"))])
-    assert FOMU.probe(_host(FOMU), runner=low) == []
-    driven = Runner([("pinctrl get 17", (0, "17: op    -- | hi // GPIO17 = output\n"))])
-    assert FOMU.probe(_host(FOMU), runner=driven) == []
+    assert run.calls == [["pinctrl", "get", "17,25"]]
     assert FOMU.probe(_host(FOMU, model="Generic x86"), runner=Runner()) == []
+
+
+@pytest.mark.parametrize("lines", [
+    FOMU_LINES.replace("hi // GPIO17", "lo // GPIO17"),
+    FOMU_LINES.replace("17: ip", "17: op"),
+    FOMU_LINES.replace("25: ip", "25: op"),
+    FOMU_LINES.replace("hi", "lo"),
+])  # fmt: skip
+def test_a_header_with_either_line_low_or_driven_is_no_fomu(lines):
+    assert FOMU.probe(_host(FOMU), runner=Runner([("pinctrl get 17,25", (0, lines))])) == []
+
+
+def test_a_netv2_that_does_not_answer_on_jtag_is_not_taken_for_a_fomu_and_the_report_says_why():
+    """#313: GPIO17 is the NeTV2's TMS, which idles high; GPIO25, the Fomu flash's /HOLD, is not on its header."""
+    host = _host(FOMU)
+    assert FOMU.probe(host, runner=Runner([("pinctrl get 17,25", (0, NETV2_LINES))])) == []
+    assert host["not_taken"] == ("GPIO17 is high as a Fomu's CDONE is, but GPIO25 is low, "
+                                 "which a Fomu's flash holds high")  # fmt: skip
 
 
 @pytest.mark.parametrize("change, reason", [
