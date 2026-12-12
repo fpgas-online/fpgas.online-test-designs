@@ -7,6 +7,7 @@ modules that are installed. A board module is the only place that knows its boar
 
 import importlib
 import pkgutil
+from typing import ClassVar
 
 from . import identity
 from .core import host_facts
@@ -21,10 +22,27 @@ class Board:
     title = ""
     probes = False  # True when finding it means driving something (a JTAG scan over the GPIO header)
     # fpgas-verify --identify (identify.py): the fields a whole identity has (any missing makes it exit 1), and
-    # the prefixes of the fields only the boot check can read (they need a design loaded), which --identify
-    # takes from the boot report instead.
+    # the prefixes of the fields only the boot check can read (they need a design loaded, or a port only the
+    # check holds), which --identify takes from the boot report instead.
     label_fields = ()
     report_fields = ()
+    # True for a board that sits on the Pi's own header (the Fomu EVT): there is at most one per host, and changing
+    # it means powering the Pi off, which runs the boot check again. So --identify takes the boot report's fields
+    # from the one board of its kind there, when the live read has no board-unique key to match on.
+    one_per_host = False
+    # A board whose probe only reads a header line (the Fomu: CDONE on GPIO17) names here the boards that use the
+    # same lines (the NeTV2: GPIO17 is its TMS). In auto mode, when one of them is found as well, its probe claim
+    # is dropped: that board explains the line, and this one is never checked, so its header is never driven.
+    yields_to = ()
+    yield_reason = ""  # why, as the report says it
+    # USB devices that sit beside this board as debug tools, never boards: {(vendor, product): name} (the Fomu's
+    # OpenVizsla, inline on its USB). The report names each one seen, and a board not found is not blamed on it.
+    debug_usb: ClassVar[dict] = {}
+    # Whether the board is wired to the header's user bus, GPIO2/3 (I2C1): True, the boot check never scans that bus
+    # for the Pi's HAT (pi_identity.py), which would drive the board's lines; False, it may. None, not said, counts
+    # as wired: a board nobody checked is never scanned under. tests/test_pi_identity.py holds each board's flag to
+    # its wiring source, so every board says one.
+    user_bus = None
 
     def facts(self, port=None):
         """What the check needs to know about this host."""
@@ -64,6 +82,33 @@ class Board:
         """Verify one found board: a dict with "result", maybe "reason", and the details; "state" holds the
         facts that must not change between runs (see state.py)."""
         raise NotImplementedError
+
+    # -- what the check should run (checks.py) ----------------------------------------------------------------
+
+    def planned(self, variant, options=None, found=None):
+        """Every test the board's whole check runs for `variant` (None: not known), in running order, with the
+        ones not written yet (untested). The report carries it however far the check got. `found` is how the
+        board was found (the Acorn module plans nothing for a card it names as another board)."""
+        return []
+
+    def untested(self, variant):
+        """{test: the test-designs issue that adds it}: tests the board's hardware calls for that its check does
+        not run yet. They are planned, and not run with checks.NO_TEST_YET."""
+        return {}
+
+    def about(self, variant, found=None):
+        """{test: what it checks, in one line under checks.ABOUT_MAX characters} for every test the board plans
+        (#346): the site's check headers and should-have-run titles say it, so it is never guessed there."""
+        return {}
+
+    def derived(self, variant, found=None):
+        """{test: (its source tests, what they cover)} for a test whose result is derived from others (checks.derive):
+        the `wiring` of a board whose wires to the Pi are each checked by a test of their own."""
+        return {}
+
+    def not_applicable(self, variant, found=None):
+        """{common check (checks.COMMON): why this board cannot have it}, for each one it does not plan."""
+        return {}
 
 
 def installed():

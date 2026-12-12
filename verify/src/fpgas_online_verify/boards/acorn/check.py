@@ -34,6 +34,7 @@ import hashlib
 import json
 import pathlib
 
+from ... import dna
 from ...core import Problem, pci_devices
 from . import spi_flash
 
@@ -83,12 +84,15 @@ OTHER_BOARDS = {
     "pcileech": "PCIe Screamer (PCILeech image)",
     "xilinx-xdma": "Xilinx XDMA design (likely PicoEVB)",
 }
-NO_TEST_DESIGN = "fpgas.online has no test design for this board yet"
+# The issue is the one that tracks a test design and a check for these cards; the value says what is, not what will be.
+NO_TEST_DESIGN = "no test design for this board (fpgas.online-test-designs issue 238)"
 
 XADC_TEMPERATURE = ("temperature_c", "xadc_temperature")
 XADC_VOLTAGES = (("vccint_v", "xadc_vccint"), ("vccaux_v", "xadc_vccaux"), ("vccbram_v", "xadc_vccbram"))
-DNA_BITS = 57
+dna_faults = dna.faults  # a DNA of all zeros or all ones is no DNA (dna.py)
 SCRATCH_PATTERNS = (0xA5A55A5A, 0x5A5AA5A5)
+SCRATCH_RESET = 0x12345678  # LiteX's ctrl scratch after configuration: nothing but a write changes it
+BOOT_ID = "/proc/sys/kernel/random/boot_id"
 
 
 # -- PCI IDs -------------------------------------------------------------------------------------------
@@ -175,9 +179,11 @@ def not_ours(dev):
     return f"{dev['ids']} subsystem {dev['subsystem']} is not a design we built"
 
 
-def is_acorn(dev):
-    """True for a board known to be an Acorn, whatever it runs."""
-    return dev["kind"] in ("fpgas-online", "sqrl-factory")
+def is_acorn(dev, configured=False):
+    """True for a board taken to be an Acorn, whatever it runs: one whose IDs say so, and, on a host set up for
+    an Acorn (`configured`), one on the vendor XDMA sample. That sample's 10ee:7011 runs on a NeTV2 too, so with
+    `auto` it is not taken to be an Acorn and the Acorn's pins are not driven for it (#155)."""
+    return dev["kind"] in ("fpgas-online", "sqrl-factory") or (configured and dev["kind"] == "vendor-xdma")
 
 
 # -- the PCIe link -------------------------------------------------------------------------------------
@@ -388,12 +394,6 @@ def read_dna(read, csrs):
     return value
 
 
-def dna_faults(dna, where):
-    if dna == 0 or dna == (1 << DNA_BITS) - 1:
-        return [f"device DNA over {where} reads {dna:#x}: the DNA port is not being read"]
-    return []
-
-
 def read_xadc(read, csrs):
     """XADC temperature (°C) and supply voltages (V), from the raw 12-bit readings (UG480 transfer functions)."""
     key, name = XADC_TEMPERATURE
@@ -410,6 +410,46 @@ def xadc_faults(xadc, ranges, where):
         if low is not None and not low <= value <= high:
             faults.append(f"XADC {key} over {where} is {value}, outside {low} to {high}")
     return faults
+
+
+# -- the power-cycle check (opt-in): was the FPGA configured since the last check? -----------------------------
+#
+# On the fleet a board is to be tested as its flash configures it, so a card that kept its configuration while
+# its Pi restarted (power from another source, a restart that does not reach the card) fails. Whether a restart
+# reaches the card depends on the setup: on a Pi 5 with the PCIe HAT the scratch register read its reset value
+# after a soft reboot (2026-10-05, the one board measured, DNA 0x0054b48664b04854), so there the check passes
+# after a soft reboot as after a power cycle. The deployed SoC has no uptime counter, so the check uses the ctrl
+# scratch register: it is SCRATCH_RESET after configuration and after a reset of the SoC (the check cannot tell
+# the two apart: either way the card restarted), and the check leaves this boot's marker there when it has run.
+
+
+def boot_id(path=BOOT_ID):
+    """The kernel's id of this boot: a new one at every start of the Pi."""
+    with open(path) as f:
+        return f.read().strip()
+
+
+def boot_marker(boot, sha256=hashlib.sha256):
+    """What the check leaves in the scratch register for the boot `boot`: 32 bits of its hash, never the
+    register's reset value or a pattern the scratch test writes."""
+    value = int.from_bytes(sha256(boot.encode()).digest()[:4], "big")
+    while value in (SCRATCH_RESET, *SCRATCH_PATTERNS):
+        value = (value + 1) & 0xFFFFFFFF
+    return value
+
+
+def power_cycle_verdict(value, marker):
+    """(fault or None, what was found), from the scratch register's value at the start of the check."""
+    if value == SCRATCH_RESET:
+        return (
+            None,
+            f"scratch is {value:#010x}, its value after configuration: the FPGA restarted since the last check",
+        )
+    if value == marker:
+        return None, f"scratch is {value:#010x}, this boot's marker: already checked in this boot"
+    return (f"the FPGA has not restarted since an earlier boot's check (scratch is {value:#010x}, neither its "
+            f"value after configuration nor this boot's marker): it did not restart with the Pi. "
+            "Power-cycle the Pi"), None  # fmt: skip
 
 
 def scratch_faults(read, write, csrs, where):
@@ -431,8 +471,8 @@ def scratch_faults(read, write, csrs, where):
 # -- --identify's bus ----------------------------------------------------------------------------------
 
 # The only CSRs --identify writes: the SPI master's MOSI and control registers and the flash's chip select, which
-# the flash's RDID and OTPR reads need. Nothing else of the SoC is written; ctrl_reset in particular never is
-# (a SoC reset after DMA has wedged a Pi 5's PCIe root complex).
+# the flash's RDID, OTPR, status and SFDP reads need. Nothing else of the SoC is written; ctrl_reset in particular
+# never is (a SoC reset after DMA has wedged a Pi 5's PCIe root complex).
 IDENTIFY_WRITES = frozenset({spi_flash.SPI_MOSI_HI, spi_flash.SPI_MOSI_LO, spi_flash.SPI_CONTROL, spi_flash.FLASH_CS_N})
 
 
@@ -457,9 +497,9 @@ class IdentifyBus:
 
 def flash_identity(flash):
     """Everything the flash said about itself (spi_flash.Flash.identify()): all six RDID bytes, the part, its
-    size, the status and configuration registers, and the factory unique ID. openFPGALoader reads an
-    S25FL-S's unique id with the same OTPR (0x4B, 3 address + 1 dummy, 16 bytes from 0) that identify() sends;
-    on pi-sw2-p48 the two gave the same 128 bits in the same order.
+    size, the status and configuration registers, the factory unique ID, and its SFDP revision (or why that
+    read failed). openFPGALoader reads an S25FL-S's unique id with the same OTPR (0x4B, 3 address + 1 dummy,
+    16 bytes from 0) that identify() sends; on pi-sw2-p48 the two gave the same 128 bits in the same order.
 
     part, jedec and unique_id are what the recorded state has always had;
     identity.flash_fields() turns the whole read into the identity's flash fields."""
@@ -474,6 +514,7 @@ def flash_identity(flash):
         "config": ident["config"],
         "quad_enabled": ident["quad_enabled"],
         "unique_id_opcode": ident["unique_id_opcode"],
+        **{k: ident[k] for k in ("sfdp", "sfdp_header", "sfdp_error") if k in ident},
     }
 
 

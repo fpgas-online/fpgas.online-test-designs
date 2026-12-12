@@ -165,7 +165,7 @@ def test_main_ends_with_the_result_line_and_exits_by_the_result(capsys, monkeypa
     fake = FakeBios(NETV2)
     monkeypatch.setattr(bios_console, "open_port", lambda port, baud: fake)
     monkeypatch.setattr(bios_console.time, "monotonic", lambda: fake.now)
-    assert test_uart.main(["--port", "/dev/ttyAMA0", "--board", "netv2", "--skip-banner"]) == 0
+    assert test_uart.main(["--port", "/dev/ttyAMA0", "--board", "netv2"]) == 0
     out = capsys.readouterr().out
     assert "RESULT: PASS" in out
     found = result_json(out)

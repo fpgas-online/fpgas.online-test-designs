@@ -56,7 +56,16 @@ TMPFILES = "/usr/lib/tmpfiles.d"
 RUN_DIR = "/run/fpgas-online"
 EXE = {"file_info": {"mode": 0o755}}
 DATA = {"file_info": {"mode": 0o644}}
-OPENFPGALOADER = "openfpgaloader-fpgasonline | openfpgaloader-fpgasonline-git | openfpgaloader"
+# Every board here reads the device DNA with --read-dna, which openFPGALoader has from 0.13.0 (Debian
+# bookworm's is 0.10.0); fpgas.online's builds have it.
+OPENFPGALOADER = "openfpgaloader-fpgasonline | openfpgaloader-fpgasonline-git | openfpgaloader (>= 0.13.0)"
+# The TT FPGA's loads are openFPGALoader's tt_fpga board, which only fpgas.online's builds have, from the build that
+# starts the TTDBv3 project clock on GPIO16 and fails loud (fpga-tools #18, build 0.0.post105). The trailing ~ lets
+# the per-suite builds (~deb12, ~deb13) through.
+TT_OPENFPGALOADER = (
+    "openfpgaloader-fpgasonline (>= 1.1.1+fpgasonline.0.0.post105~) | "
+    "openfpgaloader-fpgasonline-git (>= 1.1.1.post182+fpgasonline.0.0.post105~)"
+)
 ETHERNET = ["iproute2", "iputils-ping", "iputils-arping | arping"]  # no sudo: the test asks to be run as root
 # What each board's verify needs, and nothing it does not. Every test the boot check runs needs its tools here,
 # not in -debug (only Suggested): the Arty's Ethernet test and the Arty's and TT's Pmod pin-ID scan (GPIO reads),
@@ -67,7 +76,7 @@ TOOLS_DEPENDS = {
     "arty": ["python3-serial", OPENFPGALOADER, "python3-libgpiod", *ETHERNET],
     "netv2": ["python3-serial", OPENFPGALOADER, "openocd"],
     "fomu": ["python3-serial", OPENFPGALOADER],
-    "tt": ["python3-serial", "python3-libgpiod"],
+    "tt": ["python3-serial", "python3-libgpiod", TT_OPENFPGALOADER],
 }
 # mpremote: in trixie, but only bookworm-backports has it for bookworm. pinctrl (releases the Acorn's and the
 # NeTV2's JTAG pins after their scans; puts back the UART/I2C/SPI functions the PMOD HAT scan takes): Raspberry
@@ -152,6 +161,7 @@ def board_locks(inside):
     return sorted(b.lock for b in BOARDS.values() if b.lock.startswith(f"{RUN_DIR}/") == inside)
 
 
+DEFAULTS = "/etc/default/fpgas-verify"  # the boot run's options; a conffile
 TMPFILES_POSTINST = {"postinstall": str(HERE / "tmpfiles.postinst")}
 
 
@@ -177,6 +187,8 @@ def verify_nfpm(version, staging):
             *scripts,
             wrapper(staging, "fpgas-verify", ("from fpgas_online_verify.cli import verify_main", "verify_main")),
             {"src": str(HERE / "fpgas-verify.service"), "dst": "/usr/lib/systemd/system/fpgas-verify.service", **DATA},
+            # The file the unit's EnvironmentFile= names: only comments, so it is there to be read and edited.
+            {"src": str(HERE / "fpgas-verify.default"), "dst": DEFAULTS, "type": "config|noreplace", **DATA},
             {"dst": MODE_DIR, "type": "dir", "file_info": {"mode": 0o755}},
             tmpfiles(staging, "fpgas-online-verify", [f"d {RUN_DIR} 0755 root root -",
                                                       *(f"f {lock} 0644 root root -" for lock in board_locks(True))]),
@@ -289,17 +301,15 @@ def stage_test_bitstreams(board, bundle, root, version, commit):
     """Copy a test board's bitstreams out of the CI bundle under `root`, with a manifest; returns the dir."""
     images = pathlib.Path(root) / "usr/share/fpgas-online" / board.slug / "bitstreams"
     files = []
-    for test in board.tests:
-        for variant in board.variants:
-            path = board.artifact(test, variant)
-            src = pathlib.Path(bundle) / path
-            if not src.is_file():
-                raise BuildError(f"{path} is not in {bundle}: the {test} build for {board.name} {variant} is missing")
-            data = src.read_bytes()
-            (images / path).parent.mkdir(parents=True, exist_ok=True)
-            (images / path).write_bytes(data)
-            files.append({"path": path, "test": test, "variant": variant, "size": len(data),
-                          "sha256": hashlib.sha256(data).hexdigest()})  # fmt: skip
+    for test, variant, path in board.artifacts():  # the tests' designs, and one the check leaves running
+        src = pathlib.Path(bundle) / path
+        if not src.is_file():
+            raise BuildError(f"{path} is not in {bundle}: the {test} build for {board.name} {variant} is missing")
+        data = src.read_bytes()
+        (images / path).parent.mkdir(parents=True, exist_ok=True)
+        (images / path).write_bytes(data)
+        files.append({"path": path, "test": test, "variant": variant, "size": len(data),
+                      "sha256": hashlib.sha256(data).hexdigest()})  # fmt: skip
     manifest = {"board": board.name, "version": version, "commit": commit, "files": files}
     (images / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")
     for path in [images, *images.rglob("*")]:  # nfpm keeps the modes files have on disk

@@ -44,8 +44,8 @@ DESIGN_IDENT = "SPI Flash Test SoC"
 BOARDS = {
     "arty": {"ident": "Arty A7", "jedec": None},  # varies by board revision
     "netv2": {"ident": "NeTV2", "jedec": None},
-    # Winbond, 16 MiB: read on pi-sw1-p17's Fomu EVT, 2026-10-03. The AT25SF161 (1f8601) here before was the
-    # production Fomu's flash, never read on an EVT.
+    # W25Q128JV: Winbond, 128 Mbit (fpgas_online_verify/boards/fomu.py FLASH_JEDEC; its `header` test reads the
+    # same over the Pi's header). Not the AT25SF161's 1F 86 01, which the EVT never answers (#342).
     "fomu": {"ident": "Fomu EVT", "jedec": (0xEF, 0x70, 0x18)},
     "tt": {"ident": "TT FPGA", "jedec": None},
     "acorn": {"ident": "Acorn", "jedec": None},

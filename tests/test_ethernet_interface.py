@@ -104,3 +104,187 @@ def test_anyone_else_is_asked_to_rerun_it_as_root():
 
 def test_nothing_is_run_through_sudo():
     assert '"sudo"' not in (_HOST / "test_ethernet.py").read_text()
+
+
+# -- waiting for the link ---------------------------------------------------------------------------------------
+
+
+class _Clock:
+    """A clock that only sleep() moves, and a carrier file that reads "1" from `up_at` seconds on."""
+
+    def __init__(self, sysfs, iface, up_at):
+        self.now, self.up_at, self.carrier = 0.0, up_at, sysfs / iface / "carrier"
+        self.carrier.parent.mkdir(parents=True)
+        self.carrier.write_text("0\n")
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+        if self.up_at is not None and self.now >= self.up_at:
+            self.carrier.write_text("1\n")
+
+
+def test_a_link_that_takes_its_time_is_waited_for(tmp_path):
+    """An Arty host, 2026-10-04: its AX88179A brought the link up about 18 s after the design loaded. The test
+    waited 4 s, went on without a link, and reported it as "no ARP reply"."""
+    clock = _Clock(tmp_path, "eth1", up_at=18)
+    took = te.wait_for_link("eth1", 60, sysfs=tmp_path, clock=clock)
+    assert took is not None and 18 <= took < 19
+
+
+def test_no_link_is_said_not_passed_over(tmp_path):
+    clock = _Clock(tmp_path, "eth1", up_at=None)
+    assert te.wait_for_link("eth1", 60, sysfs=tmp_path, clock=clock) is None
+    assert 60 <= clock.now < 61  # it waited the whole time, and no longer
+
+
+def test_a_carrier_that_cannot_be_read_is_no_link(tmp_path):
+    """An interface that is down gives EINVAL for carrier; one that left gives ENOENT."""
+    clock = _Clock(tmp_path, "eth1", up_at=None)
+    clock.carrier.unlink()
+    assert te.wait_for_link("eth1", 5, sysfs=tmp_path, clock=clock) is None
+
+
+# -- the reason the boot check reports ------------------------------------------------------------------------
+# fpgas-verify takes the last "ETHERNET:" line of a failed run as its reason (the test's `says`); without one the
+# reason is only "the test exited 1" (#333). main() returns the exit: 0 pass, 1 fail, 2 the test could not run.
+
+
+CONFIGURE = te.configure_interface  # the real one, before _run stubs it
+
+
+class Port:
+    def close(self):
+        pass
+
+
+def _stub(monkeypatch, *, iface="eth1", why=None, link=1.0, arp=True, ping=True):
+    """Every step of run_test replaced by one that gives the result asked for."""
+    monkeypatch.setattr(te, "find_usb_ethernet_interface", lambda: (iface, why))
+    monkeypatch.setattr(te, "not_root_reason", lambda i, euid=None: None)
+    monkeypatch.setattr(te, "configure_interface", lambda *a: None)
+    monkeypatch.setattr(te.bios_console, "open_port", lambda port, baud: Port())
+    monkeypatch.setattr(te, "check_bios", lambda bios, board: ("fpgas-online Ethernet Test SoC -- Arty A7", None))
+    monkeypatch.setattr(te, "wait_for_link", lambda i, t: link)
+    monkeypatch.setattr(te, "test_arp", lambda ip, i, run: (arp, te.LITEX_MAC, None if arp else "no ARP reply"))
+    monkeypatch.setattr(te, "test_ping", lambda ip, i, run: (
+        {"ping_sent": 10, "ping_received": 10 if ping else 0}, None if ping else "0 of 10 pings answered"))  # fmt: skip
+
+
+def _said(capsys):
+    """The run's exit and its ETHERNET: lines."""
+    rc = te.main(["--board", "arty", "--uart-port", "/dev/ttyUSB1"])
+    return rc, [line for line in capsys.readouterr().out.splitlines() if line.startswith("ETHERNET:")]
+
+
+def _run(monkeypatch, capsys, **steps):
+    _stub(monkeypatch, **steps)
+    return _said(capsys)
+
+
+def test_a_pass_says_nothing(monkeypatch, capsys):
+    assert _run(monkeypatch, capsys) == (0, [])
+
+
+def test_no_adapter_is_the_reason(monkeypatch, capsys):
+    rc, said = _run(monkeypatch, capsys, iface=None, why="no USB Ethernet adapter free for the test")
+    assert rc == 1 and said == ["ETHERNET: no USB Ethernet adapter free for the test"]
+
+
+def test_no_link_is_the_reason_not_two_timeouts(monkeypatch, capsys):
+    rc, said = _run(monkeypatch, capsys, link=None)
+    assert rc == 1 and said == [f"ETHERNET: no link on eth1 after {te.LINK_TIMEOUT} s, so ARP and ping were not tried"]
+
+
+def test_every_failed_step_is_in_the_reason(monkeypatch, capsys):
+    rc, said = _run(monkeypatch, capsys, arp=False, ping=False)
+    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; no ARP reply; 0 of 10 pings answered"]
+
+
+def test_arp_alone_failing_is_the_reason(monkeypatch, capsys):
+    rc, said = _run(monkeypatch, capsys, arp=False)
+    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; no ARP reply"]
+
+
+def test_ping_alone_failing_is_the_reason(monkeypatch, capsys):
+    rc, said = _run(monkeypatch, capsys, ping=False)
+    assert rc == 1 and said == ["ETHERNET: link up after 1.0 s; 0 of 10 pings answered"]
+
+
+def test_not_root_is_the_reason(monkeypatch, capsys):
+    monkeypatch.setattr(te, "find_usb_ethernet_interface", lambda: ("eth1", None))
+    monkeypatch.setattr(te, "not_root_reason", lambda i, euid=None: "FAIL - not running as root")
+    assert _said(capsys) == (1, ["ETHERNET: not running as root"])
+
+
+def test_a_failed_ip_command_is_the_reason_and_an_error(monkeypatch, capsys):
+    """The adapter can leave between being found and being configured; `ip` then fails, and the test cannot run."""
+    _stub(monkeypatch)
+
+    def ip(argv, **kw):
+        if argv[:3] == ["ip", "addr", "add"]:
+            raise te.subprocess.CalledProcessError(2, argv, output="", stderr='Cannot find device "eth1"\n')
+        return te.subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(te, "configure_interface", CONFIGURE)  # the real one, with a failing `ip`
+    monkeypatch.setattr(te.subprocess, "run", ip)
+    rc, said = _said(capsys)
+    assert rc == 2
+    assert said == ['ETHERNET: could not configure eth1: ip addr add 192.168.1.100/24 dev eth1 exited 2: '
+                    'Cannot find device "eth1"']  # fmt: skip
+
+
+def test_a_uart_that_will_not_open_is_the_reason_and_an_error(monkeypatch, capsys):
+    _stub(monkeypatch)
+
+    def no_port(port, baud):
+        raise FileNotFoundError(2, "No such file or directory", port)
+
+    monkeypatch.setattr(te.bios_console, "open_port", no_port)
+    rc, said = _said(capsys)
+    assert rc == 2
+    assert said == ["ETHERNET: cannot open /dev/ttyUSB1: [Errno 2] No such file or directory: '/dev/ttyUSB1'"]
+
+
+def test_an_ip_command_that_fails_while_looking_for_the_adapter_is_the_reason(monkeypatch, capsys):
+    _stub(monkeypatch)
+
+    def no_route(*a):
+        raise te.subprocess.CalledProcessError(1, ["ip", "-o", "route", "show", "default"])
+
+    monkeypatch.setattr(te, "find_usb_ethernet_interface", no_route)
+    rc, said = _said(capsys)
+    assert rc == 2
+    assert said == ["ETHERNET: could not run: Command '['ip', '-o', 'route', 'show', 'default']' returned "
+                    "non-zero exit status 1."]  # fmt: skip
+
+
+def test_a_missing_tool_is_the_reason(monkeypatch, capsys):
+    _stub(monkeypatch)
+
+    def no_ping(ip, iface, run):
+        raise FileNotFoundError(2, "No such file or directory", "ping")
+
+    monkeypatch.setattr(te, "test_ping", no_ping)
+    rc, said = _said(capsys)
+    assert rc == 2 and said == ["ETHERNET: could not run: [Errno 2] No such file or directory: 'ping'"]
+
+
+def test_main_exits_with_run_test_s_exit(monkeypatch, capsys):
+    _stub(monkeypatch, ping=False)
+    assert _said(capsys) == (1, ["ETHERNET: link up after 1.0 s; 0 of 10 pings answered"])
+    _stub(monkeypatch)
+    assert _said(capsys) == (0, [])
+
+
+def test_a_termios_error_from_the_uart_is_the_reason(monkeypatch, capsys):
+    """pyserial wraps the termios errors of open, but can pass a later one (not an OSError) on."""
+    _stub(monkeypatch)
+
+    def broken(bios, board):
+        raise te.termios.error(5, "Input/output error")
+
+    monkeypatch.setattr(te, "check_bios", broken)
+    assert _said(capsys) == (2, ["ETHERNET: the UART failed: (5, 'Input/output error')"])

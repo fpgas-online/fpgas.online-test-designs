@@ -137,11 +137,6 @@ def main(argv=None):
         default=ATTACH_TIMEOUT_S,
         help=f"Seconds to wait for the prompt (default: {ATTACH_TIMEOUT_S})",
     )
-    parser.add_argument(
-        "--skip-banner",
-        action="store_true",
-        help="Accepted and ignored: the test never reads the banner, it asks the design for its ident",
-    )
     args = parser.parse_args(argv)
 
     return bios_console.run_script(

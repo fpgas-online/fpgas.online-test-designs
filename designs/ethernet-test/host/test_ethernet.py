@@ -10,10 +10,13 @@ Steps:
   2. Attach to the design's LiteX BIOS over the UART and ask for its ident: it must be the Ethernet test
      design for this board (nothing is read from what the BIOS printed while it booted)
   3. Configure the adapter with static IP 192.168.1.100/24
-  4. Send ARP requests: the reply must come from the BIOS's MAC (LiteX's 10:e2:d5:00:00:00)
-  5. Send ICMP pings and verify the replies
+  4. Wait for the adapter to have a link
+  5. Send ARP requests: the reply must come from the BIOS's MAC (LiteX's 10:e2:d5:00:00:00)
+  6. Send ICMP pings and verify the replies
 
-The last line of output is the result for fpgas-verify: RESULT_JSON {"test": "ethernet", "result": ...}.
+A run that does not pass says why in one line, `ETHERNET: <why>`, which the boot check gives as its reason, and
+exits 1 (the test failed) or 2 (it could not run). The last line of output is the whole result:
+RESULT_JSON {"test": "ethernet", "result": "pass" | "fail" | "error", ...}.
 
 Usage:
     sudo python3 host/test_ethernet.py --board arty --uart-port /dev/ttyUSB1
@@ -29,7 +32,9 @@ import os
 import re
 import subprocess
 import sys
+import termios
 import time
+import traceback
 
 # In the repository the helper is in designs/_host; installed, it is beside this script.
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "_host"))
@@ -42,6 +47,10 @@ FPGA_IP = "192.168.1.50"
 HOST_IP = "192.168.1.100"
 NETMASK = "255.255.255.0"
 ATTACH_TIMEOUT_S = 60  # the BIOS tries a network boot before its first prompt
+LINK_TIMEOUT = 60  # seconds to wait for the adapter to have a link once the design is loaded
+
+# The exit for each result. fpgas-verify counts an exit of 2 as an error: the test could not run.
+EXIT = {"pass": 0, "fail": 1, "error": 2}
 
 # What the BIOS's ident must contain: the design, and the board it was built for.
 DESIGN_IDENT = "Ethernet Test SoC"
@@ -119,22 +128,42 @@ def not_root_reason(iface, euid=None):
 
 
 def configure_interface(iface, ip, netmask):
-    """Configure network interface with static IP."""
+    """Give the interface a static IP. Returns None, or why it could not: the `ip` command that failed."""
     prefix_len = ipaddress.IPv4Network(f"0.0.0.0/{netmask}").prefixlen
     print(f"Configuring {iface} with {ip}/{prefix_len}...")
-    subprocess.run(["ip", "addr", "flush", "dev", iface], check=True)
-    subprocess.run(["ip", "addr", "add", f"{ip}/{prefix_len}", "dev", iface], check=True)
-    subprocess.run(["ip", "link", "set", iface, "up"], check=True)
-    # Poll for link to come up (carrier detect)
-    for _ in range(40):
+    for argv in (
+        ["ip", "addr", "flush", "dev", iface],
+        ["ip", "addr", "add", f"{ip}/{prefix_len}", "dev", iface],
+        ["ip", "link", "set", iface, "up"],
+    ):
         try:
-            with open(f"/sys/class/net/{iface}/carrier") as f:
+            subprocess.run(argv, capture_output=True, text=True, check=True)
+        except subprocess.CalledProcessError as e:
+            print(e.stderr, end="", file=sys.stderr)
+            said = e.stderr.strip().splitlines()
+            return f"{' '.join(argv)} exited {e.returncode}" + (f": {said[-1]}" if said else "")
+    print(f"  {iface} configured: {ip}/{prefix_len}")
+    return None
+
+
+def wait_for_link(iface, timeout, sysfs="/sys/class/net", clock=time):
+    """Seconds until `iface` has a link (its carrier reads 1), or None if it has none after `timeout` seconds.
+
+    The FPGA's PHY starts negotiating only once the design is loaded, and how long the adapter then takes is
+    the adapter's own business: an RTL8153 a second or two, an AX88179A about 18 s (an Arty host, 2026-10-04).
+    A carrier that cannot be read (the interface is down, or gone) is no link.
+    """
+    start = clock.monotonic()
+    while True:
+        try:
+            with open(f"{sysfs}/{iface}/carrier") as f:
                 if f.read().strip() == "1":
-                    break
+                    return clock.monotonic() - start
         except OSError:
             pass
-        time.sleep(0.1)
-    print(f"  {iface} configured: {ip}/{prefix_len}")
+        if clock.monotonic() - start >= timeout:
+            return None
+        clock.sleep(0.25)
 
 
 # -- The BIOS -------------------------------------------------------------------
@@ -164,7 +193,7 @@ def test_arp(fpga_ip, interface, timeout=10, run=subprocess.run):
             ["arping", "-c", "5", "-w", str(timeout), "-I", interface, fpga_ip], capture_output=True, text=True
         )
     except FileNotFoundError:
-        return False, None, "'arping' not found: install iputils-arping (or arping)"
+        raise FileNotFoundError(2, "install iputils-arping (or arping)", "arping") from None
     print(f"  stdout: {result.stdout.strip()}")
     if result.returncode != 0:
         return False, None, f"no ARP reply from {fpga_ip}"
@@ -204,9 +233,9 @@ def run_test(board, uart_port, baud, eth_interface=None, run=subprocess.run, eui
     """Run the full Ethernet test sequence. Returns the result's fields ("result", "reason", ...)."""
     found = {"test": "ethernet", "board": board}
 
-    def failed(reason):
+    def failed(reason, result="fail"):
         print(f"FAIL: {reason}")
-        return {**found, "result": "fail", "reason": reason}
+        return {**found, "result": result, "reason": reason}
 
     print(f"=== Ethernet Test ({board}) ===")
     print(f"UART:     {uart_port} @ {baud}")
@@ -233,19 +262,29 @@ def run_test(board, uart_port, baud, eth_interface=None, run=subprocess.run, eui
     try:
         ser = bios_console.open_port(uart_port, baud)
     except (OSError, ImportError) as e:  # no such port, port in use, no pyserial
-        return failed(f"cannot open {uart_port}: {e}")
+        return failed(f"cannot open {uart_port}: {e}", "error")
     try:
         found["ident"], why = check_bios(bios_console.BiosConsole(ser, clock=time.monotonic), board)
-    except OSError as e:  # the port went away (pyserial's SerialException is one)
-        why = f"the UART failed: {e}"
+    except (OSError, termios.error) as e:  # the port went away (pyserial passes some termios errors on)
+        return failed(f"the UART failed: {e}", "error")
     finally:
         ser.close()
     if why:
         return failed(why)
     print(f"PASS: {found['ident']}")
 
-    # Steps 3-5: the network
-    configure_interface(iface, HOST_IP, NETMASK)
+    # Steps 3 and 4: the adapter and its link. Without a link ARP and ping cannot pass, and would hide why.
+    why = configure_interface(iface, HOST_IP, NETMASK)
+    if why:
+        return failed(f"could not configure {iface}: {why}", "error")
+    print(f"Waiting up to {LINK_TIMEOUT}s for a link on {iface}...")
+    took = wait_for_link(iface, LINK_TIMEOUT)
+    if took is None:
+        return failed(f"no link on {iface} after {LINK_TIMEOUT} s, so ARP and ping were not tried")
+    found["link_seconds"] = round(took, 1)
+    print(f"PASS: link up after {took:.1f} s")
+
+    # Steps 5 and 6: the network
     faults = []
     print()
     found["arp"], found["mac"], why = test_arp(FPGA_IP, iface, run=run)
@@ -264,7 +303,7 @@ def run_test(board, uart_port, baud, eth_interface=None, run=subprocess.run, eui
     if faults:
         for fault in faults:
             print(f"FAIL: {fault}")
-        return {**found, "result": "fail", "reason": "; ".join(faults)}
+        return {**found, "result": "fail", "reason": "; ".join([f"link up after {took:.1f} s", *faults])}
     return {**found, "result": "pass"}
 
 
@@ -283,8 +322,9 @@ def main(argv=None):
 
     try:
         found = run_test(args.board, args.uart_port, args.baud, args.interface)
-    except (subprocess.SubprocessError, OSError) as e:  # `ip` refused the adapter, ping missing, ...
-        found = {"test": "ethernet", "board": args.board, "result": "fail", "reason": f"the test could not run: {e}"}
+    except (subprocess.SubprocessError, OSError, termios.error) as e:  # `ip` failed, ping is missing, ...
+        traceback.print_exc()
+        found = {"test": "ethernet", "board": args.board, "result": "error", "reason": f"could not run: {e}"}
         print(f"FAIL: {found['reason']}")
     print()
     print(
@@ -292,8 +332,10 @@ def main(argv=None):
         if found["result"] == "pass"
         else "RESULT: FAIL — Ethernet test had failures"
     )
+    if found["result"] != "pass":
+        print(f"ETHERNET: {found['reason']}")
     bios_console.print_result_json(found)
-    return 0 if found["result"] == "pass" else 1
+    return EXIT[found["result"]]
 
 
 if __name__ == "__main__":

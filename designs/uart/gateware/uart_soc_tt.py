@@ -20,7 +20,7 @@ Build command (from repo root):
     uv run python designs/uart/gateware/uart_soc_tt.py --build
 
 The bitstream is written to:
-    designs/uart/build/tt/gateware/tt_fpga_platform.bin
+    designs/uart/build/tt-fpga-yosys-nextpnr/gateware/tt_fpga_platform.bin
 """
 
 import argparse
@@ -29,16 +29,16 @@ import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[3]))
 
-from litex.soc.cores.ram import Up5kSPRAM
 from litex.soc.integration.builder import Builder
 from litex.soc.integration.soc import SoCRegion
 from litex.soc.integration.soc_core import SoCCore
 from migen import *
 
 import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
-from designs._shared.build_helpers import default_build_dir
+from designs._shared.build_helpers import board_dir, default_build_dir, flow_suffix
 from designs._shared.tt_fpga_crg import TtFpgaCRG
 from designs._shared.tt_fpga_platform import Platform
+from designs._shared.up5k_spram import Up5kSPRAM, check_aligned
 
 kB = 1024
 
@@ -64,8 +64,11 @@ class BaseSoC(SoCCore):
         SoCCore.__init__(self, platform, sys_clk_freq, **kwargs)
 
         # 128 KB SPRAM (64 KB SRAM + 64 KB main RAM) ------------------------------------------
+        # Ours, not LiteX's Up5kSPRAM: LiteX's chooses its bank with one address bit too many, and at this SoC's
+        # address (0x00020000) it chose none: nothing was written and every word read 0 (#343, on the board).
         self.spram = Up5kSPRAM(size=128*kB)
         self.bus.add_slave("psram", self.spram.bus, SoCRegion(size=128*kB))
+        check_aligned(self.bus.regions["psram"].origin, 128*kB)
         self.bus.add_region("sram", SoCRegion(
             origin = self.bus.regions["psram"].origin + 0*kB,
             size   = 64*kB,
@@ -95,7 +98,8 @@ def main():
         integrated_main_ram_size = 0,  # Provided by SPRAM above.
     )
 
-    output_dir = default_build_dir(__file__, "tt")
+    output_dir = default_build_dir(
+        __file__, board_dir("tt", "fpga") + flow_suffix("icestorm"))
     # Skip BIOS compilation — LiteX BIOS (~24 KB) does not fit in iCE40 EBR (15 KB).
     # Instead, install minimal custom firmware (< 200 bytes) after SoC finalization.
     builder = Builder(soc, output_dir=output_dir, compile_software=False)

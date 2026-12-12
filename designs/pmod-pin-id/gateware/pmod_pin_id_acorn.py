@@ -35,6 +35,7 @@ from migen import *
 from pmod_pin_id import UARTTxIdentifier
 
 import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
+from designs._shared.build_helpers import board_dir, flow_suffix
 from designs._shared.platform_fixups import ensure_chipdb_symlink, fix_openxc7_device_name, require_timing
 from designs._shared.yosys_workarounds import YOSYS_TEMPLATE_STRIP_SCOPEINFO
 
@@ -103,23 +104,33 @@ class AcornPinIdentifier(Module):
             self.submodules += tx
 
 
+def design(variant="cle-215+", toolchain="openxc7"):
+    """The platform with one output per P2 pin, the pin list [(ball, label)] and the module: everything main()
+    builds but the toolchain's own fixes and the build. tests/test_pmod_pin_id_elaborate.py elaborates it without
+    a toolchain."""
+    platform = Platform(variant=variant, toolchain=toolchain)
+    # The platform's own serial and spisdcard resources name these balls too; they are not requested here, so the
+    # pin_id_* outputs below are the only users of the pins.
+    platform.add_extension(_pin_id_io)
+    pin_list = [(fpga_pin, f"{fpga_pin}\r\n") for fpga_pin, _resource in P2_PINS]
+    module = AcornPinIdentifier(platform)  # its CRG calls require_timing
+    return platform, pin_list, module
+
+
 def main():
     import argparse
 
     parser = argparse.ArgumentParser(description="GPIO Pin Identification for Acorn/LiteFury")
     parser.add_argument("--variant", default="cle-215+", choices=["cle-215+", "cle-215", "cle-101"])
     parser.add_argument("--toolchain", default="openxc7", choices=["openxc7", "vivado"])
+    parser.add_argument("--synth-mode", default=None, choices=["vivado", "yosys"],
+                        help="Vivado synthesis mode (only honoured with "
+                             "--toolchain=vivado; default vivado. Use 'yosys' "
+                             "for the Yosys→Vivado hybrid flow).")
     parser.add_argument("--build", action="store_true")
     args = parser.parse_args()
 
-    platform = Platform(variant=args.variant, toolchain=args.toolchain)
-
-    # Remove the default serial and sdcard extensions so our pin_id_io can claim the pins.
-    # The Platform.__init__ auto-adds _serial_io and _sdcard_io which would conflict.
-    # We need to create a fresh platform without those extensions.
-    # Workaround: just add our IO — LiteX will error if pins conflict, so we skip
-    # requesting "serial" or "spisdcard" and use direct pin assignments instead.
-    platform.add_extension(_pin_id_io)
+    platform, _pin_list, module = design(args.variant, args.toolchain)
 
     if args.toolchain == "openxc7":
         fix_openxc7_device_name(platform)
@@ -129,14 +140,22 @@ def main():
     for fpga_pin, resource in P2_PINS:
         print(f"  {resource:20s} -> {fpga_pin!r}")
 
-    module = AcornPinIdentifier(platform)
-
     if args.toolchain == "openxc7" and hasattr(platform.toolchain, "_yosys_template"):
         platform.toolchain._yosys_template = list(YOSYS_TEMPLATE_STRIP_SCOPEINFO)
 
     if args.build:
-        build_dir = str(Path(__file__).resolve().parent.parent / "build" / "acorn")
-        platform.build(module, build_dir=build_dir)
+        # Write to build/<board>-<variant>-<flow>/gateware/<platform>.bit
+        # to match LiteX Builder's layout used by the other designs.
+        build_dir = str(
+            Path(__file__).resolve().parent.parent
+            / "build"
+            / f"{board_dir('acorn', args.variant)}{flow_suffix(args.toolchain, args.synth_mode)}"
+            / "gateware"
+        )
+        build_kwargs = {"build_dir": build_dir, "build_name": platform.name}
+        if args.toolchain == "vivado":
+            build_kwargs["synth_mode"] = args.synth_mode or "vivado"
+        platform.build(module, **build_kwargs)
 
 
 if __name__ == "__main__":

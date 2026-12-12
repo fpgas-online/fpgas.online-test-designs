@@ -41,6 +41,7 @@ def board(monkeypatch):
     monkeypatch.setattr(te.bios_console, "open_port", lambda port, baud: state["fake"])
     monkeypatch.setattr(te.time, "monotonic", lambda: state["fake"].now)
     monkeypatch.setattr(te, "configure_interface", lambda *args: state["configured"].append(args))
+    monkeypatch.setattr(te, "wait_for_link", lambda iface, timeout: 1.0)
     return state
 
 
@@ -118,21 +119,18 @@ def test_a_port_that_cannot_be_opened_fails(board, monkeypatch):
 
     monkeypatch.setattr(te.bios_console, "open_port", opener)
     found = run(network()[0])
-    assert found["result"] == "fail"
+    assert found["result"] == "error"
     assert "cannot open /dev/ttyUSB1" in found["reason"]
 
 
 def test_an_adapter_ip_refuses_still_ends_with_a_result(board, monkeypatch, capsys):
-    def refuse(*args):
-        raise subprocess.CalledProcessError(1, ["ip", "addr", "flush", "dev", "bogus"])
-
-    monkeypatch.setattr(te, "configure_interface", refuse)
+    monkeypatch.setattr(te, "configure_interface", lambda *args: "ip addr flush dev bogus exited 1")
     monkeypatch.setattr(te.os, "geteuid", lambda: 0)
-    assert te.main(["--board", "arty", "--interface", "bogus"]) == 1
+    assert te.main(["--board", "arty", "--interface", "bogus"]) == 2
     last = capsys.readouterr().out.strip().splitlines()[-1]
     found = json.loads(last[len("RESULT_JSON ") :])
-    assert found["result"] == "fail"
-    assert "could not run" in found["reason"]
+    assert found["result"] == "error"
+    assert found["reason"] == "could not configure bogus: ip addr flush dev bogus exited 1"
 
 
 def test_main_ends_with_the_result_line(board, monkeypatch, capsys):

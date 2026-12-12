@@ -12,9 +12,15 @@ _spec.loader.exec_module(vh)
 def test_gateway_host_uses_proxyjump_and_login_user():
     cmd = vh._build_ssh_cmd("welland-sw2-p29", "echo ok", as_root=False)
     assert cmd == [
-        "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15",
-        "-o", "ProxyJump=pi@tweed.welland.mithis.com",
-        "pi@10.21.2.29", "echo ok",
+        "ssh",
+        "-o",
+        "BatchMode=yes",
+        "-o",
+        "ConnectTimeout=15",
+        "-o",
+        "ProxyJump=pi@tweed.welland.mithis.com",
+        "pi@10.21.2.29",
+        "echo ok",
     ]
 
 
@@ -45,8 +51,14 @@ def test_remote_home_follows_login_user():
 def test_poe_snmp_cmd_builds_admin_enable_write():
     off = vh.poe_snmp_cmd("welland-sw2-p29", enable=False, community="secret")
     assert off == [
-        "snmpset", "-v2c", "-c", "secret", "10.1.5.11",
-        "1.3.6.1.2.1.105.1.1.1.3.1.29", "i", "2",
+        "snmpset",
+        "-v2c",
+        "-c",
+        "secret",
+        "10.1.5.11",
+        "1.3.6.1.2.1.105.1.1.1.3.1.29",
+        "i",
+        "2",
     ]
     on = vh.poe_snmp_cmd("welland-sw2-p29", enable=True, community="secret")
     assert on[-1] == "1"
@@ -54,6 +66,7 @@ def test_poe_snmp_cmd_builds_admin_enable_write():
 
 def test_poe_snmp_cmd_rejects_host_without_poe_info():
     import pytest
+
     with pytest.raises(KeyError):
         vh.poe_snmp_cmd("welland-pi3", enable=False, community="secret")
 
@@ -82,14 +95,28 @@ def test_acorn_program_cmd_detaches_pcie_and_uses_libgpiod():
 
 
 def test_acorn_pin_id_artifact_matches_ci_upload_name():
-    # pmod_pin_id_acorn.py calls platform.build() directly, so LiteX names the
-    # output build/acorn/top.bit, and the CI job uploads build/acorn/*.bit.
+    # pmod_pin_id_acorn.py passes build_name=platform.name into
+    # build/acorn-cle-215p-yosys-nextpnr/gateware/, so the bitstream is
+    # sqrl_acorn.bit, and the CI job uploads that directory's *.bit.
     t = _pin_id_test_for("welland-sw2-p46")
-    assert t["artifact"] == "pmod-pin-id-acorn-cle-215plus/top.bit"
+    assert t["artifact"] == "pmod-pin-id-acorn-cle-215plus/sqrl_acorn.bit"
+
+
+def test_arty_artifacts_match_ci_upload_names():
+    # The names fpgas_online_verify and the debs read too (verify/src/fpgas_online_verify/boards/arty.py):
+    # the build directory behind them names the variant and flow, the artifact does not.
+    workflows = {"uart": "build-uart-test.yml", "ddr": "build-ddr-test.yml", "spiflash": "build-spiflash-test.yml"}
+    for design, workflow in workflows.items():
+        artifact = vh.DESIGNS[design]["boards"]["arty"]["artifact"]
+        name, bitstream = artifact.split("/")
+        assert name == f"{design}-test-arty" and bitstream == "digilent_arty.bit", artifact
+        text = (_MOD_PATH.parent / ".github" / "workflows" / workflow).read_text()
+        assert f"name: {name}\n" in text, f"{workflow} uploads no artifact named {name}"
 
 
 def test_cli_repeat_and_dry_run_flags_exist():
     import argparse
+
     parser = vh.build_arg_parser()
     assert isinstance(parser, argparse.ArgumentParser)
     args = parser.parse_args(["--repeat", "3", "--dry-run", "--host", "welland-sw2-p46"])

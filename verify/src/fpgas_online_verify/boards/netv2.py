@@ -10,9 +10,13 @@ The scan drives GPIO 4, 17 and 27, so fpgas-verify only scans when this board is
 pinctrl before the scan and put back after it (an output as an input: openocd and openFPGALoader leave theirs
 driven); without pinctrl to do that, the scan is not run.
 
-The flash readback uses openFPGALoader's SPI-over-JTAG bridge for the part (libgpiod on a Pi 3/4, rp1pio on a
+The device DNA is read with `openFPGALoader --read-dna` on the same pins (rp1pio on a Pi 5, libgpiod on a Pi 3/4,
+as the flash readback), its pins put back the same way.
+
+The flash's identity (`openFPGALoader --flash-info-json`, before any test, its pins put back as the DNA read's)
+and the flash readback use openFPGALoader's SPI-over-JTAG bridge for the part (libgpiod on a Pi 3/4, rp1pio on a
 Pi 5). Debian bookworm's openfpgaloader has no bridge for the XC7A35T-FGG484 (trixie's has); the fpgas.online
-builds have both.
+builds have both, and only they have --flash-info-json.
 """
 
 import contextlib
@@ -45,28 +49,53 @@ class NeTV2(TestBoard):
     probes = True
     variants: ClassVar[dict] = {"a7-35": "a7-35t", "a7-100": "a7-100t"}
     idcodes: ClassVar[dict] = {variant: code for code, variant in PARTS.items()}
-    label_fields = ("idcode", "dna", "flash_jedec", "flash_uid")
+    # and flash_uid or flash_uid_note, as flash_uid_state says (identify.missing; rpi-hwid's label needs them)
+    label_fields = ("idcode", "dna", "flash_jedec", "flash_uid_state")
     port = "/dev/ttyAMA0"
+    user_bus = False  # JTAG_GPIOS (4, 17, 27, 22) and the UART: no GPIO2/3
     flash_region: ClassVar[dict] = {
         "a7-35": 0x220000,
         "a7-100": 0x3B0000,
     }  # a .bit for each part: 2,192,122 / 3,825,899 bytes
+    jtag_loads_7_series = True  # openFPGALoader's `done` line says whether it loaded (#300)
     tests: ClassVar[dict] = {
         "uart": {"artifact": "uart-test-netv2-{v}/kosagi_netv2.bit", "script": "test_uart.py",
                  "args": ["--port", "{port}", "--board", "netv2", "--skip-banner"], "verify": True},
+        # It finds the BIOS's prompt and asks for its tests, so what the BIOS printed at start, which the Pi's own
+        # UART drops while it is closed, is not needed (#86).
         "ddr": {"artifact": "ddr-test-netv2-{v}/kosagi_netv2.bit", "script": "test_ddr.py",
-                "args": ["--port", "{port}", "--board", "netv2"], "verify": True},
+                "args": ["--port", "{port}", "--board", "netv2"], "verify": True, "says": "DDR:"},
         # It prints its JEDEC ID once, at start, onto the Pi's own UART, so it listens from before the load
         # (listen.py), and its timeout covers the load too (openocd on a Pi 3 takes a minute or more).
-        "spiflash": {"artifact": "spiflash-test-netv2-{v}/kosagi_netv2.bit", "script": "test_spiflash.py",
+        "flash": {"artifact": "spiflash-test-netv2-{v}/kosagi_netv2.bit", "script": "test_spiflash.py",
                      "args": ["--port", "{port}", "--board", "netv2", "--timeout", "180"], "verify": True,
                      "listen": True},
         "ethernet": {"artifact": "ethernet-test-netv2-{v}/kosagi_netv2.bit", "script": "test_ethernet.py",
-                     "args": ["--board", "netv2", "--uart-port", "{port}"]},
-        "pmod": {"artifact": "gpio-loopback-netv2-{v}/top.bit", "script": "test_pmod_loopback.py",
+                     "args": ["--board", "netv2", "--uart-port", "{port}"], "says": "ETHERNET:"},
+        "pmod": {"artifact": "gpio-loopback-netv2-{v}/kosagi_netv2.bit", "script": "test_pmod_loopback.py",
                  "args": ["--board", "netv2"]},
-        "pin-id": {"artifact": "pmod-pin-id-netv2-{v}/top.bit", "script": "identify_pmod_pins.py", "args": []},
+        # The Pmod pin-ID scan, -debug only: the NeTV2 has no Pmod HAT cabling. Its `wiring` is derived (derives).
+        "pmod-pin-id": {"artifact": "pmod-pin-id-netv2-{v}/kosagi_netv2.bit", "script": "identify_pmod_pins.py",
+                        "args": []},
     }  # fmt: skip
+    # #340: the ethernet test is not in the boot check yet (#341). Its only wires to the Pi are the header's JTAG
+    # and UART lines, which jtag and uart test: its wiring is theirs (checks.derive).
+    not_yet: ClassVar[dict] = {variant: {"ethernet": 341} for variant in variants}
+    derives: ClassVar[dict] = {
+        variant: {"wiring": (("jtag", "uart"), "its wires to the Pi are the header's JTAG lines (jtag) and UART "
+                                               "lines (uart)")}
+        for variant in variants
+    }  # fmt: skip
+
+    abouts: ClassVar[dict] = {
+        "jtag": "over the Pi's header, the JTAG IDCODE is the variant's part and the device DNA reads",
+        "uart": "printable text sent to the UART test design echoes back over the header's UART",
+        "ddr": "the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass",
+        "flash": "a test design reads the SPI flash's JEDEC ID",
+        "ethernet": "the design answers ARP and ping through a Pi USB Ethernet adapter cabled to the NeTV2's RJ45",
+        "pmod": "the 1-bit loopback through the header's UART pins reads back",
+        "pmod-pin-id": "the Pmod pin-ID scan (-debug only: the NeTV2 has no Pmod HAT cabling)",
+    }
 
     def facts(self, port=None):
         host = {**host_facts(), "port": port or self.port, "base": None}
@@ -120,15 +149,36 @@ class NeTV2(TestBoard):
         return [{"variant": variant, "idcode": f"{code:#010x}", "idcodes": [f"{c:#010x}" for c in codes],
                  "idcode_scan": scan}]  # fmt: skip
 
+    def openfpgaloader_cable(self, host):
+        """openFPGALoader's cable for the header's JTAG: rp1pio on a Pi 5, libgpiod on a Pi 3/4."""
+        cable = ["-c", "rp1pio"] if is_pi5(host["model"]) else ["--cable", "libgpiod"]
+        return ["openFPGALoader", *cable, "--pins", PINS]
+
+    def dna_argv(self, host):
+        return [*self.openfpgaloader_cable(host), "--read-dna"]
+
+    @contextlib.contextmanager
+    def jtag_driven(self, runner, faults):
+        """The JTAG pins as pinctrl found them, put back after (an output as an input, as after the scan). Without
+        their state, nothing is driven: a Problem."""
+        try:
+            saved = pin_states(runner, JTAG_GPIOS)
+        except Problem as p:
+            raise Problem("error", "the JTAG pins' state could not be read, so it could not be put back: "
+                                   f"{p.reason}") from None  # fmt: skip
+        try:
+            yield
+        finally:
+            faults += restore_pins(runner, saved, exact=False)
+
     def program_argv(self, bitstream, host, test):
         if is_pi5(host["model"]):
             return ["openFPGALoader", "-c", "rp1pio", "--pins", PINS, bitstream]
         return self.openocd_argv(host, f"init; pld load 0 {bitstream}; exit")
 
-    def flash_dump_argv(self, host, variant, size, out):
-        cable = ["-c", "rp1pio"] if is_pi5(host["model"]) else ["--cable", "libgpiod"]
-        return ["openFPGALoader", *cable, "--pins", PINS, "--fpga-part", FPGA_PART[variant],
-                "--dump-flash", "--file-size", str(size), out]  # fmt: skip
+    def flash_argv(self, host, variant):
+        """The bridge for the variant's part, over the header's JTAG: the flash's readback and its identity."""
+        return [*self.openfpgaloader_cable(host), "--fpga-part", FPGA_PART[variant]]
 
     def uart_pre(self, host):
         steps = super().uart_pre(host)

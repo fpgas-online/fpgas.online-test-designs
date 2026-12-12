@@ -55,7 +55,8 @@ def open_port(port, baud):
 def run_script(test, title, board, port, baud, run):
     """A host test script's main: open the port, run(BiosConsole) -> the result's fields, report, exit code.
 
-    Whatever happens to the port, the output ends with RESULT: PASS or FAIL and the RESULT_JSON line."""
+    Whatever happens to the port, the output ends with RESULT: PASS or FAIL and the RESULT_JSON line, and a failure
+    with one line that says why, "<TEST>: <why>" (the boot check's reason: `says` in its boards/*.py)."""
     print(f"Opening {port} at {baud} baud...")
     print(f"Board: {board}")
     print()
@@ -80,6 +81,7 @@ def run_script(test, title, board, port, baud, run):
         print(f"RESULT: PASS — {title} completed successfully")
     else:
         print(f"RESULT: FAIL — {title} had failures")
+        print(f"{test.upper()}: {found['reason']}")
     print_result_json(found)
     return 0 if found["result"] == "pass" else 1
 

@@ -10,11 +10,16 @@ SCRIPTS = {
     "test_ddr.py": "designs/ddr-memory/host/test_ddr.py",
     "test_spiflash.py": "designs/spi-flash-id/host/test_spiflash.py",
     "test_ethernet.py": "designs/ethernet-test/host/test_ethernet.py",
+    "test_spram.py": "designs/spram/host/test_spram.py",
     "test_pmod_loopback.py": "designs/pmod-loopback/host/test_pmod_loopback.py",
     "identify_pmod_pins.py": "designs/pmod-pin-id/host/identify_pmod_pins.py",
     "bios_console.py": "designs/_host/bios_console.py",  # imported by the test scripts, from beside them
-    "tt_fpga_program.py": "designs/_host/tt_fpga_program.py",
     "tt_test_wrapper.py": "designs/_host/tt_test_wrapper.py",
+    "tt_sdk_start.py": "designs/_host/tt_sdk_start.py",
+    "tt_main_py.py": "designs/_host/tt_main_py.py",
+    "tt_dip_switches.py": "designs/_host/tt_dip_switches.py",
+    "tt_pmod_wiring.py": "designs/_host/tt_pmod_wiring.py",
+    "fomu_header_id.py": "designs/_host/fomu_header_id.py",
 }
 PACKAGED = pathlib.Path(__file__).resolve().parent / "scripts"
 REPO = pathlib.Path(__file__).resolve().parents[3]

@@ -46,8 +46,8 @@ RESULT_JSON {"test": "uart", "board": "netv2", "result": "pass", "ident": "...",
 ```
 
 A failure adds `"reason"`. A port that cannot be opened, or that fails during the test, is a `fail` with
-that `reason`: the line is always printed. `--skip-banner` is accepted and does nothing; there is no banner
-check to skip.
+that `reason`: the line is always printed. The line before it, `UART: <why>`, is the reason the boot check
+shows.
 
 ## Directory Structure
 

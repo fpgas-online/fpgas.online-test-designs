@@ -9,7 +9,7 @@ identification (a PMOD HAT) and Ethernet (a USB Ethernet adapter).
     sudo fpgas-arty-debug check                   # the installed bitstreams against their manifest
     sudo fpgas-arty-debug program uart            # load a test's design and leave it running
     sudo fpgas-arty-debug test ddr                # load it and run its test, output as it comes
-    sudo fpgas-arty-debug test pin-id -- --hat-port JA    # after --: arguments for the test script
+    sudo fpgas-arty-debug test wiring -- --hat-port JA    # after --: arguments for the test script
     sudo fpgas-acorn-debug identify               # who the Acorn is: fpgas-acorn-verify --identify
 """
 
@@ -33,6 +33,33 @@ def _live(argv):
         return 127
 
 
+def _load(board, argv):
+    """A load, its output shown as it comes, judged as the boot check judges it: a load that exits 0 but did not
+    configure (board.load_failure) is exit 1, with the reason."""
+    argv = [str(a) for a in argv]
+    print("$ " + " ".join(argv), flush=True)
+    try:
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    except FileNotFoundError:
+        print(f"{argv[0]} is not installed", flush=True)
+        return 127
+    said = []
+    try:
+        for line in p.stdout:
+            print(line, end="", flush=True)
+            said.append(line)
+        rc = p.wait()
+    finally:  # interrupted: the load does not run on while the board's services are started again
+        if p.poll() is None:
+            p.terminate()
+            p.wait()
+    why = board.load_failure(argv, "".join(said)) if rc == 0 else None
+    if why:
+        print(f"loading it failed: {why}", flush=True)
+        return 1
+    return rc
+
+
 def _find(board, host):
     """board.find, under the board's lock when finding it drives its pins (the NeTV2's JTAG scan), waiting for it
     as the boot check does (runner.probing). Not for use while the lock is already held (program, test)."""
@@ -49,6 +76,11 @@ def detect(board, host, args):
 def _variant(board, host, args):
     if args.variant:
         return args.variant
+    if getattr(board, "variant_from_board", False):
+        # Only the boot check asks such a board what it is (it holds the board's port then): by hand, say so.
+        said = ", ".join(board.variants)
+        raise Problem("error", f"which {board.title} this is, is the board's own word, which only the boot check "
+                               f"reads: pass --variant ({said}) to load a design by hand")  # fmt: skip
     if len(board.variants) == 1:
         return next(iter(board.variants))
     found = board.find(host, usb_devices(), pci_devices())  # only from program and test: the lock is held
@@ -71,6 +103,9 @@ def listing(board, host, args):
         for variant in board.variants:
             path = board.artifact(name, variant)
             print(f"  {name:<10} {variant:<8} {where:<11} {path}{'' if path in have else '  (not installed)'}")
+    for variant, spec in board.left_running.items():
+        path, missing = spec["artifact"], "" if spec["artifact"] in have else "  (not installed)"
+        print(f"  {spec['design']:<10} {variant:<8} {'left running':<11} {path}{missing}")
     return 0
 
 
@@ -105,13 +140,14 @@ def _program(board, host, args, bitstream, then_test):
         _live(step)
     if board.tests[args.test].get("runner") == "tt-bridge":  # loads the design and bridges the UART in one go
         if not then_test:
-            return _live(board.program_argv(bitstream, host, args.test))
+            return _load(board, board.program_argv(bitstream, host, args.test))
         return _live([*board.test_argv(args.test, host, bitstream), *args.extra])
     if then_test and board.tests[args.test].get("listen"):  # the test listens first: see listen.py
         test = [*board.test_argv(args.test, host, bitstream), *args.extra]
         return _live([sys.executable, "-m", "fpgas_online_verify.listen", host["port"], str(len(test)), *test,
                       *board.program_argv(bitstream, host, args.test)])  # fmt: skip
-    rc = _live(board.program_argv(bitstream, host, args.test))
+    rc = _load(board, board.program_argv(bitstream, host, args.test))
+    args.loaded = rc == 0  # what the board now runs, whatever its test then says (the Fomu's note, #135)
     if rc != 0 or not then_test:
         return rc
     return _live([*board.test_argv(args.test, host, bitstream), *args.extra])
@@ -135,16 +171,32 @@ def commands(board):
         })  # fmt: skip
     if board.name == "acorn":
         out["identify"] = (acorn_identify, "print who the board is (as fpgas-acorn-verify --identify)", False)
+    if board.name == "fomu":
+        out["reset"] = (fomu_reset, "reset the Fomu so foboot is back on USB (#135)", False)
     return out
+
+
+def fomu_reset(board, host, args):
+    """What the boot check ends with: the iCE40 reset through the header, then foboot waited for on USB."""
+    entry = board.reset_to_foboot(host)
+    for line in entry["output"]:
+        print(line, flush=True)
+    if entry["result"] != "pass":
+        print(f"fpgas-{board.slug}-debug reset: {entry['result']}: {entry['reason']}", flush=True)
+        return 1
+    return 0
 
 
 def run(board, args):
     host = board.facts(getattr(args, "port", None))
     func = commands(board)[args.command][0]
     try:
-        if args.command in ("program", "test"):
+        if args.command in ("program", "test", "reset"):
             with hold_lock(board.lock, board.title):
-                return func(board, host, args)
+                rc = func(board, host, args)
+            if getattr(args, "loaded", False) and getattr(board, "by_name_note", ""):
+                print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)
+            return rc
         return func(board, host, args)
     except Problem as p:
         print(f"fpgas-{board.slug}-debug: {p.result}: {p.reason}", flush=True)
