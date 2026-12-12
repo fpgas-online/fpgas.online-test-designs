@@ -55,7 +55,7 @@ sudo fpgas-acorn-verify --no-publish --test jtag
 
 ## Check
 
-`jtag` passes: it reads the FPGA's IDCODE and its device DNA. In this boot there is no `/dev/ttyAMA0`. `serial0` names `ttyAMA10`, the Compute Module 5's own debug serial port, and the login prompt goes there. The header's serial pins, GPIO14 and GPIO15, have no function and no user, so no program has to be stopped from using them.
+`jtag` passes: it reads the FPGA's IDCODE and its device DNA. In this boot there is no `/dev/ttyAMA0` (read on a Compute Module 5: [test-designs issue #241](https://github.com/fpgas-online/fpgas.online-test-designs/issues/241)). `serial0` names `ttyAMA10`, the Compute Module 5's own debug serial port, and the login prompt goes there. The header's serial pins, GPIO14 and GPIO15, have no function and no user, so no program has to be stopped from using them.
 
 ## If it fails
 
