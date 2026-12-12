@@ -350,6 +350,32 @@ def test_a_jtag_line_that_cannot_be_put_back_after_a_load_is_an_error_and_its_te
     assert "could not put GPIO17 back to ip" in report["flash_error"]
 
 
+@pytest.mark.parametrize(("load", "said"), [
+    ((1, "Error: no device found\n"), "openocd failed (exit 1): Error: no device found"),
+    (core.Problem("fail", "openocd did not finish within 300 s"), "openocd did not finish within 300 s"),
+])  # fmt: skip
+def test_a_load_that_failed_and_left_a_line_driven_says_both(tmp_path, load, said):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin")), ("pld load", load)])
+    report = _check(NETV2, tmp_path, _netv2_found("0x0362d093"), run)
+    uart = next(t for t in report["tests"] if t["test"] == "uart")
+    assert uart["result"] == "error"
+    assert uart["reason"] == f"{said}; after it: could not put GPIO17 back to ip: no such pin"
+
+
+def test_a_load_that_did_not_configure_and_left_a_line_driven_says_both(tmp_path):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin")), (".bit", (0, NOT_LOADED))])
+    report = NETV2.check(_host(NETV2, PI5, None), _netv2_found("0x0362d093"),
+                         {"images": _install(tmp_path, NETV2)}, runner=run)  # fmt: skip
+    uart = next(t for t in report["tests"] if t["test"] == "uart")
+    assert "done 0" in uart["reason"] and "could not put GPIO17 back" in uart["reason"]
+
+
+def test_a_failed_flash_readback_that_left_a_line_driven_says_both(tmp_path):
+    run = JtagPins([("pinctrl set 17", (1, "no such pin")), ("--dump-flash", (1, "unable to open spiOverJtag\n"))])
+    said = _check(NETV2, tmp_path, _netv2_found("0x0362d093"), run)["flash_error"]
+    assert "openFPGALoader failed (exit 1): unable to open spiOverJtag" in said and "could not put GPIO17" in said
+
+
 def test_a_load_by_hand_puts_the_jtag_lines_back_too(monkeypatch, capsys):
     run = JtagPins()
     monkeypatch.setattr(debug, "run_command", run)
@@ -373,6 +399,13 @@ def test_a_load_by_hand_puts_the_jtag_lines_back_too(monkeypatch, capsys):
     run.answers.append(("pinctrl set 27", (1, "no such pin")))
     assert debug._load(NETV2, ["openocd", "-c", "x"]) == 1
     assert "could not put GPIO27 back to ip" in capsys.readouterr().out
+
+
+def test_a_load_by_hand_with_no_loader_still_says_a_line_was_not_put_back(monkeypatch, capsys):
+    monkeypatch.setattr(debug, "run_command", JtagPins([("pinctrl set 27", (1, "no such pin"))]))
+    assert debug._load(NETV2, ["no-such-loader-here"]) == 127
+    out = capsys.readouterr().out
+    assert "no-such-loader-here is not installed" in out and "could not put GPIO27 back to ip" in out
 
 
 def test_an_unknown_part_on_the_chain_is_an_error():

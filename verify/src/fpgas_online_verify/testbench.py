@@ -122,15 +122,27 @@ class TestBoard(Board):
         pins."""
         yield
 
-    def over_jtag(self, runner, argv, timeout):
-        """runner(argv, timeout) for a load or a read over the board's JTAG, the Pi's pins put back after it. A
-        Problem when they could not be: the board's lines would stay driven."""
-        faults = []
+    def over_jtag(self, runner, argv, timeout, load=False):
+        """runner(argv, timeout) for a load (`load`) or a read over the board's JTAG, the Pi's pins put back after
+        it. A Problem when they could not be, since the board's lines would stay driven: it says first what went
+        wrong with the command itself, if anything did."""
+        faults, why, failed, rc, text = [], None, None, 0, ""
         with self.jtag_driven(runner, faults):
-            rc, text = runner(argv, timeout)
-        if faults:
-            raise Problem("error", "; ".join(faults))
-        return rc, text
+            try:
+                rc, text = runner(argv, timeout)
+            except Problem as p:
+                failed = p
+        if not faults:
+            if failed:
+                raise failed
+            return rc, text
+        if failed:
+            why = failed.reason
+        elif rc != 0:
+            why = f"{argv[0]} failed (exit {rc}): {' '.join(tail(text, 3))}"
+        elif load:
+            why = self.load_failure(argv, text)
+        raise Problem("error", (f"{why}; after it: " if why else f"after {argv[0]}: ") + "; ".join(faults))
 
     flash_region: ClassVar[dict] = {}  # variant -> bytes of flash holding the boot image (a whole .bit for that part)
     flash_note = ""  # when there is no readback: why the flash is not part of the state
@@ -254,7 +266,7 @@ class TestBoard(Board):
                     runner(step, 30)
             if t.get("runner") != "tt-bridge":  # the bridge loads the design itself
                 program = self.program_argv(bitstream, host, test)
-                rc, text = self.over_jtag(runner, program, PROGRAM_TIMEOUT)
+                rc, text = self.over_jtag(runner, program, PROGRAM_TIMEOUT, load=True)
                 if rc != 0:
                     return {**out, "result": "fail", "reason": f"loading it failed (exit {rc})",
                             "output": tail(text)}  # fmt: skip
@@ -556,7 +568,7 @@ class TestBoard(Board):
             entry = bitstreams.entry_for(manifest, spec["artifact"], self.bitstreams_package)
             bitstream = bitstreams.checked(images, entry)[0]
             argv = self.program_argv(bitstream, host, None)
-            rc, text = self.over_jtag(runner, argv, PROGRAM_TIMEOUT)
+            rc, text = self.over_jtag(runner, argv, PROGRAM_TIMEOUT, load=True)
         except Problem as p:
             return None, p.reason
         if rc != 0:

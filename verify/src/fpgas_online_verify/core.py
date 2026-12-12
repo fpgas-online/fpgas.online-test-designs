@@ -173,7 +173,7 @@ def pin_states(run, gpios):
 def restore_pins(run, saved, exact=True):
     """Put each pin back as it was found. `exact`: an output goes back to an output at the level it had;
     otherwise to an input. A pull that could not be read is not set: it is left as it is, and nothing that
-    uses this (a JTAG scan, a pin walk) changes a pull. Returns the faults."""
+    uses this (a JTAG scan, load or read, a pin walk) sets a pull. Returns the faults."""
     faults = []
     for gpio, (func, pull, level) in sorted(saved.items()):
         pulls = [] if pull == UNREAD_PULL else [pull]

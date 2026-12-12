@@ -41,26 +41,31 @@ def _load(board, argv):
     print("$ " + " ".join(argv), flush=True)
     said, faults = [], []
     with board.jtag_driven(run_command, faults):
-        try:
-            p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        except FileNotFoundError:
-            print(f"{argv[0]} is not installed", flush=True)
-            return 127
-        try:
-            for line in p.stdout:
-                print(line, end="", flush=True)
-                said.append(line)
-            rc = p.wait()
-        finally:  # interrupted: the load does not run on while the board's services are started again
-            if p.poll() is None:
-                p.terminate()
-                p.wait()
+        rc = _live_load(argv, said)
     why = board.load_failure(argv, "".join(said)) if rc == 0 else None
     if why:
         print(f"loading it failed: {why}", flush=True)
     for fault in faults:
         print(fault, flush=True)
-    return 1 if why or faults else rc
+    return rc or (1 if why or faults else 0)
+
+
+def _live_load(argv, said):
+    """Run the load, its output shown as it comes and kept in `said`. Its exit status, 127 if not installed."""
+    try:
+        p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    except FileNotFoundError:
+        print(f"{argv[0]} is not installed", flush=True)
+        return 127
+    try:
+        for line in p.stdout:
+            print(line, end="", flush=True)
+            said.append(line)
+        return p.wait()
+    finally:  # interrupted: the load does not run on while the board's services are started again
+        if p.poll() is None:
+            p.terminate()
+            p.wait()
 
 
 def _find(board, host):
