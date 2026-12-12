@@ -93,7 +93,7 @@ jobs:
           uv run --no-project --with ruff ruff format --check $PY
 
       - name: Tests
-        run: uv run --no-project --python 3.12 --with pytest pytest $TESTS
+        run: uv run --no-project --with pytest pytest $TESTS
 
   plan:
     name: "Versions and plan"
@@ -159,13 +159,13 @@ jobs:
         uses: astral-sh/setup-uv@v4
 
       - name: Install the LiteX environment
-        run: uv sync --locked --python 3.12 --extra build
+        run: uv sync --locked --extra build
 
       - name: Generate the driver and apply the packaging patches
-        run: uv run --no-project --python 3.12 packaging/acorn-litepcie/prepare_driver.py --out dist/driver
+        run: uv run --no-project packaging/acorn-litepcie/prepare_driver.py --out dist/driver
 
       - name: Cross-check the driver's CSRs against the pinned release
-        run: uv run --no-project --python 3.12 packaging/acorn-litepcie/csr_check.py dist/driver
+        run: uv run --no-project packaging/acorn-litepcie/csr_check.py dist/driver
 
       - name: Install nfpm ${{ env.NFPM_VERSION }}
         run: |
@@ -179,12 +179,12 @@ jobs:
         env:
           VERSIONS: ${{ needs.plan.outputs.versions }}
         run: >-
-          uv run --no-project --python 3.12 packaging/acorn-litepcie/build_debs.py --out dist/built
+          uv run --no-project packaging/acorn-litepcie/build_debs.py --out dist/built
           --driver dist/driver --only common --only dkms --nfpm ./nfpm --versions "$VERSIONS"
 
       - name: Build the meta package
         run: >-
-          uv run --no-project --python 3.12 packaging/acorn-litepcie/build_debs.py --out dist/meta
+          uv run --no-project packaging/acorn-litepcie/build_debs.py --out dist/meta
           --only meta --nfpm ./nfpm --version "${{ needs.plan.outputs.meta-version }}"
 
       - name: Show what was built
@@ -258,7 +258,7 @@ jobs:
 
       - name: Build -utils
         run: >-
-          uv run --no-project --python 3.12 packaging/acorn-litepcie/build_debs.py --out dist/utils-deb
+          uv run --no-project packaging/acorn-litepcie/build_debs.py --out dist/utils-deb
           --driver dist/driver --only utils --suite ${{ matrix.suite }} --arch ${{ matrix.arch }}
           --bin-dir dist/utils --nfpm ./nfpm --version "$VERSION"
 
@@ -358,7 +358,7 @@ jobs:
 
       - name: Build ${{ matrix.package }}
         run: >-
-          uv run --no-project --python 3.12 packaging/acorn-litepcie/build_debs.py --out dist/modules-deb
+          uv run --no-project packaging/acorn-litepcie/build_debs.py --out dist/modules-deb
           --driver dist/driver --only modules --arch ${{ matrix.arch }} --suite ${{ matrix.suite }}
           --kver "${{ matrix.kver }}" --module-dir dist/modules --nfpm ./nfpm
           --version "${{ matrix.version }}"

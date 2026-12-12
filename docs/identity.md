@@ -66,6 +66,7 @@ fpgas-verify's own fields:
 | `flash_uid_opcode` | string | the command that read the unique ID: `0x4b` | as `flash_uid_bits` |
 | `tinytapeout_note` | string | why the [Tiny Tapeout fields](#tiny-tapeout-fields) were not read: rpi-hwid is not installed (the board then has no `variant`, and its check is an error) | not a TT board, or rpi-hwid is installed |
 | `tinytapeout_error` | string | why rpi-hwid could not give the Tiny Tapeout fields: it failed, gave no usable answer, did not see the board, found no Tiny Tapeout SDK on it, gave an empty field, or could not read `mcu`, `chip`, `demoboard` or `sdk` | not a TT board, rpi-hwid gave the fields, or it is not installed |
+| `tinytapeout_die` | string | which die the chip is, where several dies have one shuttle name in their ROM: `ttgf0p2` or `ttgf0p2-powergate`, told apart by the ROM's `commit` (`DIES` in [`tt_fpga.py`](../verify/src/fpgas_online_verify/boards/tt_fpga.py)) | not a TT board, the shuttle name is one die's alone (`shuttle` then names the die), or the commit is not one of the dies known |
 
 ### Tiny Tapeout fields
 
