@@ -127,7 +127,7 @@ def runs(board, variant, test, untested, derived, only_when_asked):
     if test in untested:
         issue = f"[#{untested[test]}]({ISSUE.format(untested[test])})"
         if checks.UNTESTED_FAILS:
-            return f"nothing: it has no boot-check test ({issue}), and the board fails its check with this test as not run"
+            return f"nothing: it has no boot-check test ({issue}), and the board fails its check for that"
         return f"nothing: it has no boot-check test ({issue}); the board can still pass"
     if test in derived:
         sources = ", ".join(f"[`{s}`](#{s})" for s in derived[test][0])
