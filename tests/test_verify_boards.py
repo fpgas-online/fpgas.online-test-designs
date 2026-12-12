@@ -1859,7 +1859,7 @@ def test_a_netv2_load_stopped_by_sigterm_puts_the_jtag_pins_back():
 
     with pytest.raises(core.Terminated), core.sigterm_exits():
         NETV2.over_jtag(runner, ["openocd", "-c", "init"], 60, load=True)
-    after = calls[[c[0] for c in calls].index("openocd") + 1:]
+    after = calls[[c[0] for c in calls].index("openocd") + 1 :]
     assert {c[2] for c in after if c[:2] == ["pinctrl", "set"]} == {str(pin) for pin in netv2.JTAG_GPIOS}
 
 
