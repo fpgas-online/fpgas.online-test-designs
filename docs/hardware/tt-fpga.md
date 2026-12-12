@@ -102,13 +102,12 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | FPGA | Lattice iCE40UP5K (on FPGA breakout board) |
 | Logic cells | 5,280 LUT4s |
 | SPRAM | 128 KB (4 x 32 KB blocks) |
-| DPRAM (EBR) | 120 Kbit (15 x 8 Kbit blocks) |
-| Controller | RP2350B (two Arm Cortex-M33 cores, on demo PCB) |
+| DPRAM (EBR) | 120 Kbit (30 x 4 Kbit blocks) |
+| Controller | RP2350B, on the demo PCB |
 | USB | USB-C (via RP2350) |
 | Display | 7-segment LED display |
 | DIP switches | Configuration switches |
-| PMOD headers | 2x standard PMOD (following Digilent spec) |
-| Max clock | ~66 MHz |
+| PMOD headers | 3 along the bottom edge, one each for `ui_in`, `uio` and `uo_out`; beside them a second set in the standard SPI, I2C and UART layouts |
 | I/O voltage | 3.3V |
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/), [TinyTapeout FPGA Breakout Guide](https://tinytapeout.com/guides/fpga-breakout/)
@@ -135,7 +134,7 @@ The TT FPGA Demo Board consists of two PCBs:
 │    TinyTapeout Demo PCB      │
 │                              │
 │  [USB-C] [RP2350] [7-seg]   │
-│  [DIP SW] [PMOD A] [PMOD B] │
+│  [DIP SW] [PMOD x3 + set 2]  │
 └──────────────────────────────┘
 ```
 
@@ -149,7 +148,7 @@ The FPGA implements a TinyTapeout-compatible interface with the following signal
 | `uo_out[7:0]` | 8 bits | Output | User outputs (directly to 7-segment display or RP2350) |
 | `uio[7:0]` | 8 bits | Bidirectional | User bidirectional I/O |
 | `ena` | 1 bit | Input | Enable signal |
-| `clk` | 1 bit | Input | Clock (up to ~66 MHz) |
+| `clk` | 1 bit | Input | Clock |
 | `rst_n` | 1 bit | Input | Active-low reset |
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
@@ -180,13 +179,13 @@ Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
 
 ## PMOD Headers
 
-The demo PCB has 2 standard PMOD headers following the Digilent specification:
+The demo PCB has two sets of PMOD headers, following the Digilent specification. Three along the bottom edge carry `ui_in`, `uio` and `uo_out`, one group each. The second set mixes the groups into the standard SPI, I2C and UART layouts ([Tiny Tapeout's demo board](https://github.com/TinyTapeout/tt-demo-pcb#pmods)). Each header:
 
-- Each header is a 12-pin connector (8 signal + 2 GND + 2 VCC)
-- Signal voltage: 3.3V
-- The PMOD signals are routed through the TinyTapeout bidirectional I/O (`uio`) or directly to the FPGA breakout board
+- is a 12-pin connector (8 signal + 2 GND + 2 VCC)
+- has 3.3 V signals
+- reaches the FPGA breakout board through the demo PCB
 
-These PMOD headers can be used for loopback testing in the fpgas.online infrastructure.
+The three along the bottom edge are the ones wired to the Raspberry Pi's Pmod HAT.
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
 
