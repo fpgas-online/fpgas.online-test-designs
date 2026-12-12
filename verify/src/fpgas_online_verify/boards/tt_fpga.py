@@ -22,12 +22,13 @@ said. Chip, shuttle, its die, microcontroller and SDK release must be a combinat
 
 The `wiring` test of a board with a Tiny Tapeout chip (tt_pmod_wiring.py, a script test: no bitstream) checks
 its three Pmod ribbons to the Pi's Pmod HAT bit for bit: the board's RP2040 (TT08 and earlier) or RP2350 (TT09
-on, the demo board the FPGA breakout sits on too) drives each ui_in and uio signal
-from a command server run in RAM over its raw REPL, the Pi reads every HAT line, and the chip's own
-tt_um_factory_test (a TT03p5's tt_um_test; uo_out = uio_in) carries the uio walk out on uo_out. A fault is
-named by its ribbon and pin. The script then puts the board back from RAM as its SDK had it (tt_sdk_start.py only if that fails). Until this
+on, the demo board the FPGA breakout sits on too) drives each ui_in and uio signal from a command server run
+in RAM over its raw REPL, the Pi reads every HAT line, and the chip's own tt_um_factory_test (a TT03p5's
+tt_um_test; uo_out = uio_in) carries the uio walk out on uo_out. A fault is named by its ribbon and pin. The
+script then puts the board back from RAM as its SDK had it (tt_sdk_start.py only if that fails). Until this
 test was here such a board failed as untested (Tim, 2026-10-05: "Fail until wiring is tested and prioritize
-landing the setup which properly tests the wiring"). The FPGA board's wiring test (also `wiring`) loads a design.
+landing the setup which properly tests the wiring"). The FPGA board's wiring test (also `wiring`) loads a
+design.
 
 Neither wiring test is run on a Pi with no Pmod HAT (pi_hat, TTFPGA.unwired): there are no ribbons to test, so
 `wiring` is not applicable there, with that reason, and the board is judged on its other tests (Tim, 2026-11-25:
