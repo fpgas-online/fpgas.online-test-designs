@@ -90,8 +90,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          WORKFLOW: ${{ github.workflow }}
           EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
@@ -100,11 +98,13 @@ jobs:
             n="$(gh api "repos/${REPO}/commits/${HEAD_SHA}/check-runs?per_page=100" \
               --jq '[.check_runs[].name | select(test("^(Arty|NeTV2|Fomu|TT FPGA|netv2|Acorn CLE|NiteFury|LiteFury)"))] | length' || echo 0)"  # gh's jq has no lookahead; an API error just retries
             if [ "$n" -gt 0 ]; then echo "$n build checks on ${HEAD_SHA}"; echo "builds=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+            # Nothing left to wait for: no build run is unfinished, and Lint's run exists. GitHub makes a pull
+            # request's runs together and Lint has no paths filter, so before its run is there a build's may be missing.
             left="$(gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" \
-              --jq "[.workflow_runs[] | select(.status != \"completed\" and .id != ${RUN_ID} and .name != \"${WORKFLOW}\")] | length" || echo 1)"
+              --jq 'if any(.workflow_runs[]; .name == "Lint") then [.workflow_runs[] | select(.status != "completed" and (.name | startswith("Build: ")))] | length else 1 end' || echo 1)"
             if [ "$EVENT" = pull_request ] && [ "$left" -eq 0 ]; then idle=$((idle + 1)); else idle=0; fi
             if [ "$idle" -ge 2 ]; then
-              echo "no board build ran on ${HEAD_SHA} (paths filters) and every other run has finished"
+              echo "no board build ran on ${HEAD_SHA} (paths filters) and no build workflow is left to start one"
               echo "builds=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -132,19 +132,20 @@ jobs:
       # The check names above are the board jobs', but an artifact is only downloaded from a workflow run
       # that has completed, and the DDR, SPI flash and PCIe runs also have Acorn/NiteFury/LiteFury jobs that
       # finish later: on main at cb8191e the bundle was made at 01:24:01 and missed the SPI flash (01:24:04),
-      # DDR (01:25:18) and PCIe (01:26:42) runs entirely. So wait for every other run on this commit.
-      - name: Wait for every other workflow run on this commit to finish
+      # DDR (01:25:18) and PCIe (01:26:42) runs entirely. So wait for every "Build: " run on this commit.
+      # Only those: the bundle takes nothing from the others, and on 12 Dec 2026, with the organisation's runners
+      # busy, a pull request that builds no bitstream failed here because the Acorn driver's jobs had been
+      # queued for an hour.
+      - name: Wait for every build workflow run on this commit to finish
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
-          RUN_ID: ${{ github.run_id }}
-          WORKFLOW: ${{ github.workflow }}
         run: |
           set -euo pipefail
           for _ in $(seq 120); do
             left="$(gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" \
-              --jq "[.workflow_runs[] | select(.status != \"completed\" and .id != ${RUN_ID} and .name != \"${WORKFLOW}\") | .name] | join(\", \")" || echo "?")"
-            if [ -z "$left" ]; then echo "every other run on ${HEAD_SHA} has finished"; exit 0; fi
+              --jq '[.workflow_runs[] | select(.status != "completed" and (.name | startswith("Build: "))) | .name] | join(", ")' || echo "?")"
+            if [ -z "$left" ]; then echo "every build run on ${HEAD_SHA} has finished"; exit 0; fi
             echo "still running: $left"
             sleep 30
           done
@@ -176,13 +177,13 @@ jobs:
             done <<< "$artifacts"
           }
 
-          # Every run for this commit that finished successfully, chosen from the plain list of its runs (the
+          # Every build run for this commit that finished successfully, chosen from the plain list of its runs (the
           # list the step above waited on). Not `status=completed`: GitHub's filtered listing can briefly lag
           # the plain one (on main at 11695a3 it still left out the UART build about a second after the plain
           # list, which the step above had just polled, showed everything finished), so the release was not
           # made (#133).
           runs=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" \
-            --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | .id')
+            --jq '.workflow_runs[] | select((.name | startswith("Build: ")) and .status == "completed" and .conclusion == "success") | .id')
 
           for run_id in $runs; do
             download_run "$run_id"

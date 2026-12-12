@@ -137,7 +137,7 @@ def test_the_parts_list_counts_housings_terminals_and_resistors_from_the_wiring(
     )
     assert blade["Dupont housing, 1×4, 2.54 mm pitch"] == (1, "over UART pins 1 to 4; 1 of its 4 cavities stays empty")
     assert blade["Dupont female crimp terminal, 2.54 mm"][0] == len(wiring.CARRIERS["blade"].wires) == 8
-    assert blade["resistor, 470 Ω, 1/8 W axial"] == (1, "in series with J2")
+    assert blade["resistor, 470 Ω ±5 %, 1/8 W axial"] == (1, "in series with J2")
     assert pi5["Dupont housing, 2×3, 2.54 mm pitch"][0] == pi5["Dupont housing, 2×4, 2.54 mm pitch"][0] == 1
     assert pi5["Dupont female crimp terminal, 2.54 mm"][0] == len(wiring.CARRIERS["pi5"].wires) == 10
     assert not [part for part in pi5 if part.startswith("resistor")]

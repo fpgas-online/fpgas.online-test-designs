@@ -118,6 +118,10 @@ uv run python host/test_pmod_loopback.py --board netv2
 
 **Cable wiring**: RPi PMOD HAT JA -> Arty PMOD A (JA), RPi PMOD HAT JB -> Arty PMOD B (JB), each straight through: pin 1 to pin 1. It is the cabling that the [pin-ID scan](../../designs/pmod-pin-id/) checks at boot.
 
+Any other cabling fails this test, though nothing is broken. On 29 September 2026 the Artys at Welland had HAT JA on Arty JC
+([#58](https://github.com/fpgas-online/fpgas.online-test-designs/issues/58)). So run the pin-ID scan first: it says where
+each connector of the HAT goes.
+
 The design inverts pins 1 and 7 to 10 (`pmodb = ~pmoda`):
 
 | Bit | Pmod pin | Drive (RPi out) | Arty JA | Read (RPi in) | Arty JB |

@@ -22,7 +22,7 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 | `ddr` | [`test_ddr.py`](../../designs/ddr-memory/host/test_ddr.py) | asked at the BIOS prompt: the design's DRAM is the board's size, every byte lane finds a read window, the BIOS's memory tests pass, and each address bit reaches its own cell. [What it runs](../../designs/ddr-memory/README.md#testing) |
 | `flash` | [`test_spiflash.py`](../../designs/spi-flash-id/host/test_spiflash.py) | the design says it is the SPI flash design for this board and reads the flash's JEDEC ID twice, the same both times and not all `00` or all `ff` (on the Fomu: `ef7018`) |
 | `ethernet` | [`test_ethernet.py`](../../designs/ethernet-test/host/test_ethernet.py) | the design says it is the Ethernet design for this board, and answers ARP (from its own MAC) and ping through the Pi's USB Ethernet adapter (192.168.1.100/24 on that adapter only) |
-| `wiring` | [`identify_pmod_pins.py`](../../designs/pmod-pin-id/host/identify_pmod_pins.py) | each Pmod HAT GPIO receives the FPGA pin name the expected cabling puts there. On the TT FPGA and the Arty that is all 24 signal wires of the three ribbons, each on its own: the six that share three Pi pins send in turns. Each scanned pin gets its function back only if that function listens. A pin whose function drives (UART TX, SPI, I2C) stays an input, with a line that gives the command to set it back once the FPGA is reset |
+| `wiring` | [`identify_pmod_pins.py`](../../designs/pmod-pin-id/host/identify_pmod_pins.py) | each Pmod HAT GPIO receives the FPGA pin name the expected cabling puts there. On the TT FPGA and the Arty that is all 24 signal wires of the three ribbons, each on its own: the six that share three Pi pins send in turns. Each scanned pin gets its function back only if that function listens. A pin whose function drives (UART TX, SPI, I2C) stays an input. A line then gives the command to set it back once the FPGA is reset. A Tiny Tapeout board on a Pi with no Pmod HAT is not given this test ([why](#what-each-board-types-check-plans)) |
 | `pmod` | [`test_pmod_loopback.py`](../../designs/pmod-loopback/host/test_pmod_loopback.py) | the loopback wiring reads back; `-debug` only |
 
 | Board | Found by | Loaded with | UART | Boot-check tests, in order | Only in `-debug` | Recorded state |
@@ -67,20 +67,25 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 
 ### What each board type's check plans
 
-The check lists every test it should run for your board before it runs the first one, so the report
-says what was not run, and why, even when the check stopped early. A check your board cannot have is listed
-with the reason. A test that is planned but has no boot-check test yet is in `not_run` with its issue, and it
+The check lists every test it should run for your board before it runs the first one. So the report says what was
+not run, and why, even when the check stopped early. A check your board cannot have is listed
+with the reason. A planned check that has no boot-check test is in `not_run` with its issue, and it
 fails the board: the board is not offered until its test exists. The report fields are in [the fleet events](fleet.md#the-planned-tests-fields).
 
-| Board type | Planned tests, in order | Not applicable | Not written yet (fails the board) |
+| Board type | Planned tests, in order | Not applicable | No boot-check test (fails the board) |
 |---|---|---|---|
 | Arty A7 | `jtag`, `uart`, `ddr`, `flash`, `ethernet`, `wiring` | none: every common check applies | none |
 | NeTV2 | `jtag`, `uart`, `ddr`, `flash`, `ethernet`, `wiring` (from `jtag` and `uart`: its wires to the Pi are the header's JTAG and UART lines) | none | `ethernet`: [#341](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341) |
 | Fomu EVT | `header`, `foboot`, `header-load`, `uart`, `flash`, `wiring` (from `header` and `uart`: it sits on the Pi's header, whose reset, CDONE and SPI flash lines `header` checks and whose UART lines `uart` checks), `foboot-after` | `jtag`: the iCE40UP5K has no JTAG port: the Fomu is loaded over the Pi's header by SPI, and over USB by foboot. `ddr`: the Fomu EVT has no DRAM. `ethernet`: the Fomu EVT has no Ethernet | none |
-| TT FPGA | `sdk`, `dip-switches`, `wiring`, `uart`, `spram` | `jtag`: the iCE40UP5K has no JTAG port: it is loaded through the demo board's RP2350. `flash`: the FPGA breakout has no configuration flash: the RP2350 streams each design from the Pi. `ddr`: the demo board has no DRAM. `ethernet`: the demo board has no Ethernet | none |
-| TT board with a Tiny Tapeout chip | `sdk`, `wiring` | `jtag`: a Tiny Tapeout chip is an ASIC, not an FPGA: nothing on it is configured over JTAG. `uart`: a Tiny Tapeout chip's projects are fixed in silicon: no UART design can be loaded; the wiring test checks its lines to the Pi. `flash`: a Tiny Tapeout chip is an ASIC: it has no configuration flash to test. `ddr`: the demo board has no DRAM. `ethernet`: the demo board has no Ethernet | none |
-| TT board that did not say which it is | `sdk`, `wiring` (not run: the check stopped when the board did not say) | `jtag`: neither a TT FPGA breakout (an iCE40UP5K, loaded through the RP2350) nor a Tiny Tapeout chip has a JTAG port. `uart`: only an FPGA board has a UART test, and the board did not say whether it carries an FPGA. `flash`: neither a TT FPGA breakout nor a Tiny Tapeout chip has a configuration flash. `ddr`: the demo board has no DRAM. `ethernet`: the demo board has no Ethernet | none |
+| TT FPGA | `sdk`, `dip-switches`, `wiring`, `uart`, `spram` | `jtag`: the iCE40UP5K has no JTAG port: it is loaded through the demo board's RP2350. `flash`: the FPGA breakout has no configuration flash: the RP2350 streams each design from the Pi. `ddr`: the demo board has no DRAM. `ethernet`: the demo board has no Ethernet. `wiring`, only on a Pi with no Pmod HAT: the board then has no ribbons to the Pi to test ([the wiring test](tt-fpga.md#the-wiring-test)) | none |
+| TT board with a Tiny Tapeout chip | `sdk`, `wiring` | `jtag`: a Tiny Tapeout chip is an ASIC, not an FPGA: nothing on it is configured over JTAG. `uart`: a Tiny Tapeout chip's projects are fixed in silicon: no UART design can be loaded; the wiring test checks its lines to the Pi. `flash`: a Tiny Tapeout chip is an ASIC: it has no configuration flash to test. `ddr`: the demo board has no DRAM. `ethernet`: the demo board has no Ethernet. `wiring`, only on a Pi with no Pmod HAT: the board then has no ribbons to the Pi to test ([the wiring test](tt-fpga.md#the-wiring-test)) | none |
+| TT board that did not say which it is | `sdk`, `wiring` (not run: the check stopped when the board did not say) | `jtag`: neither a TT FPGA breakout (an iCE40UP5K, loaded through the RP2350) nor a Tiny Tapeout chip has a JTAG port. `uart`: only an FPGA board has a UART test, and the board did not say whether it carries an FPGA. `flash`: neither a TT FPGA breakout nor a Tiny Tapeout chip has a configuration flash. `ddr`: the demo board has no DRAM. `ethernet`: the demo board has no Ethernet. `wiring`, only on a Pi with no Pmod HAT: the board then has no ribbons to the Pi to test ([the wiring test](tt-fpga.md#the-wiring-test)) | none |
 | Acorn | `pcie-link`, `pcie-bar0`, `rp1-pio`, `jtag`, `flash`, `ddr`, `p2-uart`, `p2-serial`, `scratch`, `p2-gpio`, `wiring` (from `jtag`, `p2-uart`, `p2-serial` and `p2-gpio`: its two cables, P1 and P2) (`power-cycle` too when switched on); none for a card the Acorn module names as another board (a PCIe Screamer, a PicoEVB) | `uart`: its UART is on the P2 cable: p2-uart tests it. `ethernet`: an Acorn is an M.2 PCIe card with no Ethernet | none |
+
+**A Tiny Tapeout demo board on a Pi with no Pmod HAT has no `wiring` line.** There are no ribbons to test, whether the
+board has an FPGA or a chip. The report has `wiring` under `not_applicable` with that reason. The board is judged on its
+other tests ([the wiring test](tt-fpga.md#the-wiring-test)). A `wiring` under `not_run` is another case: its reason says
+why.
 
 Every board with wires to the Pi has a `wiring` result. The Arty, TT FPGA and TT chip boards have a test that checks
 the cabling pin by pin. On the NeTV2, Fomu and Acorn every wire is already checked by a test of its own, so their

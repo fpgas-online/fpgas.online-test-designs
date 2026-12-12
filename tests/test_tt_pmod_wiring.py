@@ -17,6 +17,7 @@ import importlib.util
 import itertools
 import os
 import pathlib
+import re
 import socket
 import sys
 import threading
@@ -24,6 +25,7 @@ import time
 import types
 
 import pytest
+from fpgas_online_verify import conclusion
 
 _MOD_PATH = pathlib.Path(__file__).parents[1] / "designs" / "_host" / "tt_pmod_wiring.py"
 _spec = importlib.util.spec_from_file_location("tt_pmod_wiring", _MOD_PATH)
@@ -1120,13 +1122,13 @@ class Pinctrl:
         return 0, ""
 
 
-def _env(monkeypatch, pinctrl):
+def _env(monkeypatch, pinctrl, **how):
     pins = ttw.load_sibling("tt_dip_switches")
     monkeypatch.setattr(pins, "pinctrl", pinctrl)
     calls = []
     monkeypatch.setattr(ttw, "run_quiet", lambda cmd, check=False: calls.append(cmd) or _Done())
     monkeypatch.setattr(ttw.os, "geteuid", lambda: 0)
-    env = ttw.PiEnvironment(manage_daemon=False, log=lambda *_: None, pins=pins)
+    env = ttw.PiEnvironment(manage_daemon=False, log=lambda *_: None, pins=pins, **how)
     return env, calls
 
 
@@ -1146,6 +1148,43 @@ def test_every_hat_gpio_is_set_back_to_its_function_and_pull(monkeypatch):
     assert env.leave() == []
     assert sorted(pinctrl.sets) == sorted([str(g), f, p] for g, (f, p, _) in BEFORE.items())
     assert ["14", "a0", "pn"] in pinctrl.sets
+
+
+@pytest.mark.parametrize("found", [("a0", "pn", "hi"), ("ip", "pu", "hi")], ids=["first test", "a second one"])
+def test_on_a_pi_3_the_console_transmit_pin_gets_its_pull_and_no_other_is_said(monkeypatch, tmp_path, found):
+    monkeypatch.setattr(ttw.known_pulls, "__defaults__", (fake_device_tree(tmp_path / "dt"),))
+    pinctrl = Pinctrl({**BEFORE, 14: found}, unreadable_pull=True)
+    env, _calls = _env(monkeypatch, pinctrl, free_console_tx=True)
+    logged = []
+    env.log = logged.append
+    env.enter()
+    pinctrl.state[14] = ("ip", "pu", "hi")
+    assert env.leave() == []
+    assert [s for s in pinctrl.sets if s[0] == "14"] == [["14", "ip", "pu"]]
+    (said,) = [line for line in logged if line.startswith("PULLS: ")]
+    assert "GPIO14" not in said and "GPIO15 pu" in said
+
+
+def test_a_chip_boards_console_transmit_pin_is_left_an_input(monkeypatch):
+    """#186: the Pi's TXD0 and the chip's uo_out[1] are both outputs on the line of HAT JC pin 2."""
+    pinctrl = Pinctrl(BEFORE)
+    env, _calls = _env(monkeypatch, pinctrl, free_console_tx=True)
+    logged = []
+    env.log = logged.append
+    env.enter()
+    pinctrl.state[14] = ("ip", "pu", "lo")  # the chip drives it low: an input's level is not ours to compare
+    assert env.leave() == []
+    assert [s for s in pinctrl.sets if s[0] == "14"] == [["14", "ip", "pu"]]
+    assert ["15", "a0", "pn"] in pinctrl.sets  # its receive pin is an input already: as it was
+    assert len([line for line in logged if line.startswith("CONSOLE: GPIO14 ")]) == 1
+
+
+def test_a_boot_where_the_pin_is_an_input_already_changes_nothing_of_it(monkeypatch):
+    pinctrl = Pinctrl({**BEFORE, 14: ("ip", "pn", "hi")})
+    env, _calls = _env(monkeypatch, pinctrl, free_console_tx=True)
+    env.enter()
+    assert env.leave() == []
+    assert ["14", "ip", "pn"] in pinctrl.sets
 
 
 def _dt_node(path, **props):
@@ -1265,8 +1304,8 @@ def _main(monkeypatch, capsys, measure, faults=(), heap=60000, mem=None, restore
             raise restore
         return restore if text == "sdk restore" and restore else ["OK"]
 
-    envs = []
-    monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: envs.append(_Env()) or envs[-1])
+    envs, how = [], {}
+    monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: how.update(k) or envs.append(_Env()) or envs[-1])
     monkeypatch.setattr(ttw, "HatGpio", _Hat)
     monkeypatch.setattr(ttw, "load_sibling", lambda name: object())
     monkeypatch.setattr(ttw, "make_pin_id_scanner", lambda pinid: None)
@@ -1284,6 +1323,7 @@ def _main(monkeypatch, capsys, measure, faults=(), heap=60000, mem=None, restore
     assert {sig: ttw.signal.getsignal(sig) for sig in ttw.STOPS} == before  # handlers given back
     out = capsys.readouterr().out.splitlines()
     assert envs[0].left == [True]  # the Pi is put back whatever happened
+    assert how["free_console_tx"]  # a chip board's: #186
     said = [line for line in out if line.startswith("WIRING: ")]
     if mem is not None:
         mem.extend(line for line in out if line.startswith("MEM: "))
@@ -1358,6 +1398,125 @@ def test_the_command_server_never_imports_the_sdk_and_reports_its_heap():
     assert "the SDK is not running on the board (no tt object)" in fw
     assert "READY mem_free=" in fw and "VAL mem " in fw and "OK started mem_free=" in fw
     compile(fw, "firmware", "exec")  # it is valid Python, as MicroPython will parse it
+
+
+class RawRepl:
+    """A board's raw REPL at the other end of a socket pair: it holds what it is sent until the Ctrl-D, in one block
+    of at most `block` bytes, and stops dead when that cannot grow, as MicroPython does beside SDK 1.2.2 (the TT03p5
+    board de636c65c34d6a25, 27 Nov 2026). Each piece runs in the same globals."""
+
+    def __init__(self, sock, block, fail=None, error=b"MemoryError: "):
+        self.sock, self.block, self.fail = sock, block, fail
+        self.error = error  # what the piece with `fail` in it ends with; None: it never ends
+        self.pieces, self.hung, self.globals = [], False, {"__name__": "__main__"}
+
+    def run(self):
+        held = b""
+        raw = False
+        try:
+            while data := self.sock.recv(4096):
+                held += data
+                if not raw:
+                    if b"\x01" in held:
+                        raw, held = True, held.split(b"\x01", 1)[1]
+                        self.sock.sendall(b"raw REPL; CTRL-B to exit\r\n>")
+                    else:
+                        continue
+                if len(held.split(b"\x04")[0]) > self.block:
+                    self.hung = True
+                    self.sock.sendall(b"FATAL: uncaught exception 20001234\r\nMemoryError: no memory\r\n")
+                    return
+                while b"\x04" in held:
+                    code, held = held.split(b"\x04", 1)
+                    self.pieces.append(code.decode())
+                    self.sock.sendall(b"OK")
+                    if self.fail is not None and self.fail in code:
+                        if self.error is not None:
+                            self.sock.sendall(b"\x04Traceback (most recent call last):\r\n" + self.error + b"\r\n\x04>")
+                    elif b"while True:\n        line = sys.stdin" in code:
+                        compile(code, "loop", "exec")
+                        self.sock.sendall(b"TTW READY mem_free=51000\r\n")
+                    else:
+                        self.sock.sendall(b"61000\r\n\x04\x04>")
+        except OSError:
+            return
+
+
+def _started(block, fail=None, error=b"MemoryError: "):
+    ours, theirs = socket.socketpair()
+    board = RawRepl(theirs, block, fail, error)
+    thread = threading.Thread(target=board.run, daemon=True)
+    thread.start()
+    link = ttw.Rp2Link(ours.fileno())
+    try:
+        return board, ttw.start_firmware(link, ttw.build_firmware("rp2040"))
+    finally:
+        ours.close()
+        thread.join(5)
+        theirs.close()
+
+
+def test_the_command_server_is_sent_in_pieces_a_small_heap_can_hold():
+    """Sent whole (11 kB) it stopped the TT03p5 board dead: MicroPython's raw REPL could not grow its buffer."""
+    board, ready = _started(block=3000)
+    assert ready == ["READY", "mem_free=51000"] and not board.hung
+    assert len(board.pieces) == 5 and all(p.startswith("import gc\n") or "gc.collect()" in p for p in board.pieces)
+    for controller in ttw.CONTROLLERS:
+        whole = ttw.build_firmware(controller)
+        parts = ttw.firmware_parts(whole)
+        assert max(len(p) for p in parts) < 3000
+        # nothing but the comment lines and the blank ones is left out
+        kept = [x for x in whole.splitlines() if x.strip() and not x.lstrip().startswith("#")]
+        assert "".join(parts).splitlines() == kept
+        for part in parts:
+            compile(part, "part", "exec")
+
+
+def test_a_piece_the_board_cannot_run_or_take_is_said_with_the_heap_it_had():
+    with pytest.raises(ttw.ProtocolError, match=r"could not run piece 2 of the command server \(61000 bytes of heap "
+                                                r"free before it\): MemoryError"):  # fmt: skip
+        _started(block=3000, fail=b"def _sdk(args):")
+    with pytest.raises(ttw.ProtocolError, match=r"could not start the command loop \(61000 bytes of heap free before "
+                                                r"it\): .*MemoryError"):  # fmt: skip
+        _started(block=3000, fail=b"while True:\n        line = sys.stdin")
+
+
+def test_a_board_that_stops_while_it_is_sent_a_piece_is_said(monkeypatch):
+    waited = ttw.Rp2Link.wait_for
+    monkeypatch.setattr(ttw.Rp2Link, "wait_for", lambda self, marker, timeout=None: waited(self, marker, 0.5))
+    with pytest.raises(ttw.ProtocolError, match=r"stopped answering while it was sent piece 1 of the command server .*"
+                                                r"and said: FATAL: uncaught exception .* MemoryError"):  # fmt: skip
+        _started(block=1000)
+
+
+PIECE, LOOP = b"def _sdk(args):", b"while True:\n        line = sys.stdin"
+MEMORY, STOPPED = "too little free memory", "Power-cycle it with its Raspberry Pi"
+
+
+@pytest.mark.parametrize(
+    "fake,back,not_back",
+    [
+        ({"block": 1000}, None, STOPPED),  # stops dead on a piece
+        ({"block": 3000, "fail": PIECE, "error": None}, None, STOPPED),  # takes a piece and never ends it
+        ({"block": 3000, "fail": PIECE}, MEMORY, MEMORY),
+        ({"block": 3000, "fail": LOOP}, MEMORY, MEMORY),
+        ({"block": 3000, "fail": LOOP, "error": None}, None, STOPPED),  # takes the loop and says nothing
+        # neither memory nor a board that stopped: the line says what there is to say
+        ({"block": 3000, "fail": PIECE, "error": b"SyntaxError: invalid syntax"}, None, None),
+    ],
+)
+def test_the_advice_fits_each_way_the_set_up_can_fail(monkeypatch, fake, back, not_back):
+    """The lines are the code's own. `back`: the advice when the soft reset afterwards brought the SDK back."""
+    waited, expected = ttw.Rp2Link.wait_for, ttw.Rp2Link.expect
+    monkeypatch.setattr(ttw.Rp2Link, "wait_for", lambda self, marker, timeout=None: waited(self, marker, 0.5))
+    monkeypatch.setattr(ttw.Rp2Link, "expect", lambda self, timeout=None: expected(self, timeout=0.5))
+    with pytest.raises(ttw.ProtocolError) as e:
+        _started(**fake)
+    left = f"the wiring could not be tested: {e.value}; and the board was left in the test's command server; its SDK "
+    for ending, advice in (("was started again by a soft reset", back), ("did not start again (no prompt)", not_back)):
+        line = "wiring error: " + left + ending
+        given = [text for pattern, text in conclusion.ADVICE if re.search(pattern, line)]
+        assert [advice in text for text in given] == ([True] if advice else []), line
 
 
 def test_the_board_is_put_back_from_ram_and_a_restore_that_does_not_match_falls_back_to_a_soft_reset(
@@ -1579,6 +1738,11 @@ def test_a_short_between_neighbouring_wires_points_nowhere_wrong_and_makes_us_fi
         code, line = 1, ttw.UNCLEAR.format(ribbons="")
     assert code == 1 and line.startswith("the readings fit no single open wire, swapped or turned ribbon"), line
     assert "DIP" not in line and "factory" not in line
+    # and it names the two bridged pins (#184); uio[6:7], on JB9 and JB10, are walked as one
+    joined = re.search(r"bridged pins \((.*) read as one\)$", line)[1]
+    pins = [{int(n) for n in re.findall(r"\d+", side)} for side in joined.split(" and ")]
+    assert len(pins) == 2 and ((a in pins[0] and b in pins[1]) or (b in pins[0] and a in pins[1])), line
+    assert pins[0] | pins[1] <= ({a, b, 9, 10} if port == "JB" else {a, b}), line
     ours = [c for c in model.contentions if any(d[0] == "rp2" for d in c)]
     assert ours == [], ours
 
@@ -1665,10 +1829,16 @@ def test_on_an_rp2350_uio6_and_uio7_are_in_two_register_words_and_each_gets_its_
     assert (uio6, uio7) == (31, 32)
     board = Rp2Registers(monkeypatch, "rp2350", [f"group 1 {uio6} {uio7}", f"ungroup {uio6} {uio7}"])
     assert board.writes == [
-        (0xD0000018, 1 << 31), (0xD000001C, 1),  # GPIO_OUT_SET, GPIO_HI_OUT_SET: the level, still inputs
+        (0xD0000040, 1 << 31), (0xD0000044, 1),  # GPIO_OE_CLR, GPIO_HI_OE_CLR: inputs while the level is set
+        (0xD0000018, 1 << 31), (0xD000001C, 1),  # GPIO_OUT_SET, GPIO_HI_OUT_SET: the level
         (0xD0000038, 1 << 31), (0xD000003C, 1),  # GPIO_OE_SET, GPIO_HI_OE_SET: the outputs on
         (0xD0000040, 1 << 31), (0xD0000044, 1),  # GPIO_OE_CLR, GPIO_HI_OE_CLR: and off
     ]  # fmt: skip
+    # A change of level with the outputs on: off first, so the two pins are never driven to different levels.
+    change = Rp2Registers(monkeypatch, "rp2350", [f"group 1 {uio6} {uio7}", f"group 0 {uio6} {uio7}"])
+    assert change.writes[6:] == [
+        (0xD0000040, 1 << 31), (0xD0000044, 1), (0xD0000020, 1 << 31), (0xD0000024, 1),
+        (0xD0000038, 1 << 31), (0xD000003C, 1)]  # fmt: skip
     low = Rp2Registers(monkeypatch, "rp2350", ["group 0 25 26"])  # both in the low word: one write each
     assert low.writes == [(0xD0000020, 3 << 25), (0xD0000038, 3 << 25)]
 
@@ -1784,7 +1954,10 @@ class _FirmwareTT:
     def __init__(self, log):
         self._log = log
         self.mode = 2  # ASIC_RP_CONTROL
-        self.shuttle = types.SimpleNamespace(enabled=types.SimpleNamespace(name="tt_um_factory_test", enable=self._on))
+        self.shuttle = types.SimpleNamespace(
+            enabled=types.SimpleNamespace(name="tt_um_factory_test", enable=self._on),
+            disable=lambda: log.append(("sdk", "disable")),
+        )
         self.apply_configs = True
         self.clock = 10
         self.drift = False  # a restore that does not come back the same
@@ -1807,7 +1980,7 @@ class _FirmwareTT:
         self.clock = hz
 
     def reset_project(self, putInReset):
-        pass
+        self._log.append(("sdk", "reset"))
 
     def clock_project_once(self):
         pass
@@ -1817,7 +1990,7 @@ class _FirmwareTT:
         return f"<DemoBoard mode {self.mode}{clocking}{' drifted' if self.drift else ''}>"
 
 
-def run_command_server(monkeypatch, commands, drift_after_init=False):
+def run_command_server(monkeypatch, commands, drift_after_init=False, project=True):
     """Run the RP2040 command server itself (FIRMWARE), under CPython, with a fake `machine`, `gc`, `time` and SDK.
     Returns the log: ("pin", gpio, mode, pull) for every Pin made, ("out", line) for every line it says."""
     log = []
@@ -1840,6 +2013,8 @@ def run_command_server(monkeypatch, commands, drift_after_init=False):
     for name, mod in (("machine", machine), ("gc", fake_gc), ("time", fake_time)):
         monkeypatch.setitem(sys.modules, name, mod)
     tt = _FirmwareTT(log)
+    if not project:
+        tt.shuttle.enabled = None
     script = list(commands)
 
     class Stdin:
@@ -1877,6 +2052,16 @@ def test_after_the_sdks_restore_the_way_out_leaves_its_pins_alone(monkeypatch):
     log = run_command_server(monkeypatch, ["sdk init", "sdk restore", "quit"])
     assert ("out", "TTW OK restored: <DemoBoard mode 2, auto-clocking @ 10>") in log
     assert released_after(log, "OK restored") == []
+
+
+@pytest.mark.parametrize("project, put_back", [(True, ["enable", "reset", "reset"]),
+                                               (False, ["reset", "reset", "disable"])])  # fmt: skip
+def test_the_restore_leaves_no_project_on_when_none_was(monkeypatch, project, put_back):
+    """SDK 1.2.2's own config.ini names tt_um_factory_test, which a TT03p5 does not have, so no project is on when
+    the test starts: the one the test enabled must not stay on, or the restore can never match. Switching it off
+    comes last: on the demo board of those chips a reset after it lets project 0 come on."""
+    log = run_command_server(monkeypatch, ["sdk init", "sdk restore", "quit"], project=project)
+    assert [e[1] for e in log if e[0] == "sdk"] == put_back
 
 
 def test_a_ping_or_heap_read_after_the_restore_keeps_the_sdks_pins(monkeypatch):
@@ -1931,10 +2116,14 @@ def deaf_board(monkeypatch):
 def test_a_write_to_a_board_that_stopped_reading_ends(deaf_board):
     link = ttw.Rp2Link(ttw.open_raw_serial(deaf_board))
     started = time.monotonic()
-    with pytest.raises(ttw.ProtocolError, match="stopped reading"):
+    with pytest.raises(ttw.ProtocolError, match="stopped reading") as e:
         link.write(b"x" * 100_000)
     assert time.monotonic() - started < 2
     os.close(link.fd)
+    left = f"wiring error: the wiring could not be tested: {e.value}; and the board was left in the server; its SDK "
+    for ending, advice in (("did not start again (no prompt)", [STOPPED]), ("was started again by a soft reset", [])):
+        given = [text for pattern, text in conclusion.ADVICE if re.search(pattern, left + ending)]
+        assert len(given) == len(advice) and all(a in text for a, text in zip(advice, given)), given
 
 
 def test_a_write_to_a_board_that_left_usb_is_an_error_of_the_board():

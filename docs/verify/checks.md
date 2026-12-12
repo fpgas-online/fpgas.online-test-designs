@@ -37,7 +37,7 @@ When it fails:
 |---|---|
 | `fail`: `pcie-link fail: link is x2, expected x1` | the Acorn's PCIe link is not the setup's (`expected.toml`) |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## pcie-bar0
 
@@ -53,7 +53,7 @@ When it fails:
 |---|---|
 | `fail`: `pcie-bar0 fail: running the golden image` | the Acorn's operational slot did not boot; it fell back to golden |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## rp1-pio
 
@@ -69,7 +69,7 @@ When it fails:
 |---|---|
 | `fail`: `rp1-pio fail: /dev/pio0: No such file or directory; kernel module rp1_pio is not loaded; kernel: …` (Acorn on a Pi 5 or CM5) | the Pi's RP1 PIO, which openFPGALoader's `rp1pio` JTAG cable uses, is not there or cannot be opened: where the setup's Acorn JTAG cable is `rp1pio`, the JTAG tests then cannot run (a setup whose cable is `libgpiod` does not use the RP1 PIO for JTAG). The reason says which: `/dev/pio0` missing, `… is not a character device`, or `cannot open /dev/pio0: …`; then each of the `rp1_fw` and `rp1_pio` modules with no `/sys/module` entry (a driver built into the kernel has none either, so that line alone does not prove it missing); then the kernel's last line about the RP1. With `failed to contact RP1 firmware` there, the Pi's bootloader carries RP1 firmware that `rp1_pio` cannot talk to: update the Pi's bootloader EEPROM. With `kernel module rp1_pio is not loaded` and no kernel line, load it (`sudo modprobe rp1_pio`) and run the check again. For the other causes, or the module loaded and still no `/dev/pio0`, look at the Pi: `ls -l /dev/pio0` and the kernel's RP1 lines (`journalctl -k -b | grep -i rp1`) |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## jtag
 
@@ -86,7 +86,7 @@ Not for:
 * Fomu EVT (`evt`): the iCE40UP5K has no JTAG port: it is loaded over the Pi's header by SPI (header-load), and over USB by foboot
 * TT FPGA Demo Board (`tt-fpga`): the iCE40UP5K has no JTAG port: it is loaded through the demo board's RP2350
 * TT FPGA Demo Board (`tt-asic`): a Tiny Tapeout chip is an ASIC, not an FPGA: nothing on it is configured over JTAG
-* TT FPGA Demo Board (not yet known): neither a TT FPGA breakout (an iCE40UP5K, loaded through the RP2350) nor a Tiny Tapeout chip has a JTAG port
+* TT FPGA Demo Board (not said by the board): neither a TT FPGA breakout (an iCE40UP5K, loaded through the RP2350) nor a Tiny Tapeout chip has a JTAG port
 
 When it fails:
 
@@ -107,7 +107,7 @@ When it fails:
 | `fail`: `jtag fail: openFPGALoader --read-dna read no device DNA (exit N): …` (Arty, NeTV2) | an Arty's or NeTV2's DNA read failed; the reason ends with its last line. An openFPGALoader older than 0.13.0 (Debian bookworm's) has no `--read-dna`: install fpgas.online's ([Installing](installing.md#installing)) |
 | `fail`: `jtag fail: device DNA over JTAG … is not the one over BAR0` (Acorn) | the P1 TDI wire does not carry, or the DNA readout is wrong. Only a good BAR0 DNA is compared: one of all zeros or all ones is pcie-bar0's own fault (`device DNA over BAR0 reads 0x0: the DNA port is not being read`) |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## flash
 
@@ -124,7 +124,7 @@ Not for:
 
 * TT FPGA Demo Board (`tt-fpga`): the FPGA breakout has no configuration flash: the RP2350 streams each design from the Pi
 * TT FPGA Demo Board (`tt-asic`): a Tiny Tapeout chip is an ASIC: it has no configuration flash to test
-* TT FPGA Demo Board (not yet known): neither a TT FPGA breakout nor a Tiny Tapeout chip has a configuration flash
+* TT FPGA Demo Board (not said by the board): neither a TT FPGA breakout nor a Tiny Tapeout chip has a configuration flash
 
 When it fails:
 
@@ -140,7 +140,7 @@ When it fails:
 | `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came. A TT FPGA's test is stopped sooner, at 180 s, by the bridge it runs through, and reads `uart fail: the test exited 1` with `ERROR: Test timed out` in its output |
 | `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## ddr
 
@@ -155,7 +155,7 @@ Group on the dashboards: `memory`.
 Not for:
 
 * Fomu EVT (`evt`): the Fomu EVT has no DRAM
-* TT FPGA Demo Board (`tt-fpga`, `tt-asic`, not yet known): the demo board has no DRAM
+* TT FPGA Demo Board (`tt-fpga`, `tt-asic`, not said by the board): the demo board has no DRAM
 
 When it fails:
 
@@ -174,7 +174,7 @@ When it fails:
 | `ddr fail: … address test: … holds the word written to …` (Arty, NeTV2) | two addresses reach one memory cell: an address line is broken or shorted, or the bitstream was built for a larger memory (the size reason is then there too) |
 | `fail`: `ddr fail: DRAM write … MB/s, below the … MB/s expected` / `ddr fail: … words wrong in the … half` (Acorn) | the DRAM is slow or broken; `selftest.py` shows more |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## p2-uart
 
@@ -192,7 +192,7 @@ When it fails:
 |---|---|
 | `fail`: `jtag fail: no device on the P1 JTAG chain` / `p2-uart fail: no UARTBone reply on /dev/ttyAMA0` (Acorn) | an Acorn's JTAG or P2 UART cable is off or miswired |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## p2-serial
 
@@ -208,7 +208,7 @@ When it fails:
 |---|---|
 | `fail`: `p2-serial fail: K2 -> GPIO15: …` / `p2-serial fail: GPIO14 -> J2: …` | a P2 serial wire is cut or miswired |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## scratch
 
@@ -224,7 +224,7 @@ When it fails:
 |---|---|
 | `fail`: `scratch fail: scratch over BAR0: wrote 0x…, read 0x…` / `scratch fail: scratch over P2 UART: wrote 0x…, read 0x…` / `scratch fail: scratch over P2 UART: no reply on … (…)` / `scratch fail: the P2 UART does not answer as a build of the installed release` (Acorn) | the FPGA's control scratch register did not read back what was written, or its UARTBone bridge on the P2 cable did not answer as expected. `wrote …, read …`: the check reached the design's registers (over BAR0 only once its gate passed, `pcie-bar0`), and the register did not keep the value; the values written and read are in the reason, and the same over both paths points at the FPGA, not a cable. `no reply on …`: the P2 UART cable, as for `p2-uart`. `does not answer as a build of the installed release`: the bridge answered with an identifier no build of this release has, so the FPGA runs another design than the one the check expects |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## p2-gpio
 
@@ -240,7 +240,7 @@ When it fails:
 |---|---|
 | `fail`: `p2-gpio fail: J5 -> GPIO3: the FPGA drove 0, the Pi read 1` (or the other way) | a P2 spare wire is cut or miswired |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## wiring
 
@@ -254,18 +254,23 @@ Group on the dashboards: `basic`.
 | Kosagi NeTV2 | `a7-35`, `a7-100` | its wires to the Pi are the header's JTAG lines (jtag) and UART lines (uart) | derived from [`jtag`](#jtag), [`uart`](#uart) |
 | TT FPGA Demo Board | `tt-fpga` | each Pmod HAT wire carries the FPGA pin the cabling map puts there (the pin-ID scan) | loads its test design, then runs [`identify_pmod_pins.py`](../../designs/pmod-pin-id/host/identify_pmod_pins.py) |
 | TT FPGA Demo Board | `tt-asic` | the board's microcontroller drives each ui_in and uio line and the Pi reads it on its HAT pin, bit by bit | runs [`tt_pmod_wiring.py`](../../designs/_host/tt_pmod_wiring.py); loads nothing |
-| TT FPGA Demo Board | not yet known | the three Pmod ribbons to the Pi's HAT, pin by pin (how depends on the board, not yet said) | the tests of the board's own variant (the rows above), once the board has said which it is |
+| TT FPGA Demo Board | not said by the board | the three Pmod ribbons to the Pi's HAT, pin by pin (how depends on whether it has an FPGA) | the tests of the board's own variant (the rows above), once the board has said which it is |
+
+Not for:
+
+* TT FPGA Demo Board (`tt-fpga`, `tt-asic`, not said by the board): only on a Pi with no Pmod HAT. The report says `this Pi has no Pmod HAT (it has no HAT), so the board has no ribbons to the Pi to test: USB only`. The board is judged on its other tests ([the wiring test](tt-fpga.md#the-wiring-test))
 
 When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
 | `fail`: `wiring fail: the ui_in ribbon (to HAT JA): ui_in[5] (Pmod pin 8) did not reach HAT JA pin 8…` | a demo board with a Tiny Tapeout chip whose Pmod ribbon to the Pi's Pmod HAT is not where it should be: the reason names the ribbon (`ui_in` to HAT JA, `uio` to JB, `uo_out` to JC), the signal and the pins. `none of its signals reached the Pi` is a ribbon not plugged in; `on each other's HAT ports` is two ribbons swapped; `turned round and one position over` is a ribbon plugged in the wrong way round; `is held high on the demo board` is a DIP switch that is on. Seat, move or switch as it says and run the check again. [The wiring test](tt-fpga.md#the-wiring-test) |
-| `error`: `wiring error: the wiring could not be tested: …` | the wiring test could not make its reading (the board did not answer, its SDK could not select the factory test, too little RP2040 heap, `pinctrl` or gpiod could not read the HAT GPIOs), or did not put the Pi or the board back as they were: the reason says which. [The wiring test](tt-fpga.md#the-wiring-test) |
+| `error`: `wiring error: the wiring could not be tested: …` | the wiring test could not make its reading, or did not put the Pi or the board back as they were: the reason says which. It may be that the board did not answer, or its SDK could not select the factory test. Its microcontroller may have too little heap free (`RP2 heap too low: …`), or `pinctrl` or gpiod could not read the HAT GPIOs. [The wiring test](tt-fpga.md#the-wiring-test) |
+| `error`: `wiring error: the wiring could not be tested: the board stopped answering while it was sent …` | the demo board's microcontroller stopped while the test was being set up. When the line ends `its SDK was started again by a soft reset`, the board is back and needs nothing. Otherwise power-cycle the Pi with it. A line with `MemoryError` or `RP2 heap too low` is another case: the board still answers and has too little free memory for the test |
 | `fail`: `wiring fail: the readings were not steady, so the wiring is not known to be right: …` (a chip board) | a wire read differently from one moment to the next, most often a loose contact: seat the ribbons and run the check again. [The wiring test](tt-fpga.md#the-wiring-test) |
 | `fail`: `wiring fail: N/24 pins match: HAT JA reads …, HAT JB reads …, HAT JC reads …` (TT FPGA, Arty), maybe ending `(no signal on HAT JA.10, …)` | the Pmod HAT cabling differs from the board's expected map. The reason names, for each HAT connector, the Arty connector (or the TT's `ui_in`, `uio` or `uo_out`) whose pins it actually reads, and the HAT pins nothing was heard on. In the test's output, the table above that line shows each wire, what was expected on it and what was heard. All 24 signal wires of the cabling are tested. HAT JA pins 2-4 and JB pins 2-4 share three Pi pins, so two names belong on each of those: a row that shows only the other wire's name means that this wire is open or goes elsewhere |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## power-cycle
 
@@ -281,7 +286,7 @@ When it fails:
 |---|---|
 | `fail`: `power-cycle fail: the FPGA has not restarted since an earlier boot's check` | the Acorn kept its configuration across the Pi's restart: power-cycle the Pi (PoE). [The power-cycle check](acorn-power-cycle.md#the-acorn-power-cycle-check-opt-in) |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## uart
 
@@ -300,7 +305,7 @@ Not for:
 
 * Sqrl Acorn: its UART is on the P2 cable: p2-uart tests it
 * TT FPGA Demo Board (`tt-asic`): a Tiny Tapeout chip's projects are fixed in silicon: no UART design can be loaded; the wiring test checks its lines to the Pi
-* TT FPGA Demo Board (not yet known): only an FPGA board has a UART test, and the board did not say whether it carries an FPGA
+* TT FPGA Demo Board (not said by the board): only an FPGA board has a UART test, and the board did not say whether it carries an FPGA
 
 When it fails:
 
@@ -314,7 +319,7 @@ When it fails:
 | `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came. A TT FPGA's test is stopped sooner, at 180 s, by the bridge it runs through, and reads `uart fail: the test exited 1` with `ERROR: Test timed out` in its output |
 | `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## ethernet
 
@@ -323,13 +328,13 @@ Group on the dashboards: `peripherals`.
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
 | Digilent Arty A7 | `a7-35` | the design answers ARP and ping through the Pi's USB Ethernet adapter cabled to its RJ45 | loads its test design, then runs [`test_ethernet.py`](../../designs/ethernet-test/host/test_ethernet.py) |
-| Kosagi NeTV2 | `a7-35`, `a7-100` | the design answers ARP and ping through a Pi USB Ethernet adapter cabled to the NeTV2's RJ45 | not run yet ([#341](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341)): until it is, the board fails its check with this test as not run |
+| Kosagi NeTV2 | `a7-35`, `a7-100` | the design answers ARP and ping through a Pi USB Ethernet adapter cabled to the NeTV2's RJ45 | nothing: it has no boot-check test ([#341](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341)), and the board fails its check for that |
 
 Not for:
 
 * Sqrl Acorn: an Acorn is an M.2 PCIe card with no Ethernet
 * Fomu EVT (`evt`): the Fomu EVT has no Ethernet
-* TT FPGA Demo Board (`tt-fpga`, `tt-asic`, not yet known): the demo board has no Ethernet
+* TT FPGA Demo Board (`tt-fpga`, `tt-asic`, not said by the board): the demo board has no Ethernet
 
 When it fails:
 
@@ -348,7 +353,7 @@ When it fails:
 | `uart error: the test did not finish within 285 s`, `flash error: the test did not finish within 285 s`, `ethernet error: the test did not finish within 285 s` | the test was stopped at its time limit, so nothing is known about the board. The test's output shows how far it came. A TT FPGA's test is stopped sooner, at 180 s, by the bridge it runs through, and reads `uart fail: the test exited 1` with `ERROR: Test timed out` in its output |
 | `uart error: the test itself failed: …`, `flash error: the test itself failed: …`, `ethernet error: the test itself failed: …` | a fault in the test script, not in the board: report it with the test's output |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## header
 
@@ -366,7 +371,7 @@ When it fails:
 | `header fail: CDONE was low before the reset: …` | the Fomu's iCE40 runs no design (its flash's boot image did not load), or the board was found on USB but is not on the header. Nothing on the header was driven |
 | `header fail: the flash's JEDEC ID is …, not the EVT's W25Q128JV (ef7018)` | something answered on the header's SPI pins, but not the EVT's flash |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## foboot
 
@@ -382,7 +387,7 @@ When it fails:
 |---|---|
 | `foboot fail: foboot (1209:5bf0) did not appear on USB within 10 s of the reset…` | the iCE40 booted (the `header` test says so) but foboot did not enumerate: look at the Fomu's USB path, and at the OpenVizsla when one is inline. The tests loaded over DFU (`uart`, `flash`) are then not run. `header-load` still is: if it passes, the FPGA works and only its USB does not. `foboot-after` fails for the same cause. When the reason ends `only the foboot from before the reset is still listed`, the Fomu did not leave USB at the reset: check that it sits on the Pi's header and that its reset line (CRESET, GPIO27) reaches it |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## header-load
 
@@ -402,7 +407,7 @@ When it fails:
 | `header-load error: cannot open /dev/serial0: …`, `header-load error: the UART failed …` (Fomu) | the Pi could not use its serial port, or it went away during the test, so nothing is known about the Fomu. Something else may have the port open |
 | `header-load error: … GPIO<n> was left op, not an input` (Fomu) | after the load the Pi still drives a line of the header, against the iCE40 and its flash. When the load or its test failed too, that reason comes first. The check's next reset normally gives the lines back. To do it by hand, free the bus before the reset line, in this order: `sudo pinctrl set 8,9,10,11,25 ip`, then `sudo pinctrl set 27 ip`. Then `pinctrl get 17` must say `hi` (CDONE: the iCE40 has booted). If it stays `lo`, the Fomu needs a power cycle of the Pi, by the site operator |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## foboot-after
 
@@ -418,7 +423,7 @@ When it fails:
 |---|---|
 | `foboot-after fail: foboot (1209:5bf0) did not come back on USB within 10 s of the closing reset…` | the check's last reset, which puts foboot back for the next user, did not bring foboot back: no design can be loaded over DFU until the Fomu is power-cycled (the site operator's power cycle of the Pi does it). With `only the foboot from before the reset is still listed` in the reason, the Fomu did not leave USB at the reset: check that it sits on the Pi's header and that CRESET (GPIO27) reaches it |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## sdk
 
@@ -427,7 +432,7 @@ Group on the dashboards: `board-specific`.
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
 | TT FPGA Demo Board | `tt-fpga`, `tt-asic` | the board's chip, its die, microcontroller and SDK release are a combination the SDK supports | judges what the check read: before the tests, over the board's USB serial: `tt_main_py.py` reads main.py's SHA-256 (a main.py that is not the SDK's stops it there); then, where rpi-hwid is installed, `tt_sdk_start.py` starts the SDK (a soft reset) and rpi-hwid asks the board what it is; nothing is loaded |
-| TT FPGA Demo Board | not yet known | the board's chip, its die, microcontroller and SDK release are a combination the SDK supports | the tests of the board's own variant (the rows above), once the board has said which it is |
+| TT FPGA Demo Board | not said by the board | the board's chip, its die, microcontroller and SDK release are a combination the SDK supports | the tests of the board's own variant (the rows above), once the board has said which it is |
 
 When it fails:
 
@@ -436,7 +441,7 @@ When it fails:
 | `fail`: `sdk fail: a tt06 chip needs SDK 2.0.x on an RP2040, and the board runs SDK …` / `no SDK release is recorded as supporting …` | the Tiny Tapeout SDK on the demo board is not a release known to work with the chip it carries. The firmware is installed by whoever looks after the board; the check writes nothing to it. [The `sdk` test](tt-fpga.md#the-sdk-test) |
 | `fail`: `sdk fail: the chip's ROM says ttgf0p2, the name of 2 different dies, and its commit is …` | two dies carry this shuttle name, told apart by the commit in the chip's ROM, and this chip gave neither commit (or none): which SDK it needs is not known. Report the line. [The `sdk` test](tt-fpga.md#the-sdk-test) |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## dip-switches
 
@@ -452,7 +457,7 @@ When it fails:
 |---|---|
 | `fail`: `dip-switches fail: switch N is on: set all DIP switches off` | one or more of the demo board's DIP switches on `ui_in` is on. Set every switch off and run the check again. [The DIP switches](tt-fpga.md#the-dip-switches) |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
 ## spram
 
@@ -469,4 +474,4 @@ When it fails:
 | `fail`: `spram fail: FAIL at 0x… read 0x… expected 0x…` (TT FPGA) | a word of the iCE40's SPRAM did not read back what was written: the FPGA's internal memory is faulty, or the design did not run as built. [The `spram` test](tt-fpga.md#the-spram-test) |
 | `error`: `spram error: no answer from the SPRAM test design in 15 s: nothing was tested` (TT FPGA) | the SPRAM test design never answered through the RP2350's UART bridge: it did not load or did not start. The `uart` test, which uses the same bridge, says whether the bridge works |
 
-The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
+The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).

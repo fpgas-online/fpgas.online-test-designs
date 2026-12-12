@@ -21,6 +21,7 @@ import palette
 import tables
 import wiring
 from gen import (
+    BLADE_BOARD,
     CREDITS,
     acorn_photo_down,
     blade_photos,
@@ -55,11 +56,15 @@ NEITHER = (
     "If neither wire beeps, strip about {strip} mm from wires 1 and {last} and try again. If still neither beeps, "
     "stop: the ground point is not confirmed."
 )
+# The NiteFury's schematic (uEVB.pdf), whose board the Acorn is: pin 6 of both sockets is on its +3V3 net
+# (wiring.toml, the sources).
+SCHEMATIC = "https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf"
 # The other result that proves nothing: the reader stops, and sends what the meter reads.
 BOTH = (
     "If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of "
     "wires 1 and {last} do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires "
-    "apart. Leave the flags on and take the plug out. Wire {last} is the card's 3.3 V by the LiteX wiki's legend. "
+    "apart. Leave the flags on and take the plug out. Wire {last} is the card's 3.3 V by "
+    "[the NiteFury schematic]({schematic}). "
     "It is expected to stay silent to ground on a card with no power. Set the meter to ohms. "
     "Write down what each of the two wires reads to the pad. Send both readings to {contact}."
 )
@@ -69,9 +74,10 @@ REDO = (1, 2)
 NOT_TOLD_APART = "If neither wire beeps, or both do, cut nothing: the step's words above say what to do in each case."
 
 # The note on every cavity picture: the step as its page shows it. A picture cannot link, so it names the task,
-# never a page's title. What the picture assumes of the cable in the hand is an item of the carrier's bench-run
+# never a page's title. It holds before and after the cut.
+# What the picture assumes of the cable in the hand is an item of the carrier's bench-run
 # issue (BENCH_RUN), not words on the picture.
-WIRE_ONE_NOTE = "Check wire 1 with a meter before cutting: step {n} of preparing this cable's wires."
+WIRE_ONE_NOTE = "Wire 1 is the one the meter check found: step {n} of preparing this cable's wires."
 BOX_LINE = 20  # from line to line in the box of assumptions
 ACORN_PAD = (188, 0, 308, 80)  # the plated half-round mounting pad at the end of the card, in acorn-cw.jpg
 
@@ -145,6 +151,42 @@ def turned_harms(c, plan):
     return any(label_of(s) != "GND" for sigs in turned_rails(c, plan).values() for s in sigs)
 
 
+def silent_ground(c, check):
+    """What a contact 1 that stays silent in the bench check can mean: the housing turned round first, where that puts
+    its GND wire on a pin that is not ground, then the wire itself. `check`: the step of the bench check."""
+    off = [k for k, conn in wiring.CONNECTORS.items() if turned(c, housing(c, k))[conn["pins"][0]] != "GND"]
+    wire = "the cable's ground wire is open or in the wrong cavity. "
+    if not off:
+        return f"A contact 1 that does not beep means {wire}"
+    which = "a housing" if len(off) == len(wiring.CONNECTORS) else f"the {' or '.join(off)} housing"
+    return (
+        f"A contact 1 that does not beep can mean that {which} is turned round: look at its marked corner first. If "
+        f"it was turned, turn it and do step {check} again. With the corner in its place, {wire}"
+    )
+
+
+def flag_wrong(c, connector, cut):
+    """What a beep on a cut-back wire means, for the housing page's "If it fails". `cut`: the step that cuts it back.
+    The check of wire 1 cannot be done again here: the last wire is a covered stub, the others are in the housing."""
+    part, _ = GUIDE[connector]
+    pins, gone = wiring.CONNECTORS[connector]["pins"], housing(c, connector).cut
+    cut_n = [n for n, s in enumerate(pins, 1) if s in gone]
+    kept = number_list([n for n, s in enumerate(pins, 1) if s not in gone])
+    one = len(cut_n) == 1
+    long, back = (
+        (f"{number_list(cut_n)} is still long too", number_list(cut_n))
+        if one
+        else (f"any of {number_list(cut_n)} is still long too", "that wire")
+    )
+    return (
+        "Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of "
+        "a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing "
+        f"and look at the plug, counting from flag 1. If {kept} are all long and {long}, cut {back} back as in step "
+        f"{cut} of {pages.link(c.key, f'{part}-1')}, then fill the housing again from step 1 of this page. In any "
+        "other case this half is spoiled: make the cable again."
+    )
+
+
 def ground_shows_way_round(c):
     """What the bench check's ground beep says about which way round each housing is, from the wiring: it shows it
     where the housing turned round puts its GND wire on a pin that is not ground."""
@@ -163,8 +205,9 @@ def ground_shows_way_round(c):
     off = [f"the {connector} housing's GND wire would sit on {on}" for connector, on in lands.items() if on != "GND"]
     if off:  # said once, however many housings it is true of
         out.append(
-            f"Turned round, {' and '.join(off)}, not a ground pin. Do not rely on the beep for which way round a "
-            f"housing is: look at {'its' if len(off) == 1 else 'each'} marked corner."
+            f"Turned round, {' and '.join(off)}, not a ground pin: a contact 1 that stays silent can mean a turned "
+            f"housing. A beep alone does not prove the way round: look at {'its' if len(off) == 1 else 'each'} "
+            "marked corner too."
         )
     return " ".join(out)
 
@@ -737,7 +780,13 @@ def prepare(c, connector):
     tx = px + pw + 20
     ty = para(sh, tx, 98, f"The plug is drawn under socket {connector} to show which wire is which.", W - 10 - tx)
     ty = para(sh, tx, ty + 2, "Card underside up, M.2 edge to your left: wire 1 is the leftmost.", W - 10 - tx, "bold")
-    ty = para(sh, tx, ty + 2, "Each wire keeps the flag you gave it before the wire 1 check.", W - 10 - tx)
+    ty = para(
+        sh,
+        tx,
+        ty + 2,
+        "Each wire at full length keeps the flag you gave it.",
+        W - 10 - tx,
+    )
     x1 = 164
     out, body = plug(sh, x1, max(py + ph + 30, ty - LINE + 14), pins)
     half = (sockets[connector][2] - sockets[connector][0]) / 2
@@ -1288,6 +1337,19 @@ def resistor_wire(c, connector):
     return pins.index(signals[0]) + 1
 
 
+def resistor_reads(c):
+    """What a meter may show for the series resistor: its value within its tolerance, rounded outwards to 10 Ω."""
+    ohms = int(re.fullmatch(r"(\d+) Ω", c.resistor_value).group(1))
+    off = ohms * c.resistor_percent / 100
+    return f"{math.floor((ohms - off) / 10) * 10} to {math.ceil((ohms + off) / 10) * 10} Ω"
+
+
+def except_resistor(c, connector):
+    """ " except wire 3" where a wire of this cable has the series resistor in it, which the buzzer does not show."""
+    n = resistor_wire(c, connector)
+    return f" except wire {n}" if n else ""
+
+
 def through_resistor(c, connector):
     """What the meter shows on a wire that has the series resistor in it: said where every wire "must beep"."""
     n = resistor_wire(c, connector)
@@ -1298,12 +1360,11 @@ def through_resistor(c, connector):
         "read it in ohms, not by the buzzer**. A continuity buzzer usually sounds only below some tens of ohms, so "
         "through the resistor it will usually stay silent. Set the meter to ohms, on "
         "auto-range or the 2 kΩ range, and touch the two probes together first: it must read close to 0.\n\n"
-        f"Then, between wire {n}'s contact on the plug and its terminal, it must read close to "
-        f"{c.resistor_value}. Close "
+        f"Then, between wire {n}'s contact on the plug and its terminal, it must read {resistor_reads(c)}. Close "
         "to 0 there means the resistor is bridged or was left out. Over-range (OL, or a lone 1 at the left of the "
-        f"display) means a bad joint or the wrong wire. So does a value far from {c.resistor_value}. "
+        f"display) means a bad joint or the wrong wire. So does any other value. "
         f"Between wire {n}'s "
-        "contact and every other cavity it must show over-range.\n\n"
+        "contact and every other cavity it must show over-range."
     )
 
 
@@ -1331,6 +1392,25 @@ def resistor_reason(c, sig):
         f"The resistor is there because {label_of(sig)} lands on {gpio}, which is also JTAG {shared[0]}. The "
         f"{c.resistor_value} in the wire is meant to let JTAG through if the FPGA drives {label_of(sig)}."
     )
+
+
+def shell_control(c):
+    """Before the first housing goes on: the shell is probed against a ground pin the housings will cover, so that a
+    shell that is not ground is found. "" where a header pin is the reference."""
+    if not c.shell_control:
+        return ""
+    return (
+        f"Put one meter probe on {c.reference} and the other on {c.control}, as in the picture: it must beep. The "
+        "checks below rely on this. If it does not beep, try the shell of another USB socket, and use the one that "
+        f"beeps for the rest of this page. If none beeps, stop and tell {c.contact}."
+    )
+
+
+# The guide's two nouns, said once at the top: a distributor's own listing of the cable uses another.
+PLUG_WORDS = (
+    "This guide calls the cable's ends plugs and the Acorn's connectors sockets. A distributor lists the cable as "
+    "socket to socket."
+)
 
 
 def procedure_parts(c, restart=False):
@@ -1366,6 +1446,8 @@ def procedure_parts(c, restart=False):
         + f". The P1 cable carries JTAG. The P2 cable carries the serial port{spare}.",
         "",
         f"{listed(labels)} are the names on the pictures for each wire. {listed(balls)} are the FPGA's pin names.",
+        "",
+        PLUG_WORDS,
         "",
         markdown_image(*sheet),
         "",
@@ -1462,7 +1544,7 @@ def procedure_parts(c, restart=False):
             f"If wire {len(pins)} beeps instead, stop: the numbering is reversed; take the flags off and number from "
             f"the other end. Then do items {REDO[0]} and {REDO[1]} of this step again, with the flags renumbered. "
             + NEITHER.format(strip=lengths["strip"], last=len(pins)),
-            BOTH.format(last=len(pins), contact=c.contact),
+            BOTH.format(last=len(pins), contact=c.contact, schematic=SCHEMATIC),
             "Take the plug out again.",
         ]
         step(
@@ -1480,11 +1562,18 @@ def procedure_parts(c, restart=False):
         )
         one = len(cut_n) == 1
         step(
+            f"{BEFORE_CUT} from wire 1, the wire the meter check found. "
+            f"{cut_who[0].upper()}{cut_who[1:]} {'is the wire' if one else 'are the wires'} at the end of the plug "
+            f"farthest from wire 1. {'It carries flag' if one else 'They carry flags'} "
+            f"{number_list(cut_n).split(' ', 1)[1]}: if not, cut nothing and do the meter check again.\n\n"
             f"Cut {cut_who} off about {lengths['cut_back']} mm from the plug. Shrink a piece of the "
             f"{lengths['tube']} mm tube over "
-            f"{'the cut end' if one else 'each cut end'}. {'It goes' if one else 'They go'} in no cavity. "
-            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the "
-            "host. "
+            f"{'the cut end' if one else 'each cut end'}, with the hot air kept off the plug. "
+            f"{'The wire goes' if one else 'These wires go'} in no cavity. "
+            f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
+            f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
+            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic]"
+            f"({SCHEMATIC}); the NiteFury is the same board as the Acorn). "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )
@@ -1532,10 +1621,14 @@ def procedure_parts(c, restart=False):
             ("A meter between the plug and the housing", png(check_name(c, connector))),
         )
         step(
-            f"{CHECK_CAVITY} For each wire: read the number on its flag and find it in the picture. Put one probe on "
-            "that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other "
-            "cavity must stay silent for that contact.\n\n"
-            + through_resistor(c, connector)
+            f"{CHECK_CAVITY} For each wire{except_resistor(c, connector)}: read the number on its flag and find it in "
+            "the picture. Put one probe on that wire's contact on the plug and the other on the terminal in "
+            "that cavity: it must beep. Every other cavity must stay silent for that contact.\n\n"
+            + f"Then, with the meter still on continuity, take {number_list(cut_n).replace('wire', 'contact')} of the "
+            f"plug, counted from contact 1: {'it is the wire' if one else 'they are the wires'} you cut back. Put one "
+            f"probe on {'it' if one else 'each'} and the other on every terminal in the housing in turn: it must stay "
+            "silent each time.\n\n"
+            + (f"{through_resistor(c, connector)}\n\n" if has_resistor(c, connector) else "")
             + again(connector, "to read each wire's cavity from"),
             cavity[connector],
         )
@@ -1559,18 +1652,20 @@ def procedure_parts(c, restart=False):
     # The bench check, one picture to a step: each housing fitted with its cavity picture again, then the beeps.
     why = "for which wire goes in which cavity, and which corner is marked"
     hat_para = f"{hat_header(c)}\n\n" if hat_header(c) else ""
+    start = (
+        f"{BENCH_START} {power_off_when(c, f'the {c.name} is on')}\n\n"
+        f"{hat_para}"
+        f"The Acorn stays out of its slot; if it is fitted, take it out. {card_out(c)}\n\n{METER_PROOF} "
+    )
+    if c.shell_control:
+        step(
+            start + shell_control(c),
+            (f"Is the shell ground? One probe on it, one on {c.control}", png(shell_control_name(c))),
+        )
+        start = ""
     for i, (connector, picture) in enumerate(cavity.items()):
         step(
-            (
-                f"{BENCH_START} {power_off_when(c, f'the {c.name} is on')}\n\n"
-                f"{hat_para}"
-                "The Acorn stays out of its slot; if it is fitted, take it out. "
-                f"{card_out(c)}\n\nThen fit {fits[i]}."
-                if i == 0
-                else f"Fit {fits[i]}."
-            )
-            + " "
-            + again(connector, why),
+            (f"{start}Then fit {fits[i]}." if i == 0 and start else f"Fit {fits[i]}.") + " " + again(connector, why),
             picture,
         )
     step(
@@ -1711,6 +1806,22 @@ def cut_at(lines, start):
     return lines[: at[0]], renumbered(lines[at[0] :])
 
 
+def housing_check(c, connector, meter):
+    """What a filled housing's Check section says: every wire beeps to its own cavity, except the wire with the series
+    resistor, which is read in ohms. `meter` is the number of the meter check's first step."""
+    n = resistor_wire(c, connector)
+    if n is None:
+        return (
+            f"Each wire beeps from its contact on the plug to the terminal in its own cavity (steps {meter} and "
+            f"{meter + 1}). Every other cavity stays silent for that contact."
+        )
+    return (
+        f"Each wire except wire {n} beeps from its contact on the plug to the terminal in its own cavity (steps "
+        f"{meter} and {meter + 1}). Wire {n} reads {resistor_reads(c)} in ohms, and shows over-range to "
+        f"every other cavity (step {meter + 1}). Every other cavity stays silent for the other contacts."
+    )
+
+
 def guide(c):
     """{file name: page body} of the building guide for one carrier. Each page is complete in itself.
 
@@ -1783,6 +1894,8 @@ def guide(c):
         shape = f"{data.columns}×{(plan.last - plan.first + 1) // data.columns}"
         prepare, fill = cut_at(parts[connector], "Hold the empty")
         one = numbered(prepare, wire_one_check(connector), guide_name(c, f"{part}-1"))
+        cut = numbered(prepare, BEFORE_CUT, guide_name(c, f"{part}-1"))
+        by_ohms = resistor_wire(c, connector)  # usually silent on the buzzer: it is judged by its own reading
         out[guide_name(c, f"{part}-1")] = body(
             needs(c, connector),
             prepare,
@@ -1806,8 +1919,10 @@ def guide(c):
                 ],
             ),
             fill,
-            f"Each wire beeps from its contact on the plug to the terminal in its own cavity (steps {meter} and "
-            f"{meter + 1}). Every other cavity stays silent for that contact.",
+            housing_check(c, connector, meter),
+            f"A contact of a wire you cut back beeps: do not fit this housing. {flag_wrong(c, connector, cut)}\n\n"
+            f"A wire {f'other than wire {by_ohms} ' if by_ohms else ''}beeps in no cavity: touch its contact again, "
+            "then crimp its terminal again.\n\n"
             "A terminal is in the wrong cavity: a Dupont housing holds each terminal by a small plastic tab over its "
             "latch, in the window. Lift that tab a little with a pin and pull the wire gently: the terminal comes "
             "out, and can be pushed into the right cavity.",
@@ -1823,9 +1938,11 @@ def guide(c):
         f"Contact 1 of each plug beeps to {c.reference_short} (step {shell}). "
         f"Contact 6 of each plug is silent against {c.reference_short} "
         "and every other contact. Each housing's marked corner is on the pin its step names.",
-        "Do not fit the cables. A contact 1 that does not beep means that cable's ground wire is open or in the wrong "
-        "cavity. A contact 6 that beeps anywhere means the 3.3 V wire was not the one cut back. Go back to that "
-        "cable's housing and check every wire again. The pages are "
+        f"Do not fit the cables. {silent_ground(c, shell)}A contact 6 that beeps anywhere means that wire is joined to "
+        "something: it was not cut back, or it "
+        "sits in a housing cavity. A silent contact 6 shows only that 3.3 V is not joined to ground or to another "
+        f"wire. That it is the wire you cut back is checked in step {meter + 1} of the housing pages. "
+        "Go back to that cable's housing and check every wire again. The pages are "
         f"{' or '.join(pages.link(c.key, f'{part}-2') for part, _ in GUIDE.values())}.",
         next_page("bench"),
     )
@@ -1881,12 +1998,14 @@ def assumed_check(c, connector):
 
 # The words the meter check of a finished cable starts with, on each connector's second page: how the probes go,
 # then the check of each wire against the cavity picture, the next step.
+BEFORE_CUT = "Before you cut, count along the plug"
 CHECK_EACH = "Check each wire with a meter on continuity."
 CHECK_CAVITY = "Then check each wire against its cavity."
 
 
 # The words the bench check's steps start with: fitting the first housing, and the beeps once both are fitted.
 BENCH_START = "This is a bench check; the housings come off again before the cables are fitted."
+METER_PROOF = "Set the meter to continuity and touch its two probes together: it must beep."
 BENCH_BEEP = "The Acorn is not in its slot and the plugs are free."
 
 
@@ -1965,9 +2084,10 @@ def fit_actions(c):
         turned = f"either housing {next(iter(effects.values()))}"
     return [
         c.power_off,
-        "If the housings are on the headers (after the bench check), take them off.",
+        "If the housings are on the headers (after the bench check), take them off. They come off because the plugs "
+        "go into the card in your hand, before the card goes in the slot.",
         "Press the P1 plug into socket P1 and the P2 plug into socket P2 on the underside of the Acorn. Each goes the "
-        "way round it was when you put the flags on. Press each until fully seated.",
+        "way round it was when the wire 1 check passed. Press each until fully seated.",
         "Put the Acorn in the M.2 slot"
         + (
             f". Fit its screw, in the standoff marked {c.hat.largest_card} at the far end of the {c.hat.name}. "
@@ -2053,7 +2173,7 @@ def fit(c, half):
                 sh.add(f'<line x1="{x}" y1="{y0}" x2="{x}" y2="{y0 + 18}" stroke="{BLACK_WIRE}" stroke-width="4"/>')
             sh.text(centre, body[3] + 40, f"{connector} plug", T, "bold", INK, "middle")
         tx = px + pw + 16
-        same = "Wire 1 at the pin 1 end of each socket: the same way round as when you put the flags on."
+        same = "Wire 1 at the pin 1 end of each socket: the same way round as when the wire 1 check passed."
         ty = para(sh, tx, py + 20, same, W - 10 - tx)
         ty = para(sh, tx, ty + 4, "The plugs are sketched.", W - 10 - tx, fill=MUTED)
         para(sh, tx, ty + 2, PHOTO_CABLE, W - 10 - tx, fill=MUTED)
@@ -2163,7 +2283,9 @@ def reach(c):
 
 
 # A USB socket's metal shell in each host's photo, in photo pixels, where the photo shows one: blade.jpg.
-USB_SHELL = {"blade": (1560, 160, 1712, 250)}
+USB_SHELL = {"blade": (1548, 164, 1708, 250)}
+# Where a probe touches that shell: its rim, not the mouth, where the socket's contacts are.
+USB_RIM = {"blade": (1627, 239)}
 
 
 def meter(sh, mx, my):
@@ -2179,6 +2301,64 @@ def shell_check_name(c):
     return f"acorn-cable-{c.key}-shell-check.svg"
 
 
+# The Extension Port's pins in blade-port.jpg, in photo pixels: the two columns, and the rows from pin 1 down.
+EXT_PINS = {"columns": (1320, 1388), "rows": (172, 240, 308, 378, 447)}
+
+
+def shell_control_name(c):
+    return f"acorn-cable-{c.key}-shell-control.svg"
+
+
+def shell_control_picture(c):
+    """The step before the housings go on: one probe on the USB socket's shell, one on the header's ground pin."""
+    key, pin = c.shell_control
+    if key != "ext" or c.key not in USB_SHELL:
+        raise wiring.WiringError(f"{c.key}: no photo of header {key} and a USB shell to draw the control on")
+    sh = Sheet(W, 100)
+    title(sh, f"{c.name}: is the USB socket's shell ground?", "before any housing is on a header")
+    y = para(sh, 30, 98, power_off_if_on(c), W - 40, "bold") + 2
+    (px, py, _pw, ph), k = sh.photo("blade.jpg", 30, y + 34, W - 40)
+    x0, y0, x1, y1 = USB_SHELL[c.key]
+    shell = (px + x0 * k, py + y0 * k, px + x1 * k, py + y1 * k)
+    highlight(sh, shell)
+    target = (px + USB_RIM[c.key][0] * k, py + USB_RIM[c.key][1] * k)
+    sh.tag(target[0], y + 14, "this USB socket's metal shell: touch its rim", BOX, size=T, h=24,
+           anchor="middle", fg=INK, stroke=INK, pad=6)  # fmt: skip
+    board = tuple(p + v * k for p, v in zip((px, py, px, py), BLADE_BOARD["ext"], strict=True))
+    highlight(sh, board)
+    crop = (1215, 100, 1480, 500)  # the Extension Port and the numbers printed beside it, nothing of the UART
+    (ix, iy, iw, ih), ki = sh.photo("blade-port.jpg", 440, py + ph + 40, 190, crop=crop)
+    wedge(sh, board, (ix, iy, ix + iw, iy + ih), down=True)
+    data = c.headers[key]
+    row, column = next((r, pins.index(pin)) for r, pins in enumerate(data.grid(1, data.count)) if pin in pins)
+    at = (
+        ix + (EXT_PINS["columns"][column] - crop[0]) * ki,
+        iy + (EXT_PINS["rows"][row] - crop[1]) * ki,
+    )
+    half = 34 * ki
+    highlight(sh, (at[0] - half, at[1] - half, at[0] + half, at[1] + half))
+    sh.text(30, iy + 20, data.name, T, "bold")
+    para(sh, 30, iy + 44, f"The pin printed {pin} is {data.pins[pin]['name']}.", 180)
+    mx, my = 240, iy + 50
+    meter(sh, mx, my)
+    sh.add(
+        f'<path d="M{mx + 65},{my} C{mx + 65},{my - 60} {target[0] - 60},{target[1] + 70} {target[0]},{target[1]}" '
+        f'fill="none" stroke="{BLACK_WIRE}" stroke-width="4"/>'
+    )
+    sh.add(
+        f'<path d="M{mx + 130},{my + 110} C{mx + 170},{my + 120} {at[0] - 90},{at[1] + 66} {at[0]},{at[1]}" '
+        f'fill="none" stroke="{RED}" stroke-width="4"/>'
+    )
+    for (x, y), colour in ((target, BLACK_WIRE), (at, RED)):
+        sh.add(f'<circle cx="{x}" cy="{y}" r="5" fill="{colour}"/>')
+    y = max(iy + ih, my + 150) + 34
+    y = para(sh, 30, y, f"The shell to the pin printed {pin}: the meter must beep.", W - 40, "bold")
+    y = para(sh, 30, y + 4, "The meter is sketched.", W - 40, fill=MUTED)
+    sh.h = math.ceil(y - LINE + 14)
+    sh.check(f"shell control {c.key}")
+    return sh.svg()
+
+
 def shell_check(c):
     """The bench check: contact 1 of a plug to the host's metal, with the housings on their headers."""
     pins = wiring.CONNECTORS["P1"]["pins"]
@@ -2190,9 +2370,9 @@ def shell_check(c):
         x0, y0, x1, y1 = USB_SHELL[c.key]
         shell = (px + x0 * k, py + y0 * k, px + x1 * k, py + y1 * k)
         highlight(sh, shell)
-        sh.tag((shell[0] + shell[2]) / 2, y + 14, "a USB socket's metal shell", BOX, size=T, h=24,
+        sh.tag((shell[0] + shell[2]) / 2, y + 14, "a USB socket's metal shell: touch its rim", BOX, size=T, h=24,
                anchor="middle", fg=INK, stroke=INK, pad=6)  # fmt: skip
-        target = ((shell[0] + shell[2]) / 2, (shell[1] + shell[3]) / 2)
+        target = (px + USB_RIM[c.key][0] * k, py + USB_RIM[c.key][1] * k)
         y = py + ph + 40
     else:
         ty = para(sh, 30, y + 6, f"Touch {c.reference}.", W - 40, "bold")
@@ -2265,6 +2445,7 @@ def build_names():
         *names,
         *SHARED,
         *(n for c in wiring.CARRIERS.values() for n in (*fit_names(c), shell_check_name(c), reach_name(c))),
+        *(shell_control_name(c) for c in wiring.CARRIERS.values() if c.shell_control),
     ]
 
 
@@ -2289,6 +2470,8 @@ def build():
         for half in (1, 2):
             out[fit_name(c, half)] = fit(c, half)
         out[shell_check_name(c)] = shell_check(c)
+        if c.shell_control:
+            out[shell_control_name(c)] = shell_control_picture(c)
         out[reach_name(c)] = reach(c)
         out[f"acorn-fit-{key}.md"] = tables.BANNER + fit_block(c)
         out[f"acorn-cables-{key}.md"] = procedure(c)

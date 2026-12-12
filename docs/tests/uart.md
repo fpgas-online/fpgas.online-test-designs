@@ -88,7 +88,7 @@ Source: [litex_term](https://github.com/enjoy-digital/litex/blob/master/litex/to
 |-------|-------------|---------------|-------|
 | Arty A7 | `/dev/ttyUSBx` (typically `/dev/ttyUSB1`) | FTDI FT2232HQ | Channel 0 = JTAG, Channel 1 = UART |
 | NeTV2 | `/dev/ttyAMA0` or `/dev/serial0` | Direct GPIO connection | RPi GPIO14 (TX), GPIO15 (RX); no level shifting needed (both 3.3V) |
-| TT FPGA | TBD | RP2040 (USB CDC ACM) | Depends on RP2040 firmware configuration |
+| TT FPGA | `/dev/ttyACM0` | RP2350 (USB CDC ACM) | The RP2350's MicroPython bridges USB to the FPGA's UART pins |
 
 ### Arty A7 FTDI Details
 

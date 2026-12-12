@@ -83,9 +83,13 @@ class Sheet:
         yield
         self.add(palette.DARK_END)
 
-    def rect(self, x, y, w, h, fill="none", stroke="none", sw=1, rx=0, extra=""):
+    def rect(self, x, y, w, h, fill="none", stroke="none", sw=1, rx=0, extra="", opacity=None):
+        """opacity: the fill's, in percent, for a translucent fill. Text on it is checked against the fill drawn at
+        that opacity over the paper (palette.wash()), so draw such a fill where the paper is under the text."""
         if fill != "none":
-            self.fills.append(((x, y, x + w, y + h), fill))
+            self.fills.append(((x, y, x + w, y + h), fill if opacity is None else palette.wash(fill, opacity)))
+        if opacity is not None:
+            extra = f'fill-opacity="{opacity / 100:g}" {extra}'.strip()
         self.add(
             f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" rx="{rx}" fill="{fill}" '
             f'stroke="{stroke}" stroke-width="{sw}" {extra}/>'

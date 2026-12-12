@@ -24,7 +24,7 @@ The Waveshare PoE M.2 HAT+ (B) is on the Raspberry Pi 5, with its stacking heade
 
 The Acorn stays out of its slot; if it is fitted, take it out. Take the screw at its far end out first: the SSD mounting screw the HAT ships with ([Waveshare's page for the HAT](https://www.waveshare.com/poe-m.2-hat-plus-b.htm)).
 
-Then fit the P1 housing on the 40-pin header pins 19 to 26 with its marked corner on pin 19, counted as in the picture. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
+Set the meter to continuity and touch its two probes together: it must beep. Then fit the P1 housing on the 40-pin header pins 19 to 26 with its marked corner on pin 19, counted as in the picture. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
 
 ![Which wire goes in which cavity, P1 cable](acorn-cable-pi5-p1.png){.only-light}
 ![Which wire goes in which cavity, P1 cable](acorn-cable-pi5-p1-dark.png){.only-dark}
@@ -47,7 +47,7 @@ Contact 1 of each plug beeps to pin 14 (step 3). Contact 6 of each plug is silen
 
 ## If it fails
 
-Do not fit the cables. A contact 1 that does not beep means that cable's ground wire is open or in the wrong cavity. A contact 6 that beeps anywhere means the 3.3 V wire was not the one cut back. Go back to that cable's housing and check every wire again. The pages are [How to fill the JTAG cable's housing (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/jtag-housing.html) or [How to fill the UART cable's housing (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/uart-housing.html).
+Do not fit the cables. A contact 1 that does not beep means the cable's ground wire is open or in the wrong cavity. A contact 6 that beeps anywhere means that wire is joined to something: it was not cut back, or it sits in a housing cavity. A silent contact 6 shows only that 3.3 V is not joined to ground or to another wire. That it is the wire you cut back is checked in step 4 of the housing pages. Go back to that cable's housing and check every wire again. The pages are [How to fill the JTAG cable's housing (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/jtag-housing.html) or [How to fill the UART cable's housing (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/uart-housing.html).
 
 ## Next
 

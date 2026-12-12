@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """An SVG to a PNG with headless Chrome, at 2x. Google Chrome is used where it is installed, Chromium otherwise."""
 
+import hashlib
 import os
 import pathlib
 import re
@@ -66,3 +67,20 @@ def render_svg(svg_path, png_path, profile):
         raise SystemExit(f"{png.name}: the screenshot is {shot.size}, too small for an SVG of {w} x {h}")
     shot.crop((0, 0, SCALE * w, SCALE * h)).save(png)
     return SCALE * w, SCALE * h
+
+
+def render_directory(out):
+    """Every SVG in the directory `out` as a PNG beside it, and png-sources.sha256: the hash of each PNG and of the SVG
+    it was rendered from, which `gen.py --check` (generated.py) holds the PNGs to."""
+    browser()  # stops here, with its message, if there is no browser
+    profile = new_profile(out.parent)  # Chrome's own files: removed below
+    sources = []
+    try:
+        for svg in sorted(out.glob("*.svg")):
+            png = svg.with_suffix(".png")
+            width, height = render_svg(svg, png, profile)
+            sources += [f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n" for f in (svg, png)]
+            print(png.name, f"{width} x {height}", png.stat().st_size)
+    finally:
+        shutil.rmtree(profile)
+    (out / "png-sources.sha256").write_text("".join(sources))
