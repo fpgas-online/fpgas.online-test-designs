@@ -126,6 +126,15 @@ ADVICE = (
     (r"is not running the Tiny Tapeout firmware",
      "The demo board's microcontroller is in its USB boot loader. Power-cycle the board; if it comes back the "
      "same, its firmware has to be installed again by whoever looks after the board."),
+    (r"^the check was stopped \(SIGTERM\)",
+     "Something ended the check before it finished (systemctl stop, a shutdown, or its time limit), so nothing is "
+     "known about the board. Run it again: sudo fpgas-verify"),
+    (r"could not put GPIO\d+ back to",
+     "The Pi may still drive a pin of the board's header, against the board. Put the pin back by hand with the "
+     "words of the reason above (sudo pinctrl set <gpio> <those words>), then run the check again."),
+    (r"no BIOS prompt within",
+     "The design loaded but did not answer on the serial port: check the board's UART wires to the Pi, or its USB "
+     f"cable where the UART is in it. The other tests say which it is: {DOCS}/common-failures.html"),
     (r"is not installed",
      "A tool the check needs is not installed: the reason above names it."),
     (r"does not match its manifest|manifest\.json is missing",

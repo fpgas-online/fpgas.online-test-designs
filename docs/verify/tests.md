@@ -32,8 +32,8 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 | Fomu EVT | CDONE (GPIO17) and the flash's /HOLD (GPIO25) high on the Pi's header, or USB `1209:5bf0` (foboot) | openFPGALoader, over the Pi's header and over DFU | `/dev/serial0` | `header`, `foboot` (both load nothing), `header-load` (over the header), `uart` and `flash` (over DFU, each after a reset back into foboot through the header), and `wiring` derived from `header` and `uart` | `pmod-pin-id`: the six DBG lines of its header | the flash's JEDEC ID and unique ID, read over the header |
 | TT FPGA | USB `2e8a:0005`, `2e8a:000f` (and `2e8a:0003`, the RP2's boot loader, which fails) | `openFPGALoader -b tt_fpga` (through the RP2350) | `/dev/ttyACM0` | `sdk` (loads nothing), `dip-switches`, `wiring`, `uart`, `spram`; a board with a Tiny Tapeout chip: `sdk`, then `wiring` (nothing is loaded) | `pmod` | USB serial |
 
-* The Arty and NeTV2 are left running openFPGALoader's SPI-over-JTAG bridge (used to read the flash back), the
-  Fomu its test design, and the TT FPGA a design that moves its display
+* The Arty and NeTV2 are left running openFPGALoader's SPI-over-JTAG bridge (used to read the flash back),
+  the Fomu foboot (the closing reset puts it back), and the TT FPGA a design that moves its display
   ([what the TT FPGA is left running](tt-fpga.md#what-the-tt-fpga-is-left-running)). Each returns to its flash image at
   its next power cycle (the TT FPGA has none: it is empty until something is loaded).
 * The Arty and NeTV2 have their whole JTAG IDCODE read and decoded before the tests, and the result is reported as their first test, `jtag`
@@ -99,7 +99,7 @@ The report puts each planned test in one of four groups, and the dashboards grou
 | `basic` | `jtag`, `wiring` |
 | `memory` | `flash`, `ddr`, `spram` |
 | `peripherals` | `uart`, `p2-uart`, `p2-serial`, `p2-gpio`, `ethernet` |
-| `board-specific` | `pcie-link`, `pcie-bar0`, `power-cycle`, `rp1-pio`, `scratch`, `foboot`, `foboot-after`, `sdk`, `dip-switches`, `pmod`, `header` |
+| `board-specific` | `pcie-link`, `pcie-bar0`, `power-cycle`, `rp1-pio`, `scratch`, `foboot`, `foboot-after`, `sdk`, `dip-switches`, `pmod`, `header`, `header-load` |
 
 ### The Arty A7 check at boot
 
