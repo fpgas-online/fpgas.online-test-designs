@@ -53,6 +53,13 @@ def test_uart_and_p2_uart_each_say_how_they_differ_from_the_other():
     assert section("p2-uart").lstrip().startswith(gen.checks.WHAT["p2-uart"])
 
 
+def test_the_wiring_section_says_a_tiny_tapeout_board_on_a_pi_with_no_pmod_hat_is_not_given_it():
+    """A reader looking for a missing `wiring` line finds the report's own reason, and that the board can pass."""
+    why = gen.board_api.installed()["tt"].unwired(gen.NO_HAT)["wiring"]
+    not_for = section("wiring").split("Not for:", 1)[1].split("When it fails:", 1)[0]
+    assert why in not_for and "judged on its other tests" in not_for
+
+
 def test_the_dashboards_two_other_columns_have_sections_too():
     assert {"Boot check", "Check ran"} <= set(headings())
 

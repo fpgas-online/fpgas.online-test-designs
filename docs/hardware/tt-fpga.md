@@ -2,7 +2,7 @@
 
 # TinyTapeout FPGA Demo Board
 
-The TinyTapeout (TT) FPGA Demo Board is a development platform that combines an FPGA breakout board (Lattice iCE40UP5K) with the TinyTapeout demo PCB (its microcontroller is an RP2350 on a version 3 demo board, the one our tooling is written for; a version 2 demo board has an RP2040). It allows testing TinyTapeout designs on real FPGA hardware before silicon fabrication.
+The TinyTapeout (TT) FPGA Demo Board is a development platform that combines an FPGA breakout board (Lattice iCE40UP5K) with the TinyTapeout demo PCB. The microcontroller of a version 3 demo board, which our tooling is written for, is an RP2350; a version 2 demo board has an RP2040. It allows testing TinyTapeout designs on real FPGA hardware before silicon fabrication.
 
 ## Installing the TT FPGA Packages
 
@@ -102,13 +102,12 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | FPGA | Lattice iCE40UP5K (on FPGA breakout board) |
 | Logic cells | 5,280 LUT4s |
 | SPRAM | 128 KB (4 x 32 KB blocks) |
-| DPRAM (EBR) | 120 Kbit (15 x 8 Kbit blocks) |
-| Controller | RP2350 (on the version 3 demo PCB; RP2040 on version 2) |
+| DPRAM (EBR) | 120 Kbit (30 x 4 Kbit blocks) |
+| Controller | RP2350B, on the version 3 demo PCB |
 | USB | USB-C (via RP2350) |
 | Display | 7-segment LED display |
 | DIP switches | Configuration switches |
-| PMOD headers | 3x standard PMOD (following Digilent spec): input, bidirectional, output ([pmod-tt.md](pmod-tt.md#demo-board-pmod-connectors)) |
-| Max clock | ~66 MHz |
+| PMOD headers | 3 along the bottom edge, one each for `ui_in`, `uio` and `uo_out`; beside them a second set in the standard SPI, I2C and UART layouts ([pmod-tt.md](pmod-tt.md#demo-board-pmod-connectors)) |
 | I/O voltage | 3.3V |
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/), [TinyTapeout FPGA Breakout Guide](https://tinytapeout.com/guides/fpga-breakout/)
@@ -135,7 +134,7 @@ The TT FPGA Demo Board consists of two PCBs:
 │    TinyTapeout Demo PCB      │
 │                              │
 │  [USB-C] [RP2350] [7-seg]   │
-│  [DIP SW] [3 x PMOD header] │
+│  [DIP SW] [PMOD x3 + set 2]  │
 └──────────────────────────────┘
 ```
 
@@ -149,7 +148,7 @@ The FPGA implements a TinyTapeout-compatible interface with the following signal
 | `uo_out[7:0]` | 8 bits | Output | User outputs (directly to 7-segment display or RP2350) |
 | `uio[7:0]` | 8 bits | Bidirectional | User bidirectional I/O |
 | `ena` | 1 bit | Input | Enable signal |
-| `clk` | 1 bit | Input | Clock (up to ~66 MHz) |
+| `clk` | 1 bit | Input | Clock |
 | `rst_n` | 1 bit | Input | Active-low reset |
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
@@ -172,18 +171,21 @@ The TT FPGA board supports UART communication through the TinyTapeout I/O pins. 
 | RX | ui_in[7] | Input |
 | TX | uo_out[0] | Output |
 
-The RP2350 on the demo PCB can act as a USB-to-UART bridge, forwarding serial data between the USB-C port and the FPGA's UART pins.
+The RP2350 on the demo PCB can act as a USB-to-UART bridge between the USB-C port and the FPGA's UART pins. For option 1
+it sends on its GPIO20 (`ui_in[3]`) and receives on its GPIO37 (`uo_out[4]`), at 115200 baud
+([`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py)).
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
 
 ## PMOD Headers
 
-The demo PCB has 3 standard PMOD headers following the Digilent specification, one for each signal group (`ui_in`, `uio`, `uo_out`); which one is cabled to which Pmod HAT port is in [tt-fpga-cables.md](../wiring/tt-fpga/generated/tt-fpga-cables.md):
+The demo PCB has two sets of PMOD headers, following the Digilent specification. Three along the bottom edge carry `ui_in`, `uio` and `uo_out`, one group each. The second set mixes the groups into the standard SPI, I2C and UART layouts ([Tiny Tapeout's demo board](https://github.com/TinyTapeout/tt-demo-pcb#pmods)). Each header:
 
-- Each header is a 12-pin connector (8 signal + 2 GND + 2 VCC)
-- Signal voltage: 3.3V
+- is a 12-pin connector (8 signal + 2 GND + 2 VCC)
+- has 3.3 V signals
+- reaches the FPGA breakout board through the demo PCB
 
-These PMOD headers can be used for loopback testing in the fpgas.online infrastructure.
+The three along the bottom edge are the ones wired to the Raspberry Pi's Pmod HAT. [tt-fpga-cables.md](../wiring/tt-fpga/generated/tt-fpga-cables.md) says which header is cabled to which of its ports.
 
 Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
 
@@ -384,6 +386,8 @@ After a check the board is at the raw-REPL's state again (the loads soft-reset i
 If a board does hang in `DemoBoard()` (the stock `ttdbv3` build does), a power cycle of its Pi resets it; the
 RP2's mass-storage bootloader path stalls on Pi 3B+ hosts, so reflashing from a Pi 3B+ needs the PICOBOOT path
 rather than MSC.
+
+<a id="rp2040-pwm-first-call-bug"></a>
 
 ### RP2350 PWM first-call bug
 
