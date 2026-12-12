@@ -154,7 +154,7 @@ def test_artifact_paths_match_the_collect_bitstreams_bundle():
     assert ARTY.artifact("uart", "a7-35") == "uart-test-arty/digilent_arty.bit"
     assert ARTY.artifact("ethernet", "a7-35") == "ethernet-test-arty-a7-35t/digilent_arty.bit"
     assert NETV2.artifact("ddr", "a7-100") == "ddr-test-netv2-a7-100t/kosagi_netv2.bit"
-    assert FOMU.artifact("pmod", "evt") == "gpio-loopback-fomu-evt/kosagi_fomu_evt.bin"
+    assert FOMU.artifact("pmod-pin-id", "evt") == "pmod-pin-id-fomu-evt/kosagi_fomu_evt.bin"
     assert TT.artifact("wiring", "tt-fpga") == "pmod-pin-id-tt-fpga/tt_fpga_platform.bin"
 
 
@@ -1609,8 +1609,14 @@ def test_debug_list_shows_every_test_and_whether_the_boot_check_runs_it(tmp_path
     assert "(not installed)" not in out
 
 
+def test_the_fomu_has_a_pin_test_of_its_own_header_and_no_pmod_loopback():
+    """The EVT's Pmod pads reach no Pi pin, so a loopback over them could never pass (#202)."""
+    assert "pmod" not in FOMU.tests and "pmod" not in FOMU.abouts
+    assert FOMU.tests["pmod-pin-id"]["args"] == ["--board", "fomu"] and not FOMU.tests["pmod-pin-id"].get("verify")
+
+
 def test_debug_check_finds_a_damaged_bitstream(tmp_path, capsys):
-    images = _install(tmp_path, FOMU, corrupt="gpio-loopback-fomu-evt/kosagi_fomu_evt.bin")
+    images = _install(tmp_path, FOMU, corrupt="pmod-pin-id-fomu-evt/kosagi_fomu_evt.bin")
     args = cli.argparse.Namespace(command="check", images=images, variant=None, port=None)
     assert debug.run(FOMU, args) == 1
     assert "BAD" in capsys.readouterr().out

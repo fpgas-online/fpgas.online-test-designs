@@ -10,7 +10,6 @@ No UART or serial communication — purely GPIO-based.
 Usage:
     uv run python host/test_pmod_loopback.py --board arty
     uv run python host/test_pmod_loopback.py --board netv2
-    uv run python host/test_pmod_loopback.py --board fomu
 
 Requirements:
     - Raspberry Pi with appropriate wiring to the FPGA board
@@ -45,13 +44,6 @@ BOARD_CONFIGS = {
     "netv2": {
         "drive_pins": [14],  # RPi GPIO14 (TX) -> FPGA E13 (RX)
         "read_pins": [15],  # RPi GPIO15 (RX) <- FPGA E14 (TX)
-        "width": 1,
-    },
-    "fomu": {
-        # Empirically confirmed: Fomu EVT on pi17/pi21 test jig.
-        # Only 1 of the 4 loopback pairs connects to RPi GPIO.
-        "drive_pins": [27],  # RPi GPIO27 -> Fomu pmoda_n input
-        "read_pins": [9],  # Fomu pmodb_n output -> RPi GPIO9
         "width": 1,
     },
     "tt": {

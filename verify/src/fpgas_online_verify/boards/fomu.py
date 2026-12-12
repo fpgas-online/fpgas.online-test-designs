@@ -30,7 +30,7 @@ from .. import host_tests, identity
 from ..core import Problem, is_pi, pin_states, run, tail, usb_devices, usb_matching
 from ..testbench import TestBoard
 
-PMOD_PRE = [["rmmod", "spidev", "spi_bcm2835"]]
+SPI_PRE = [["rmmod", "spidev", "spi_bcm2835"]]  # GPIO7, its DBG_6, is the Pi's SPI0 CE1
 FOBOOT = ("1209", "5bf0")
 CRESET, CDONE = 27, 17
 HEADER_GPIOS = (8, 9, 10, 11, 17, 24, 25, 27)  # the lines fomu_header_id.py takes
@@ -218,11 +218,10 @@ class Fomu(TestBoard):
         "flash": {"artifact": "spiflash-test-fomu/kosagi_fomu_evt.bin", "script": "test_spiflash.py",
                   "args": ["--port", "{port}", "--board", "fomu", "--timeout", "120"], "verify": True,
                   "listen": True, "says": "FAIL:", "needs": ("header", "foboot")},
-        "pmod": {"artifact": "gpio-loopback-fomu-{v}/kosagi_fomu_evt.bin", "script": "test_pmod_loopback.py",
-                 "args": ["--board", "fomu"], "pre": PMOD_PRE, "needs": ("foboot",)},
-        # The Pmod pin-ID scan, -debug only (#202: it cannot pass on the EVT). Its `wiring` is derived (derives).
+        # The six DBG lines of its header, against identify_pmod_pins.BOARDS["fomu"]; -debug only. The EVT's Pmod
+        # pads reach no Pi pin, so it has no Pmod test (#202). Its `wiring` is derived (derives).
         "pmod-pin-id": {"artifact": "pmod-pin-id-fomu-{v}/kosagi_fomu_evt.bin", "script": "identify_pmod_pins.py",
-                   "args": [], "pre": PMOD_PRE, "needs": ("foboot",)},
+                        "args": ["--board", "fomu"], "pre": SPI_PRE, "needs": ("foboot",)},
     }  # fmt: skip
     closing_test = "foboot-after"
     # what the closing step runs, for docs/verify/checks.md (finish() below)
@@ -241,8 +240,7 @@ class Fomu(TestBoard):
         "uart": "a design loaded over DFU echoes printable text back over the header's UART",
         "flash": "a test design loaded over DFU reads the SPI flash's JEDEC ID: the EVT's W25Q128JV (ef7018)",
         "foboot-after": "the closing reset brings foboot back on USB, so the next user can load a design",
-        "pmod": "the Pmod loopback wiring reads back (-debug only)",
-        "pmod-pin-id": "the Pmod pin-ID scan (-debug only: it cannot pass on the EVT, #202)",
+        "pmod-pin-id": "each of the six DBG lines on the Pi's header sends its iCE40 pin's number (-debug only)",
     }
     cannot: ClassVar[dict] = {
         "evt": {
