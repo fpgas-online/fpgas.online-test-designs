@@ -1,8 +1,10 @@
 # .github/workflows/tests.yml
 #
-# Every test file in the repository (testpaths in pyproject.toml), with everything a test can need installed, so a
-# new file runs without being listed anywhere and no test skips. The other workflows run chosen files in narrower
-# environments: "Collect Bitstreams" runs the fpgas-verify tests on the Pi's Python 3.11 without LiteX.
+# Every test file under pytest's testpaths (pyproject.toml), with everything a test can need installed, so a new file
+# there runs without being listed anywhere, and no test skips or is let off as an expected failure. The other
+# workflows run chosen files in narrower environments: "Collect Bitstreams" runs the fpgas-verify tests on the Pi's
+# Python 3.11 without LiteX, and "Wiring sheets" runs the tests beside the drawings under docs/. The other
+# designs/*/host/test_*.py are not unit tests but programs that run on a Pi with the board.
 name: "Tests"
 
 on:
@@ -47,8 +49,8 @@ jobs:
           set -euo pipefail
           # rpi-hwid: the version "Collect Bitstreams" tests the identity contract with
           uv run --no-sync --with pytest-xdist --with pyserial --with 'rpi-hwid[labels]>=0.0.post607' \
-            pytest -n auto -rs --durations=10 | tee "$RUNNER_TEMP/tests.log"
-          if grep '^SKIPPED' "$RUNNER_TEMP/tests.log"; then
-            echo "::error::a test skipped: install what it needs in this workflow"
+            pytest -n auto -rsxX --durations=10 | tee "$RUNNER_TEMP/tests.log"
+          if grep -E '^(SKIPPED|XFAIL|XPASS)' "$RUNNER_TEMP/tests.log"; then
+            echo "::error::a test skipped or was expected to fail: install what it needs here, or fix it"
             exit 1
           fi
