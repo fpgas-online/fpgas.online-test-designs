@@ -43,9 +43,15 @@ is connected.
    GitHub keeps a build for a limited time. If the first command prints nothing, or the second says the artifact has
    expired, [build the bitstream yourself](#usage).
 
-2. On the Pi, look which serial port the header has: `readlink -f /dev/serial0`. If it prints `/dev/ttyS0` (a Raspberry
-   Pi 3 or 4 with Bluetooth on), write `ttyS0` for `ttyAMA0` in every step below; `/dev/ttyAMA0` is the Bluetooth chip's
-   then. Let the boot check finish, or it would load its own design over this one, and free the port:
+2. Find the header's serial port on the Pi:
+
+   - **Raspberry Pi 5:** it is `/dev/ttyAMA0`, and needs `dtoverlay=uart0-pi5` in `config.txt`.
+   - **Raspberry Pi 3 or 4:** run `readlink -f /dev/serial0`.
+     - `/dev/ttyAMA0`: use it as the steps below say.
+     - `/dev/ttyS0`: Bluetooth is on and has `/dev/ttyAMA0`. Write `ttyS0` for `ttyAMA0` in every step below.
+     - `/dev/serial0`: the serial port is off. Put `enable_uart=1` in `config.txt`, restart the Pi and look again.
+
+   Let the boot check finish, or it would load its own design over this one, and free the port:
 
    ```bash
    systemctl is-active fpgas-verify       # wait until it no longer says "activating"
