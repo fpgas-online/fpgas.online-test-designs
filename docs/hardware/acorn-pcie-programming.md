@@ -83,8 +83,10 @@ repository.
 **Writing the flash over JTAG has been done once, on a CLE-101.** On 14 October 2026 openFPGALoader wrote both flash slots
 of acorn-hawthorn over the GPIO wiring. Both read back identical, and the card started from its flash afterwards.
 Nobody has tried it on a CLE-215 or CLE-215+, whose FPGA is another part
-([#206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206)). This page recovers a card the way that
-is used on both: JTAG loads a design into volatile SRAM, and that design writes the flash over PCIe.
+([#206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206)). This page recovers a card another way,
+the one used on a CLE-215+: JTAG loads a design into volatile SRAM, and that design writes the flash over PCIe. On a
+CLE-101 on a Raspberry Pi 5 that way does not work: after the load its PCIe endpoint does not come back
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
 
 ### Sqrl's factory firmware
 
@@ -111,7 +113,7 @@ GPIO that supports FPGA updates over PCIe.
 - SPI flash (persistent) is written through our running SoC: `fpgas-acorn-flash` over PCIe (no kernel module; what the fleet uses) or over the P2 UART bridge (`--uart`, slow), or `litepcie_util` with `litepcie.ko` loaded
 - `fpgas-acorn-flash` refuses a card that a kernel driver (`litepcie.ko`) is bound to: the driver owns BAR0 then. Over the P2 UART it refuses while `litepcie.ko` is bound to any device. Unbind the driver first. (`fpgas-verify` instead unbinds the driver for its check and binds it again.)
 - PCIe→Flash requires our LiteX bitstream running (not the factory Sqrl firmware)
-- If the golden bitstream at flash address 0x0 is corrupted, no design with PCIe starts: recovery is the SRAM bootstrap procedure (see below)
+- If the golden bitstream at flash address 0x0 is corrupted, no design with PCIe starts: recovery is the SRAM bootstrap procedure (see below), which does not work on a CLE-101
 
 ## SPI Flash Layout
 
@@ -241,7 +243,11 @@ If the operational bitstream at 0x400000 is corrupted or fails to configure:
 
 ### SRAM Bootstrap Recovery — Golden Bitstream Bad
 
-If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Recovery uses a **two-stage SRAM bootstrap**:
+If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Recovery uses a **two-stage SRAM bootstrap**.
+
+**It does not work on a CLE-101** on a Raspberry Pi 5: PCIe does not come back after step 1
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)). Its flash has to be written over JTAG. That has been done once, and there are no steps for it yet
+([test-designs issue #206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206)).
 
 1. **Load a PCIe-capable bitstream to SRAM via JTAG** (volatile — lost on power cycle):
    ```bash
@@ -274,7 +280,7 @@ If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on bo
 |----------|-----------|----------------|-----------------|------------|
 | Bad operational | Yes | No | Watchdog fallback to golden, reprogram via PCIe | Yes |
 | Bad operational (PCIe broken) | Yes | No | Golden boots, reprogram via PCIe | Yes |
-| Bad golden | No | — | SRAM bootstrap: JTAG→SRAM, then PCIe→Flash | No (manual) |
+| Bad golden | No | — | SRAM bootstrap: JTAG→SRAM, then PCIe→Flash (not on a CLE-101: no tested steps yet) | No (manual) |
 | Bad golden + no JTAG wiring | No | — | **Bricked** — requires physical JTAG reconnection | No |
 
 ## Converting a factory board on a Pi 5 with the Waveshare HAT
@@ -571,6 +577,9 @@ design over JTAG first.
 instead of PCIe. It works, but slowly.
 
 ## Initial Setup (New Board), with `litepcie_util`
+
+**These steps do not work on a CLE-101** on a Raspberry Pi 5: PCIe does not come back after step 2
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
 
 The same SRAM bootstrap with LiteX's own tools, for a host that has
 `litepcie.ko` and `litepcie_util` built:
