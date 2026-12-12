@@ -27,7 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
 
 from litex.build.generic_platform import IOStandard, Pins
 from migen import *
-from pmod_pin_id import UARTTxIdentifier
+from pmod_pin_id import Turns, UARTTxIdentifier
 
 import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
 from designs._shared.build_helpers import board_dir, flow_suffix
@@ -72,26 +72,6 @@ def turn_of(resource_pin):
     """The group (0 or 1) whose turn a shared pin sends in; None for a pin with a wire of its own."""
     connector, index = resource_pin.split(":")
     return SHARED.get((connector, int(index)))
-
-
-class Turns(Module):
-    """`run[g]` is high while it is group g's turn: g 0 for `turn_ms`, nobody for `gap_ms`, g 1 for `turn_ms`,
-    nobody for `gap_ms`, and round again. Time is counted in milliseconds of `ticks_per_ms` clock cycles (a short
-    counter and registered outputs: one long counter compared at the 50 MHz clock missed timing on the iCE40)."""
-
-    def __init__(self, ticks_per_ms, turn_ms, gap_ms):
-        self.run = [Signal(), Signal()]
-        period = 2 * (turn_ms + gap_ms)
-        tick = Signal(max=ticks_per_ms)
-        self.ms = ms = Signal(max=period)
-        each_ms = Signal()
-        self.sync += [
-            each_ms.eq(tick == ticks_per_ms - 2),
-            If(each_ms, tick.eq(0)).Else(tick.eq(tick + 1)),
-            If(each_ms, If(ms == period - 1, ms.eq(0)).Else(ms.eq(ms + 1))),
-            self.run[0].eq(ms < turn_ms),
-            self.run[1].eq((ms >= turn_ms + gap_ms) & (ms < 2 * turn_ms + gap_ms)),
-        ]
 
 
 def build_io_extensions(pin_list):
