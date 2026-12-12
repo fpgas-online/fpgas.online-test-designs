@@ -193,6 +193,16 @@ Note the I2C interface uses LVCMOS18 (1.8V) rather than the 3.3V used by other I
 
 ## Programming
 
+### Over the Pi's header (into SRAM)
+
+On a Raspberry Pi the FPGA can be loaded through the header, with no USB. The design is lost at the next reset, and nothing is written to the flash. It needs fpgas.online's openFPGALoader:
+
+```bash
+sudo openFPGALoader -b fomu_evt_header design.bin
+```
+
+A design without USB leaves foboot off the bus. `sudo fpgas-fomu-debug reset` brings it back.
+
 ### USB DFU (primary method)
 
 The Fomu is programmed via USB using the DFU (Device Firmware Upgrade) protocol. The `dfu-util` tool is used:

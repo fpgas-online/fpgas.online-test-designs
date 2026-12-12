@@ -341,7 +341,7 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
-| `foboot fail: foboot (1209:5bf0) did not appear on USB within 10 s of the reset…` | the iCE40 booted (the `header` test says so) but foboot did not enumerate: look at the Fomu's USB path, and at the OpenVizsla when one is inline. The DFU loads (`uart`) fail with it. When the reason ends `only the foboot from before the reset is still listed`, the Fomu did not leave USB at the reset: check that it sits on the Pi's header and that its reset line (CRESET, GPIO27) reaches it |
+| `foboot fail: foboot (1209:5bf0) did not appear on USB within 10 s of the reset…` | the iCE40 booted (the `header` test says so) but foboot did not enumerate: look at the Fomu's USB path, and at the OpenVizsla when one is inline. The tests loaded over DFU (`uart`, `flash`) are then not run. `header-load` still is: if it passes, the FPGA works and only its USB does not. `foboot-after` fails for the same cause. When the reason ends `only the foboot from before the reset is still listed`, the Fomu did not leave USB at the reset: check that it sits on the Pi's header and that its reset line (CRESET, GPIO27) reaches it |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -357,9 +357,9 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
-| `header-load fail: loading it failed (exit 1)` (Fomu) | openFPGALoader could not load the iCE40 over the Pi's header. Its last lines, under the test, say why: CDONE that did not fall or did not rise, a line another driver holds, or a clock it could not reach. `header` passed before it, so the reset line, CDONE and the flash's lines work: run `sudo fpgas-fomu-debug test header-load` to see the load live |
-| `header-load fail: the test exited 1` (Fomu) | the iCE40 took the design (CDONE rose) and the design did not answer on the UART: look at the header's UART lines (GPIO14 and GPIO15). The `uart` test then fails the same way |
-| `header-load error: … GPIO<n> was left op, not an input` (Fomu) | after the load a line of the header is still driven by the Pi, against the iCE40 and its flash. `sudo pinctrl set <n> ip` frees it. The load itself may have worked: the reason says so when it did not |
+| `header-load fail: loading it failed (exit 1)` (Fomu) | openFPGALoader could not load the iCE40 over the Pi's header. Its last lines, under the test, say why: CDONE that did not fall or did not rise, a line another driver holds, or a clock it could not reach. `exit 124` means it was stopped after 120 s. `header` passed before it, so the reset line, CDONE and the flash's lines work. Run `sudo fpgas-fomu-debug test header-load` to see the load live, then `sudo fpgas-fomu-debug reset` to put foboot back |
+| `header-load fail: the test exited 1` (Fomu) | the iCE40 took the design (CDONE rose), but `test_uart.py` did not get its text back. Read its last lines, under the test. If it could not open `/dev/serial0`, the Pi's UART is the problem. If nothing or garbage came back, suspect the header's UART lines (GPIO14 and GPIO15); the `uart` test then fails the same way |
+| `header-load error: … GPIO<n> was left op, not an input` (Fomu) | after the load the Pi still drives a line of the header, against the iCE40 and its flash. When the load or its test failed too, that reason comes first. The check's next reset normally gives the lines back. To do it by hand, free the bus before the reset line, in this order: `sudo pinctrl set 8,9,10,11,25 ip`, then `sudo pinctrl set 27 ip`. Then `pinctrl get 17` must say `hi` (CDONE: the iCE40 has booted). If it stays `lo`, the Fomu needs a power cycle of the Pi, by the site operator |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
