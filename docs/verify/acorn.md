@@ -13,6 +13,16 @@ The Acorn check ([`suite.py`](../../verify/src/fpgas_online_verify/boards/acorn/
 flash:
 
 * It loads nothing, never writes the flash and never reconfigures the FPGA.
+* On a Raspberry Pi 5 it may first bind the PCIe host bridge to its driver again, once
+  ([`bridge.py`](../../verify/src/fpgas_online_verify/boards/acorn/bridge.py)). A card that misses the kernel's first
+  configuration read after a cold start makes the kernel give the bridge up, and the card is then invisible until the
+  next boot
+  ([fpgas.online-test-designs issue 328: an Acorn that missed the first config read was reported missing](https://github.com/fpgas-online/fpgas.online-test-designs/issues/328)).
+  * It does so only when the kernel log says the bridge's link came up. An empty slot is left alone.
+  * When the log no longer has that line, or cannot be read, it binds nothing and the report says so, even if the Pi
+    has another board and no Acorn. Restart the Pi: the check at boot always has the line.
+  * The report says what was done: as a warning on the board, or in the reason when no board was found.
+  * `--test` does it too. `--identify` and `--label` never do.
 * It runs every test it can, in the order below; a fault in one does not stop the others.
 * Nothing is sent to the BARs of a board whose PCI IDs are not ours.
 * On ours, nothing past the identifier read is sent over BAR0 or the P2 UART unless that identifier is a build

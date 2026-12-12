@@ -67,15 +67,22 @@ ROLES = {
     "render-part": ("#c9ced6", "#8d96a3", "a socket, a slot, a standoff in the render layer"),
     "render-part-edge": ("#15181d", "#e3e6ea", "its outline"),
     "render-muted": ("#c9ced6", "#b4bac3", "a part the view is not about: its outline and its name, grey"),
+    # the Tiny Tapeout FPGA pictures (tt-fpga/picture.py)
+    "board": ("#eef0f3", "#1b1d21", "a board drawn as a diagram: the demo board, the Pmod HAT"),
+    "pad-ground": ("#aab1ba", "#3b4048", "a ground pin of a Pmod connector, and its key"),
+    "pad-power": ("#f6c9c9", "#4a1f1f", "a power pin of a Pmod connector, and its key, edged red"),
+    "shared-ring": ("#1d6fb8", "#6fb3f2", "the ring round a pin whose GPIO another port shares"),
+    "cable-off": ("#8a929c", "#8a929c", "a cable the picture is not about, and its tag"),
+    "caution-fill": ("#fff4d6", "#2e2914", "the gold-edged box of what has not been checked on a board"),
 }
 
 # The wire colours of wiring.toml (light, as written there) and each one's dark counterpart: the same named
 # colour, lighter, so that it shows on the dark sheet and dark words read on a tag of it. A colour that is
 # drawn as ink on the light sheet (ground) is drawn as the dark sheet's ink.
 WIRES = {
-    "#0f766e": "#4fd1c5",  # K2, teal
-    "#b4491f": "#ff9466",  # J2, rust
-    "#6b4aa0": "#c3a6f2",  # J5, purple
+    "#0f766e": "#4fd1c5",  # teal: the Acorn's K2; the Tiny Tapeout board's uo_out
+    "#b4491f": "#ff9466",  # rust: the Acorn's J2; the Tiny Tapeout board's ui_in
+    "#6b4aa0": "#c3a6f2",  # purple: the Acorn's J5; the Tiny Tapeout board's uio
     "#1d6fb8": "#6fb3f2",  # H5, blue
     "#d97706": "#ffb547",  # TDI, amber
     "#2e7d32": "#74c776",  # TDO, green
@@ -115,6 +122,18 @@ def wire(colour):
     return f"@@wire-{colour.lower()[1:]}@@"
 
 
+WASH = re.compile(r"wash(\d{1,3})-([a-z0-9-]+)")
+
+
+def wash(token, percent):
+    """The token for what `token` drawn at `percent` % opacity over the paper looks like: what text drawn on such a
+    translucent fill stands on, for the contrast check (Sheet.rect(opacity=...) records it)."""
+    m = TOKEN.fullmatch(token)
+    if m is None or not 0 < percent <= 100 or percent != int(percent):
+        raise ValueError(f"no wash of {token!r} at {percent} %")
+    return f"@@wash{int(percent)}-{m.group(1)}@@"
+
+
 def value(token, theme):
     """The colour a token stands for on a sheet of `theme`."""
     m = TOKEN.fullmatch(token)
@@ -126,6 +145,11 @@ def value(token, theme):
         if light not in WIRES:
             raise KeyError(f"wire colour {light} has no dark counterpart in palette.WIRES")
         return light if theme == "light" else WIRES[light]
+    washed = WASH.fullmatch(name)
+    if washed:
+        a = int(washed.group(1)) / 100
+        top, paper = rgb(value(f"@@{washed.group(2)}@@", theme)), rgb(value("@@paper@@", theme))
+        return "#" + "".join(f"{round(a * t + (1 - a) * p):02x}" for t, p in zip(top, paper, strict=True))
     if name not in ROLES:
         raise KeyError(f"no colour role {name!r} in palette.ROLES")
     return ROLES[name][THEMES.index(theme)]

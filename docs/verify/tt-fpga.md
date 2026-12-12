@@ -17,9 +17,9 @@ Before the first test, while it holds `/dev/ttyACM0`:
    rpi-hwid). A changed one is an `error`.
 2. It starts the board's SDK (`tt_sdk_start.py`:
    [The firmware on a Tiny Tapeout FPGA demo board](https://docs.fpgas.online/en/latest/boards/tt-fpga/overview/firmware.html)).
-3. It runs `rpi-hwid tinytapeout --json --no-stop-service`. rpi-hwid asks the Tiny Tapeout SDK on the RP2350
-   which microcontroller, chip, demo board and SDK release this is. The answer goes into the board's identity,
-   for rpi-hwid's Tiny Tapeout label ([TT FPGA identity](#tt-fpga-identity),
+3. It runs `rpi-hwid tinytapeout --json --no-stop-service`. rpi-hwid asks the Tiny Tapeout SDK on the
+   demo board which microcontroller, chip, demo board and SDK release this is. The answer goes into the board's
+   identity, for rpi-hwid's Tiny Tapeout label ([TT FPGA identity](#tt-fpga-identity),
    [Tiny Tapeout fields](../identity.md#tiny-tapeout-fields)).
 
 Starting the SDK and asking rpi-hwid (steps 2 and 3) run only when [rpi-hwid](https://github.com/mithro/rpi-hwid) is installed (`python3-rpi-hwid`,
@@ -59,9 +59,11 @@ reports an `error`.
 ## Which Tiny Tapeout board it is
 
 The same demo board carries an FPGA breakout or a Tiny Tapeout chip, and its microcontroller looks the same on
-USB either way (an FPGA board's RP2350 and a chip board's RP2040 both read `2e8a:0005`). So the check never
-guesses: finding the board gives no variant (`fpga-board-found` carries `variant` `-`), and the variant is the
-board's own word, read once the check holds its port ([below](#tt-fpga-identity)) and before any design is
+USB either way. An FPGA board has an RP2350. A chip board has an RP2040 (TT08 and earlier) or an RP2350 (TT09 and
+later, and the TTGF shuttles). Both microcontrollers read `2e8a:0005`.
+
+So the check never guesses: finding the board gives no variant (`fpga-board-found` carries `variant` `-`). The variant
+is the board's own word, read once the check holds its port ([below](#tt-fpga-identity)) and before any design is
 chosen.
 
 | The board says (rpi-hwid's `chip`) | Variant | What the check does |
@@ -214,7 +216,8 @@ is judged on its other tests, and it is reached over USB only.
 * Where the HAT is not known (no device tree, or a `hat` node with no product name), `wiring` runs.
 * **A Pmod HAT whose ID EEPROM the firmware could not read looks like no HAT**, so its ribbons are not tested.
   The `found` entry of the report says what was read (`pi_hat`).
-* The report also has a warning (`wiring not tested: this Pi has no Pmod HAT …`), which the fleet page shows.
+* The report also has a warning (`wiring not tested: this Pi has no Pmod HAT …`). The fleet event carries the
+  reason as `board<i>_not_applicable_wiring` ([the planned-tests fields](fleet.md#the-planned-tests-fields)).
 * On an FPGA board, `--test wiring` runs the pin-ID scan whatever the HAT. A chip board's `wiring` runs only in
   the whole check, so it cannot be asked for by name.
 
@@ -256,31 +259,34 @@ signal reached and should have reached:
 
 How it tests:
 
-* **Our code writes nothing to the board.** The board's RP2040 runs a small command server in its memory, sent
-  over its raw REPL in pieces of under 3 kB, since what is sent must fit in one free block of the little heap the
-  SDK leaves; it never imports or builds the SDK (it needs the SDK's own `tt`, which the check's
-  identification start made). Through the SDK it selects the chip's `tt_um_factory_test` project (on a TT03p5 chip its `tt_um_test`, the same logic), which copies
-  `uio` to `uo_out` while `ui_in[0]` is low, resets it, and confirms that on the board before relying on it. The
-  RP2040 then drives each `ui_in` and `uio` signal in turn while the Pi reads all 21 HAT lines, so a swapped,
-  open or shorted wire each show as that. The `uio` walk reaches `uo_out` through the chip, which tests the
-  `uo_out` ribbon. The RP2040 also sends each signal's name at 1200 baud, and the Pi decodes it on every line, as
-  `wiring` does on the FPGA board.
+* **Our code writes nothing to the board.** The demo board's microcontroller runs a small command server in its
+  memory, sent over its raw REPL in pieces of under 3 kB: each piece must fit in one free block of the little heap
+  the SDK leaves. It never imports or builds the SDK (it needs the SDK's own `tt`, which the check's
+  identification start made). Through the SDK it selects the chip's `tt_um_factory_test` project, which copies
+  `uio` to `uo_out` while `ui_in[0]` is low (a TT03p5 chip's is called `tt_um_test`, with the same logic). It resets the project, and confirms the copying on the board before
+  relying on it. The microcontroller then drives each `ui_in` and `uio` signal in turn while the Pi reads all 21 HAT lines. A swapped,
+  an open and a shorted wire each show as that. The `uio` walk reaches `uo_out` through the chip, which tests the
+  `uo_out` ribbon. The microcontroller also sends each signal's name at 1200 baud. The Pi decodes it on every
+  line, as `wiring` does on the FPGA board.
 * **Only one party drives a net.** A `ui_in` line that something holds (a DIP switch that is on, or a chip output
   a wrong ribbon joins to it) is never driven: it fails the board, named. A factory test that does not confirm
   stops the test before the walks. HAT pins JA2 to JA4 and JB2 to JB4 are the same three Pi GPIOs (10, 9, 11), so
-  `ui_in[1..3]` and `uio[1..3]` share them: while one of a pair is driven, the other is an input. Which port each
-  ribbon is on is found by a second walk in which the Pi pulls each line up in turn and the RP2040 reads which of
-  its pins follows, which the chip's copies do not enter.
-* Only the signal under test is driven; every other one is an input then (only `ui_in[0]` stays low, as the
-  factory test needs), so a short between two wires shows as one following the other, never as two of the
-  RP2040's pins driving against each other. The name round (pin-id) runs only when the walks found no short.
+  `ui_in[1..3]` and `uio[1..3]` share them: while one of a pair is driven, the other is an input. A second
+  walk finds which port each ribbon is on: the Pi pulls each line up in turn, and the microcontroller reads which of
+  its pins follows. The chip's copies do not enter it.
+* Only the signal under test is driven, and every other one is an input then (only `ui_in[0]` stays low, as the
+  factory test needs). So a short between two wires shows as one following the other, never as two of the
+  microcontroller's pins driving against each other. The name round (pin-id) runs only when the walks found no short.
 * `uio[6:7]` are on HAT JB9/JB10, the Pi's GPIO3/2, which carry the Pi's fixed 1.8 kOhm I2C pull-ups: no probe can
-  see past those. They are driven only when the rest of the `uio` ribbon was found in place, the reverse walk
-  reached neither of them, the pull probe found them held high (by the Pi's pull-ups, not a short to ground), and
-  neither followed another `uio` bit's walk (a chip output on its line); and then
-  together, the two switched at the same instant (the RP2040's SIO registers; on an RP2350 they are in two
-  registers, so both are inputs while the level changes), so the chip's copy of either can
-  only agree with them. They send no names.
+  see past those. They are driven only when all of these hold:
+  * the rest of the `uio` ribbon was found in place;
+  * the reverse walk reached neither of them;
+  * the pull probe found them held high (by the Pi's pull-ups, not a short to ground);
+  * neither followed another `uio` bit's walk (a chip output on its line).
+
+  They are then driven together, at one level, so the chip's copy of either can only agree with them. On an RP2040 one register write
+  switches both. On an RP2350 they are in two registers, so both are inputs while the level changes; that drive has
+  no measured run ([#383](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)). The two send no names.
 * Every set of readings must agree the first time: a line that changes while nothing is switching fails the
   test, named (a loose contact), with no retry.
 * On the Pi, for the test only: the serial getty is stopped and SysRq is off (the console's GPIO14/15 are HAT
@@ -312,30 +318,40 @@ How it tests:
   `ui_in[1:3]`. The restore turns it on again, as the board had it. The board as it starts drives those three nets
   from both ends: [#181](https://github.com/fpgas-online/fpgas.online-test-designs/issues/181).
 
-The test is an `error`, not a `fail`, when it could not make its reading, and stops there: the
-board did not answer its raw REPL; the board's SDK is not running (no `tt` object) or could not select
-`tt_um_factory_test`, or fewer than two `uio` bits float or fewer than two `uo_out` bits followed their `uio` bit,
-so `the loopback cannot be confirmed` (a ribbon on another port or turned round, or the chip); the board's microcontroller has too little heap free with the command
-server loaded (`RP2 heap too low: N bytes free …`); the board said a microcontroller the test has no pin map
-for (it is then not run, and no pin is driven); gpiod or `pinctrl` is missing or could not read the HAT
-GPIOs; the test was stopped or reached its own time limit (the Pi is put back first); the test failed in a way it
-does not know (the exception is named); or what it changed on the Pi or the board was not put back (the reason
-says what). It is not run when the `sdk` test failed (`wiring not run: it needs sdk to pass first`): a board on
-an SDK release that is not one for its chip, a TT03p5 board on SDK 1.x for one, cannot select the project. It
-is a `fail` when the readings were not steady (a loose contact?).
+The test is an `error`, not a `fail`, when it could not make its reading, and stops there:
 
-The output's `MEM:` lines say how much of the RP2040's heap was free with the command server loaded, before the
-walks, while each pin-id round sends, and after the test, each after a collection. `MEM:`, `PULLS:`, `CONSOLE:`, `RESTORE:` and `FALLBACK:` are said again just before
-the `WIRING:` line, where the boot report keeps them, and so are the `READINGS:` lines of a fail.
+* the board did not answer its raw REPL;
+* the board's SDK is not running (no `tt` object), or could not select the test project;
+* `the loopback cannot be confirmed`: fewer than two `uio` bits float, or fewer than two `uo_out` bits followed their
+  `uio` bit (a ribbon on another port or turned round, or the chip);
+* the board's microcontroller has too little heap free with the command server loaded (`RP2 heap too low: N bytes
+  free …`);
+* the test has no pin map for the board's microcontroller, or the board is an RP2350 one that is not a TTDBv3. The
+  test is then not run, and no pin is driven;
+* gpiod or `pinctrl` is missing, or could not read the HAT GPIOs;
+* the test was stopped or reached its own time limit (the Pi is put back first);
+* the test failed in a way it does not know (the exception is named);
+* what it changed on the Pi or the board was not put back (the reason says what).
+
+It is not run when the `sdk` test failed (`wiring not run: it needs sdk to pass first`): an SDK release that is not
+one for the board's chip cannot select the project. It is a `fail` when the readings were not steady (a loose
+contact?).
+
+The output's `MEM:` lines say how much of the microcontroller's heap was free, each after a collection: with the
+command server loaded, before the walks, while each pin-id round sends, and after the test. They call it "the RP2's
+heap" on an RP2040 and an RP2350 alike. The boot report keeps the lines just before the `WIRING:` line, so `MEM:`,
+`PULLS:`, `CONSOLE:`, `RESTORE:` and `FALLBACK:` are said again there. So are the `READINGS:` lines of a fail.
 
 ### What the wiring test does not cover
 
 * Four shorts are not seen: JB9 with JB10, JC9 with JC10, JB9 with JC10 and JB10 with JC9. Each joins `uio[6]` and
   `uio[7]`, or their copies, which agree with each other, as the two are driven together. (JB9 with JC9 and JB10
   with JC10 are seen: the line is then held low, not by the Pi's pull-up.)
-* `MIN_HEAP_FREE` (27000 bytes) is a TT07 board's largest drop of free heap, 17424 bytes, plus headroom. A board
-  on another shuttle may need more: its shuttle file is bigger (TT06's is about twice TT07's), so its SDK leaves
-  less heap. Such a board fails loudly (`RP2 heap too low`).
+* The least free heap the test accepts, `MIN_HEAP_FREE`, is 27000 bytes. It comes from one TT07 board, on an RP2040:
+  its largest drop of free heap, 17424 bytes, plus headroom. The same floor is used on an RP2350, where the drop has
+  not been measured ([#383](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)).
+* A board on another shuttle may need more: its shuttle file is bigger (TT06's is about twice TT07's), so its SDK
+  leaves less heap. Such a board fails loudly (`RP2 heap too low`).
 * A short between neighbouring wires is said as one, with where to look, not as which two wires.
 * "The board's files the same before and after" is every file by its hash, and `/boot.log` by its size: the
   board's own `main.py` rewrites it at every start (the identification start), so it is not hashed.
@@ -344,7 +360,7 @@ the `WIRING:` line, where the boot report keeps them, and so are the `READINGS:`
 
 The site makes [rpi-hwid](https://github.com/mithro/rpi-hwid)'s Tiny Tapeout label for a TT board from the
 [Tiny Tapeout fields](../identity.md#tiny-tapeout-fields) in its identity. Only rpi-hwid reads them: it asks the
-Tiny Tapeout SDK on the board's RP2350 over its REPL, which needs the board's port, `/dev/ttyACM0`. Outside the
+Tiny Tapeout SDK on the demo board's microcontroller over its REPL, which needs the board's port, `/dev/ttyACM0`. Outside the
 check, `fpgas-tt.service` holds that port.
 
 So the boot check reads them while it holds the port: with `fpgas-tt.service` stopped (when it was running),

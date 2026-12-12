@@ -4,9 +4,9 @@ runs through tt_test_wrapper.py's bridge, which loads the design too. There is n
 no flash (docs/hardware/tt-fpga.md).
 
 Which Tiny Tapeout board it is, is the board's own word, never a guess (#124). The same demo board carries an
-FPGA breakout or a Tiny Tapeout chip, and its microcontroller looks the same on USB either way (an FPGA board's
-RP2350 and a chip board's RP2040 both read 2e8a:0005). So finding the board gives no variant: it is settled
-once the check holds the board's port, from the `chip` rpi-hwid read there, before any design is chosen:
+FPGA breakout or a Tiny Tapeout chip, and its microcontroller looks the same on USB either way (an RP2040
+and an RP2350 both read 2e8a:0005, and a chip board has one or the other). So finding the board gives no variant: it
+is settled once the check holds the board's port, from the `chip` rpi-hwid read there, before any design is chosen:
 
   chip "fpga"                      tt-fpga: the `sdk` test, then the designs below are loaded and tested
   chip "asic" and a shuttle        tt-asic: the `sdk` test, then the `wiring` test; nothing is loaded
@@ -441,7 +441,7 @@ class TTFPGA(TestBoard):
             "wiring": "the board's microcontroller drives each ui_in and uio line and the Pi reads it on its HAT "
             "pin, bit by bit"
         },
-        None: {"wiring": "the three Pmod ribbons to the Pi's HAT, pin by pin (how depends on the board, not yet said)"},
+        None: {"wiring": "the three Pmod ribbons to the Pi's HAT, pin by pin (how depends on whether it has an FPGA)"},
     }
     # The variant is settled from the board's own word: one not settled would still have had its `sdk` test, and a
     # wiring test whichever board it is.

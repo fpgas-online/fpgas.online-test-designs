@@ -28,7 +28,7 @@ Documentation for the FPGA boards, host infrastructure, and interconnects used i
 | [TT06](https://tinytapeout.com/chips/tt06/) | [live](https://tinytapeout.fpgas.online/board/tt06/) | ×1 | —&nbsp;(+×1) | SKY130 ASIC | PMOD, USB&nbsp;(RP2040) |
 | [TT07](https://tinytapeout.com/chips/tt07/) | [live](https://tinytapeout.fpgas.online/board/tt07/) | ×1 | —&nbsp;(+×1) | SKY130 ASIC | PMOD, USB&nbsp;(RP2040) |
 | [TT08](https://tinytapeout.com/chips/tt08/) | [live](https://tinytapeout.fpgas.online/board/tt08/) | ×1 | —&nbsp;(+×1) | SKY130 ASIC | PMOD, USB&nbsp;(RP2040) |
-| [TT09](https://tinytapeout.com/chips/tt09/) | — | —&nbsp;(+×1) | —&nbsp;(+×1) | SKY130 ASIC | PMOD, USB&nbsp;(RP2040) |
+| [TT09](https://tinytapeout.com/chips/tt09/) | — | —&nbsp;(+×1) | —&nbsp;(+×1) | SKY130 ASIC | PMOD, USB&nbsp;(RP2350) |
 
 Deployment counts: `×N` = deployed, `(+×N)` = pending deployment, `—` = none.
 The Welland TT ASIC and TT FPGA boards are the public boards on
