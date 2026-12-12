@@ -132,6 +132,11 @@ When it fails:
 |---|---|
 | `fail`: `flash fail: the reset back into foboot before it: foboot (1209:5bf0) did not come back on USB…` (Fomu) | `uart`'s design ran, but the reset through the header between the two DFU loads did not bring foboot back, so `flash`'s design was not loaded. Look at the Fomu's USB path, as for `foboot fail` |
 | `fail`: `flash fail: the ID is …, not the ef7018 expected for the Fomu EVT` | the test design read another flash than the EVT's W25Q128JV over the FPGA's own SPI pins, while `header` read `ef7018` over the Pi's: the FPGA's path to its flash is faulty |
+| `uart fail: no BIOS prompt within 30 s: nothing on the UART answers …`, `flash fail: no BIOS prompt within 30 s: …` | the design loaded and does not answer on the UART. If only `flash` says so, look at that design. If `uart` says so too, look at the board's UART wires to the Pi. The Arty's UART and JTAG are in one USB cable, and its design was just loaded through it: there, look for a second USB serial adapter that took the port's name |
+| `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
+| `flash fail: the ID is …: no flash answered; …` | the design runs, and nothing answered it on the flash's pins: the flash is faulty or has no power, or the FPGA's path to it is broken |
+| `flash fail: … the ID read again is …, not …` | two readings a moment apart differ: the path between the FPGA and its flash is unreliable |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -283,7 +288,7 @@ Group on the dashboards: `peripherals`.
 
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
-| Digilent Arty A7 | `a7-35` | the UART test design's BIOS banner arrives and printable text echoes back | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
+| Digilent Arty A7 | `a7-35` | the UART test design answers at its prompt and every printable character echoes back | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
 | Fomu EVT | `evt` | a design loaded over DFU echoes printable text back over the header's UART | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
 | Kosagi NeTV2 | `a7-35`, `a7-100` | printable text sent to the UART test design echoes back over the header's UART | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
 | TT FPGA Demo Board | `tt-fpga` | printable text through the RP2350's bridge to the UART test design echoes back | loads its test design, then runs [`test_uart.py`](../../designs/uart/host/test_uart.py) |
@@ -298,7 +303,10 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
-| `uart fail: echo: … bytes did not come back: 0x… came back as …` | the UART works but loses or changes characters. A wrong baud rate changes most of them; a bad contact a few |
+| `uart fail: no BIOS prompt within 30 s: nothing on the UART answers …`, `flash fail: no BIOS prompt within 30 s: …` | the design loaded and does not answer on the UART. If only `flash` says so, look at that design. If `uart` says so too, look at the board's UART wires to the Pi. The Arty's UART and JTAG are in one USB cable, and its design was just loaded through it: there, look for a second USB serial adapter that took the port's name |
+| `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `uart fail: echo: … bytes did not come back: 0x… came back as …` | the UART works but loses or changes characters. A few wrong ones: a bad contact. Many, each the character before it: one character too many arrived, and every later one is one behind |
+| `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 
@@ -319,7 +327,15 @@ Not for:
 
 When it fails:
 
-Common failures lists no message of this check's own. Under the failed test, the check's summary shows the last lines its test printed, which say what went wrong; `fpgas-<board>-debug test <check>` shows all of them.
+| It says | Meaning, and what to do |
+|---|---|
+| `ethernet fail: no BIOS prompt within 60 s: …` (Arty) | the Ethernet test design loaded and does not answer on the UART: see whether `uart` passed. The network was not tried |
+| `uart fail: the design on the UART is '…', not the …`, `flash fail: the design on the UART is '…', not the …`, `ethernet fail: the design on the UART is '…', not the …` | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
+| `uart error: cannot open …`, `uart error: the UART failed …` (also `flash error: …`, `ethernet error: …`) | the Pi could not use the serial port, or it went away during the test, so nothing is known about the board. Something else may have the port open, or the board's USB cable may be loose |
+| `ethernet fail: no USB Ethernet adapter free for the test …` (Arty) | the test needs a USB Ethernet adapter on the Pi, cabled to the board's RJ45. None is there, or the one there carries the Pi's own network |
+| `ethernet fail: no link on … after 60 s, …` (Arty) | the adapter and the board see no cable between them: check the cable at both ends |
+| `ethernet fail: … no ARP reply from 192.168.1.50 …`, `ethernet fail: … pings answered …` (Arty) | the link is up and the design does not answer, or answers too few pings: the board's Ethernet is faulty. The LiteX BIOS misses some pings on a good board, so the test allows for that |
+| `ethernet error: could not configure …`, `ethernet error: could not run: …` (Arty) | a tool on the Pi failed (`ip`, `arping` or `ping`), so nothing is known about the board's Ethernet |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned test that has no boot-check test yet) are in [common failures](common-failures.md#common-failures).
 

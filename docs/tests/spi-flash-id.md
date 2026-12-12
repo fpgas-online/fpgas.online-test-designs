@@ -8,19 +8,18 @@ Verify that the FPGA can communicate with its SPI configuration flash memory by 
 
 | Board | SPI Flash | Expected JEDEC ID | Status |
 |-------|-----------|-------------------|--------|
-| [Digilent Arty A7](../hardware/arty-a7.md) | Micron/Spansion (board-specific) | To be verified | Active |
-| [Kosagi NeTV2](../hardware/netv2.md) | TBD | To be verified | Active |
-| [Fomu EVT](../hardware/fomu-evt.md) | TBD | To be verified | Active |
+| [Digilent Arty A7](../hardware/arty-a7.md) | differs between board revisions | not fixed | Active |
+| [Kosagi NeTV2](../hardware/netv2.md) | Macronix | `c22017` (not required) | Active |
+| [Fomu EVT](../hardware/fomu-evt.md) | Winbond W25Q128JV | `ef7018` (required) | Active |
 | [Sqrl Acorn CLE-215+](../hardware/acorn.md) | Spansion S25FL256S | 0x010219 | Active |
 | [LiteFury](../hardware/acorn.md) | Spansion S25FL256S | 0x010219 | Active |
 
-**Note:** Exact JEDEC IDs need to be verified against the specific flash chip populated on each physical board, as different board revisions may use different flash vendors.
+**Note:** The test requires a known ID only on the Fomu EVT. On the other boards any ID that a flash can have passes. `--expected-jedec` requires one by hand.
 
 ## Prerequisites
 
 - FPGA programmed with SPI flash test bitstream (LiteX SoC with SPI flash access)
 - UART connection for reading test results
-- Knowledge of the expected JEDEC ID for the board revision under test
 
 ## How It Works
 
@@ -43,15 +42,16 @@ The design's firmware drives the flash's SPI pins itself, one bit at a time.
 
 ### Step 3: Comparison
 
-The host script compares the read JEDEC ID against the expected value for the board's flash chip.
+The host script compares its two readings with each other. On the Fomu EVT, or with `--expected-jedec`, it also compares them with the expected ID.
 
 ## Pass/Fail Criteria
 
 | Criterion | Pass | Fail |
 |-----------|------|------|
-| SPI communication | JEDEC ID command returns valid data (non-zero, non-0xFF) | Returns `0x000000` or `0xFFFFFF` (no device / bus stuck) |
-| Manufacturer ID | Matches expected vendor for the board | Wrong vendor or unknown ID |
-| Device type/capacity | Matches expected flash chip model | Wrong device or unexpected capacity |
+| Design | The SPI flash test design for this board answers | Another design, or nothing |
+| SPI communication | The manufacturer byte is one a flash can have | It is `0x00` or `0xFF` (no device, or the bus is stuck) |
+| Two readings | The same | They differ |
+| Expected ID (Fomu EVT, or `--expected-jedec`) | The ID read is the expected one | Any other |
 
 ### Common Failure Modes
 
@@ -59,8 +59,7 @@ The host script compares the read JEDEC ID against the expected value for the bo
 |---------|-------------|
 | Returns `0xFFFFFF` | SPI bus not connected, flash not powered, or wrong CS pin |
 | Returns `0x000000` | SPI MISO line stuck low, or flash in reset |
-| Wrong manufacturer ID | Different flash chip than expected (check board revision) |
-| Correct manufacturer, wrong capacity | Board revision with different flash size |
+| Not the expected ID | Another flash chip is fitted, or the path to it is unreliable |
 
 ## JEDEC ID Reference
 
@@ -88,17 +87,13 @@ The host script compares the read JEDEC ID against the expected value for the bo
 
 Source: [JEDEC JEP106 manufacturer ID standard](https://www.jedec.org/standards-documents/docs/jep-106ab)
 
-### Expected IDs Per Board (To Be Verified)
+### IDs Read From Each Board
 
-These values must be confirmed against the actual flash chips on each board:
-
-| Board | Expected Vendor | Expected JEDEC ID | Notes |
+| Board | Vendor | JEDEC ID | Notes |
 |-------|----------------|-------------------|-------|
-| Arty A7 | Micron or Spansion | TBD — varies by board revision | Check silkscreen on flash chip |
+| Arty A7 | differs between board revisions | — | The marking on the flash chip names it |
 | NeTV2 | Macronix | `c22017` | Read on the five NeTV2s at welland, 3 October 2026 |
 | Fomu EVT | Winbond (W25Q128JV) | `ef7018` | Read over the Pi's header and by the test design. The test requires it |
-| ULX3S | TBD | TBD | To be determined |
-| ButterStick | TBD | TBD | To be determined |
 
 ## LiteX SPI Flash Details
 

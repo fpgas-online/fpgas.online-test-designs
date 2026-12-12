@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Verify Ethernet connectivity between the FPGA and the network. This test reads the MAC address, confirms ARP responses, and validates ICMP ping — establishing that the FPGA's Ethernet MAC and PHY are functional and the board can participate on the network.
+Verify Ethernet connectivity between the FPGA and the network. This test sends ARP requests and pings to the design, and checks that the replies come from its own MAC address — establishing that the FPGA's Ethernet MAC and PHY are functional and the board can participate on the network.
 
 ## Target Boards
 
