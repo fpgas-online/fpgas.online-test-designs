@@ -31,13 +31,17 @@ is connected.
 | **Micro**-HDMI to HDMI | P10H, output 1 (the micro socket) | J12H, input 1 | `out1:in1` |
 
 1. Get the bitstream for the board's FPGA, which is printed on the chip: XC7A35T or XC7A100T. It is not in the apt
-   packages. From a computer with the [GitHub CLI](https://cli.github.com/), in a clone of this repository:
+   packages. From a computer with the [GitHub CLI](https://cli.github.com/), in a clone of this repository (use your
+   Pi's user name and address in the last line):
 
    ```bash
    run=$(gh run list --workflow hdmi-loopback-build.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
    gh run download "$run" --name hdmi-loopback-netv2-a7-35t        # or hdmi-loopback-netv2-a7-100t
    scp kosagi_netv2.bit designs/hdmi-loopback/host/trace_hdmi_loopback.py pi@<the Pi>:
    ```
+
+   GitHub keeps a build for a limited time. If the first command prints nothing, or the second says the artifact has
+   expired, [build the bitstream yourself](#usage).
 
 2. On the Pi, let the boot check finish, or it would load its own design over this one, and free the serial port:
 
@@ -52,6 +56,9 @@ is connected.
    sudo openFPGALoader --cable libgpiod --pins 27:22:4:17 kosagi_netv2.bit    # Raspberry Pi 3 or 4
    sudo openFPGALoader -c rp1pio --pins 27:22:4:17 kosagi_netv2.bit           # Raspberry Pi 5
    ```
+
+   A Raspberry Pi 5 needs the openFPGALoader of
+   [fpgas.online-fpga-tools](https://github.com/fpgas-online/fpgas.online-fpga-tools): Debian's has no `rp1pio` cable.
 
 4. The first time on a board, look before you judge: `--raw` also prints the text as it arrived.
 
@@ -250,7 +257,6 @@ Source: NeTV2 PVT1 schematic, sheet 05io (`netv2-mainboard/netv2mvp-pvt1.pdf`).
 | Check | Result |
 |-------|--------|
 | Simulation: straight cables, crossed channels, an input with no cable | The scan and the verdict are right |
-| Vivado 2025.2 build for the XC7A35T | It fits and meets timing (12 December 2026) |
 | A NeTV2 with no HDMI cables | Not recorded for this version: an earlier build reported `(none)` on every input in September 2026, and its output was not kept |
 | A NeTV2 with its HDMI outputs cabled to its inputs | **Not tried yet** |
 
