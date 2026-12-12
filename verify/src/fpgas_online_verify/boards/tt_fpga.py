@@ -211,14 +211,15 @@ def tinytapeout_fields(usb_serial, runner=run):
 # (Tim, 2026-11-25: "Upgrade the SDK on all boards to the latest version"), and each named its shuttle on it too:
 # 3.1.1's release builds both shuttle files in (its release.yml, TT_RUNS_SUPPORTED). That list has no ttgf0p3: the
 # TTGF0p3 boards came with their shuttle file on a 3.1.1 that is not the release's .uf2, so the release .uf2 is
-# not put on them. A combination that is not here fails the `sdk` test with what the board said: add its row when
-# a release is known to support it.
+# not put on them. The TTSKY25b board runs the 3.0.7 it came with (its boot check of 2026-11-27); the release.yml
+# of 3.0.7 and of 3.1.1 both build that shuttle file in. A combination that is not here fails the `sdk` test with
+# what the board said: add its row when a release is known to support it.
 SDK_SUPPORTED = (
     ("fpga", (None,), "RP2350", "3.1"),
     ("asic", ("tt03p5",), "RP2040", "1.2"),
     ("asic", ("tt04", "tt05", "tt06", "tt07", "tt08"), "RP2040", "2.0"),
-    ("asic", ("tt09", "ttgf0p2"), "RP2350", "3.0"),
-    ("asic", ("tt09", "ttgf0p2", "ttgf0p3"), "RP2350", "3.1"),
+    ("asic", ("tt09", "ttsky25b", "ttgf0p2"), "RP2350", "3.0"),
+    ("asic", ("tt09", "ttsky25b", "ttgf0p2", "ttgf0p3"), "RP2350", "3.1"),
 )
 # The demo board's microcontroller, as rpi-hwid names it, to tt_pmod_wiring.py's --controller: its pin map and
 # its GPIO registers. The RP2040 boards and the RP2350 board (TTDBv3) put ui_in, uio and uo_out on different
@@ -262,7 +263,7 @@ def sdk_check(variant, facts, found=None):
         return "fail", f"the board's SDK release reads {sdk!r}, which is not a release number", said
     rows = [row for row in SDK_SUPPORTED if row[0] == chip and shuttle in row[1]]
     if not rows:
-        return "fail", f"no SDK release is recorded as supporting {what}: add its row to SDK_SUPPORTED", said
+        return "fail", f"no SDK release is recorded as supporting {what}", said
     if any(row[2] == mcu and row[3] == line for row in rows):
         return "pass", None, [*said, f"SDK {line}.x on an {mcu} supports {what}"]
     wanted = " or ".join(f"SDK {row[3]}.x on an {row[2]}" for row in rows)
