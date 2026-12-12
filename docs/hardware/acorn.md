@@ -178,6 +178,10 @@ P1 is wired to the Pi's SPI0 pins; openFPGALoader bit-bangs JTAG through libgpio
 (about 16 s for a full XC7A200T bitstream). The load goes to SRAM only and is
 lost at power cycle, which is what makes it safe to experiment with.
 
+**On a CLE-101 on a Raspberry Pi 5 its PCIe endpoint does not come back after such a load**
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)). Cutting the Pi's power
+and giving it back starts the card from its flash again.
+
 On a Raspberry Pi 5 with the M.2 HAT (the card is at `0001:01:00.0`; P1's TDI, TDO, TCK, TMS are GPIO 10, 9,
 11, 8, which is `--pins 10:9:11:8`):
 

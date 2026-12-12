@@ -23,7 +23,8 @@ flash:
     has another board and no Acorn. Restart the Pi: the check at boot always has the line.
   * The report says what was done: as a warning on the board, or in the reason when no board was found.
   * `--test` does it too. `--identify` and `--label` never do.
-* It runs every test it can, in the order below; a fault in one does not stop the others.
+* It runs every test it can, in the order below; a fault in one does not stop the others. One thing does: a board
+  that drops off PCIe during the check. The report then says so once, and the tests that were left do not run.
 * Nothing is sent to the BARs of a board whose PCI IDs are not ours.
 * On ours, nothing past the identifier read is sent over BAR0 or the P2 UART unless that identifier is a build
   of the installed release. The CSR addresses then come from that build's `csr.json`; one that puts a CSR the

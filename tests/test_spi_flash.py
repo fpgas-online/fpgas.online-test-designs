@@ -784,6 +784,23 @@ def test_the_command_restores_what_dump_saved(bus, chip, restore, tmp_path, monk
     assert chip.mem[:WHOLE] == factory_dump()
 
 
+def test_a_link_lost_half_way_through_a_dump_is_no_pass_and_leaves_no_file(bus, chip, tmp_path, monkeypatch, capsys):
+    """What is read after that is all ones, as a blank flash is: a dump to restore from later must not end so."""
+    chip.mem[0:WHOLE] = factory_dump()
+    real = sf.Flash.transaction
+
+    def transaction(self, tx, *args):
+        if tx[0] == sf.READ4 and int.from_bytes(bytes(tx[1:5]), "big") >= WHOLE // 2:
+            bus.lost = True
+        return real(self, tx, *args)
+
+    monkeypatch.setattr(sf.Flash, "transaction", transaction)
+    file = tmp_path / "factory.bin"
+    assert _cli(monkeypatch, tmp_path, bus, "dump", str(file)) == 1
+    out = capsys.readouterr().out
+    assert "the flash does not answer" in out and out.endswith("RESULT: FAIL\n") and not file.exists()
+
+
 def test_the_command_says_what_each_slot_held_before_and_holds_after(restore):
     status, out = restore()
     assert status == 0 and out.endswith("RESULT: PASS\n")
@@ -811,7 +828,7 @@ def test_the_after_lines_are_read_from_the_flash(monkeypatch, restore):
 )
 def test_the_command_refuses_before_any_erase_and_says_nothing_changed(chip, restore, given, why):
     status, out = restore(**given)
-    assert status == 1 and why in out and out.endswith("nothing on the card was changed\nRESULT: FAIL\n")
+    assert status == 1 and why in out and out.endswith("this run changed nothing on the card\nRESULT: FAIL\n")
     assert 0x06 not in chip.opcodes
 
 
@@ -855,7 +872,7 @@ STOPPED_LAST = (
 def _says_the_flash_is_incomplete(out, parts):
     assert "THE FLASH IS INCOMPLETE. DO NOT CUT THE POWER." in out and "Run the same command again now" in out
     assert all(f"  {part}\n" in out for part in parts)
-    assert "nothing on the card was changed" not in out and out.endswith("RESULT: FAIL\n")
+    assert "this run changed nothing on the card" not in out and out.endswith("RESULT: FAIL\n")
 
 
 def test_a_program_error_half_way_says_what_state_the_card_is_in(chip, restore):
@@ -887,7 +904,7 @@ def test_a_stop_half_way_says_what_state_the_card_is_in(chip, restore, monkeypat
 def test_a_stop_before_the_first_erase_says_nothing_changed(monkeypatch, restore):
     monkeypatch.setattr(sf, "_print_slots", lambda *args: signal.raise_signal(signal.SIGINT))
     status, out = restore()
-    assert status == 1 and out.endswith("error: stopped by SIGINT\nnothing on the card was changed\nRESULT: FAIL\n")
+    assert status == 1 and out.endswith("error: stopped by SIGINT\nthis run changed nothing on the card\nRESULT: FAIL\n")
 
 
 def test_any_other_error_half_way_says_what_state_the_card_is_in(chip, restore):
@@ -944,7 +961,7 @@ def test_a_link_lost_after_the_restore_is_no_pass_and_no_blank_slot(bus, restore
 def test_a_link_lost_before_the_restore_is_no_blank_slot(bus, restore, monkeypatch):
     _when(monkeypatch, "before", lambda: setattr(bus, "lost", True))
     status, out = restore()
-    assert status == 1 and "\nbefore, " not in out and out.endswith("nothing on the card was changed\nRESULT: FAIL\n")
+    assert status == 1 and "\nbefore, " not in out and out.endswith("this run changed nothing on the card\nRESULT: FAIL\n")
 
 
 def test_a_port_that_fails_before_the_first_erase_is_a_plain_failure(chip, restore, monkeypatch):
@@ -954,7 +971,7 @@ def test_a_port_that_fails_before_the_first_erase_is_a_plain_failure(chip, resto
     monkeypatch.setattr(sf.Flash, "_replace", fail)
     status, out = restore()
     assert status == 1 and chip.erases == []
-    assert out.endswith("error: the UART port is gone\nnothing on the card was changed\nRESULT: FAIL\n")
+    assert out.endswith("error: the UART port is gone\nthis run changed nothing on the card\nRESULT: FAIL\n")
 
 
 def test_a_stop_after_the_restore_says_that_it_is_complete(chip, restore, monkeypatch):
@@ -983,7 +1000,7 @@ def test_a_stop_between_two_parts_says_what_state_the_card_is_in(restore, monkey
         names = ("after the slots (0x40000)", "operational slot (0x20000)", "golden slot (0x0)")
         _says_the_flash_is_incomplete(out, [f"{n}: {s}" for n, s in zip(names, states, strict=True)])
     else:
-        assert "nothing on the card was changed" in out and "INCOMPLETE" not in out
+        assert "this run changed nothing on the card" in out and "INCOMPLETE" not in out
 
 
 def test_a_file_that_is_not_there_is_a_plain_failure(monkeypatch, tmp_path, bus, capsys):

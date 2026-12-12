@@ -17,7 +17,8 @@ Reconfiguring the FPGA over JTAG while its endpoint is enumerated is a PCIe
 surprise removal. The Pi 5's BCM2712 root complex does not survive it: the
 host dies outright ("Connection closed by remote host", the Pi reboots). With
 the endpoint removed first, the load completes cleanly and the host is
-unaffected.
+unaffected. On a CLE-101 the endpoint then does not come back with the rescan
+([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
 
 ```bash
 echo 1 | sudo tee /sys/bus/pci/devices/0001:01:00.0/remove   # before openFPGALoader
@@ -364,6 +365,20 @@ varies (11 to 15). The boot check makes `/dev/gpiochip0` a symlink to it
 or another chip, run `fpgas-acorn-verify` once, or link it by hand to the
 chip `gpiodetect` lists as `pinctrl-rp1`.
 
+**If `lspci` showed no card before this step** (the flash is blank or half-written, so no design started), the rescan
+finds nothing: without a link at boot the kernel gives up the whole PCIe slot, and there is no bus left to scan. Bind the
+slot again now that a design runs:
+
+```bash
+ls -l /sys/bus/platform/devices/1000110000.pcie/driver      # "No such file": the slot was given up
+echo 1000110000.pcie | sudo tee /sys/bus/platform/drivers/brcm-pcie/bind
+lspci -nn -s 0001:01:00.0                                    # expect 10ee:7021, subsystem 1e24:021f
+```
+
+This brought back cards whose design ran at boot
+([test-designs issue #328](https://github.com/fpgas-online/fpgas.online-test-designs/issues/328)). It has not been tried
+after a load into a card with an empty flash. If the card stays away, leave the power on and ask.
+
 From here until step 4, **the board must not lose power**. The SoC is only in
 SRAM, and step 3 changes the flash.
 
@@ -468,6 +483,10 @@ This has been tested against a simulated flash. It has not yet been run on a car
 restore again. On a CLE-101 that does not work: after the load its PCIe endpoint does not come back
 ([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
 
+**Do not restore a card on a Compute Blade** either: the way back needs the same load, and after one there the card did
+not come back and the blade restarted for two hours
+([test-designs issue #213](https://github.com/fpgas-online/fpgas.online-test-designs/issues/213)).
+
 You need the owner's word for this card, the dump, and the sha256 noted when the dump was made.
 
 **1. Check the card and its JTAG.** On the Pi:
@@ -527,19 +546,20 @@ lspci -Dnn | grep -E '1e24|10ee'
 | `1e24:021f` | Sqrl's factory design on a CLE-215+ |
 | `10ee:7011` | Xilinx's XDMA sample design, which some cards came with |
 | `10ee:7021` | still our design: the power was not cut, or this is another card |
-| none | no design started: load our design over JTAG (step 1 of the conversion above) and restore again |
+| none | no design started: load our design over JTAG (step 1 of the conversion above, with its part on a card that `lspci` does not show) and restore again |
 
 #### If it stops half-way
 
-The command ends with `RESULT: FAIL`. If it says `nothing on the card was changed`, the flash is as it was: put right
-what the `error:` line says. If it says `THE FLASH IS INCOMPLETE`, **leave the power on**. Our design still runs in the
+The command ends with `RESULT: FAIL`. If it says `this run changed nothing on the card`, the flash is as it was before
+this run: put right what the `error:` line says. If an earlier run stopped half-way, the flash is still incomplete: leave
+the power on, and run the command again. If it says `THE FLASH IS INCOMPLETE`, **leave the power on**. Our design still runs in the
 FPGA, and it is what writes the flash. Run the same command again; it starts from the beginning. Do the same if your
 ssh connection dropped.
 
 If it says `The restore itself is complete`, it is, whatever the `error:` line says: go on with step 4.
 
 Otherwise, if it says `the flash does not answer`, or the card is gone from `lspci`, load our design over JTAG (step 1 of
-the conversion above), then run the same command again.
+the conversion above, with its part on a card that `lspci` does not show), then run the same command again.
 
 **If it fails again**, keep the power on and put our own two images back instead: step 3 of the conversion above, without
 its `BACKUP_SHA256` lines. If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
@@ -557,7 +577,7 @@ order, and reads each part back before it erases the next:
 | golden slot (`0x0`) | nothing, and only JTAG reaches the card; or, with a factory dump of a CLE-215+, perhaps already the factory design, because its first page jumps to `0x680000`. The golden slot is then still incomplete: load our design over JTAG and restore again, even if the card shows its factory ID |
 
 If `lspci` shows `10ee:7021`, our design is running: copy the dump to the Pi again and restore again. If not, load our
-design over JTAG first.
+design over JTAG first: step 1 of the conversion above, with its part on a card that `lspci` does not show.
 
 ### On a Compute Blade
 

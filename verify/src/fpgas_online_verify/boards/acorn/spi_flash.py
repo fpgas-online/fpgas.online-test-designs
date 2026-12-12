@@ -678,7 +678,8 @@ needs --i-know-this-writes-golden). Its --idcode is the FPGA's JTAG IDCODE:
 
 restore replaces the whole flash, our golden and operational images both: at
 its next power-on the card starts the design in the dump. If the card then
-does not start, JTAG is the only way back. --sha256 is the dump's, noted when
+does not start, JTAG is the only way back, and on a CLE-101 that way does not
+work yet: do not restore one. --sha256 is the dump's, noted when
 it was made. Do not cut the power while it runs. If it fails or is stopped,
 run it again before the card loses power.
 
@@ -737,7 +738,7 @@ def _run(args, flash):
             print(json.dumps(info, indent=1))
         elif args.command == "dump":
             start = time.monotonic()
-            data = flash.read(0, info["size_bytes"])
+            data = flash.read_checked(0, info["size_bytes"])
             with open(args.file, "wb") as f:
                 f.write(data)
             print(f"{len(data)} bytes in {time.monotonic() - start:.0f} s, sha256 {hashlib.sha256(data).hexdigest()}")
@@ -774,7 +775,7 @@ def _run(args, flash):
     except (FlashError, Stopped, OSError) as e:  # OSError: the UART port, or a file that cannot be written
         print(f"error: {e}")
         if args.command == "restore" and not flash.changed:
-            print("nothing on the card was changed")
+            print("this run changed nothing on the card")
         if flash.restored:
             print("The restore itself is complete: every part was written and read back. Only the last look at the")
             print("slots was cut short. The card starts this design the next time its power goes off and on.")
