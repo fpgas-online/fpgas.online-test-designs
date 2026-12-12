@@ -251,13 +251,13 @@ def restore_order(size):
 
 def half_way(parts, failed):
     """What a restore that stopped in parts[failed] leaves behind, and what to do now."""
-    lines = ["THE FLASH IS INCOMPLETE. DO NOT CUT THE POWER."]
+    lines = ["THE FLASH IS INCOMPLETE. DO NOT CUT THE POWER OR RESTART THE PI."]
     for i, (name, start, _end) in enumerate(parts):
         state = "the dump's, checked" if i < failed else "incomplete" if i == failed else "not touched by this run"
         lines.append(f"  {name} ({start:#x}): {state}")
     return "\n".join([
         *lines,
-        "Run the same command again now: it starts from the beginning. If it fails again, leave the power on",
+        "Run the same command again now: it starts from the beginning. If it fails again, leave the Pi running",
         'and follow "If it fails again" in docs/hardware/acorn-pcie-programming.md of fpgas.online-test-designs.',
     ])  # fmt: skip
 
@@ -680,8 +680,8 @@ restore replaces the whole flash, our golden and operational images both: at
 its next power-on the card starts the design in the dump. If the card then
 does not start, JTAG is the only way back, and on a CLE-101 that way does not
 work yet: do not restore one. --sha256 is the dump's, noted when
-it was made. Do not cut the power while it runs. If it fails or is stopped,
-run it again before the card loses power.
+it was made. Do not cut the power or restart the Pi while it runs: both lose
+the design that writes the flash. If it fails or is stopped, run it again at once.
 
 examples:
   sudo %(prog)s id
@@ -757,7 +757,7 @@ def _run(args, flash):
                 check_whole_flash_dump(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash)
                 _check_card_idcode(flash.bus, args.idcode)
                 _print_slots("before", flash.read_checked)
-                print("replacing the whole flash: do not cut the power", flush=True)
+                print("replacing the whole flash: do not cut the power or restart the Pi", flush=True)
                 flash.restore(data, size, args.idcode, args.i_know_this_replaces_the_whole_flash, _restore_progress)
                 print(f"restored and verified {size} bytes, sha256 {digest}", flush=True)
                 _print_slots("after", flash.read_checked)

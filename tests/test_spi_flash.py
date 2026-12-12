@@ -881,7 +881,8 @@ STOPPED_LAST = (
 
 
 def _says_the_flash_is_incomplete(out, parts):
-    assert "THE FLASH IS INCOMPLETE. DO NOT CUT THE POWER." in out and "Run the same command again now" in out
+    assert "THE FLASH IS INCOMPLETE. DO NOT CUT THE POWER OR RESTART THE PI." in out
+    assert "Run the same command again now" in out
     assert all(f"  {part}\n" in out for part in parts)
     assert "this run changed nothing on the card" not in out and out.endswith("RESULT: FAIL\n")
 

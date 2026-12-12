@@ -202,8 +202,8 @@ restore replaces the whole flash, our golden and operational images both: at
 its next power-on the card starts the design in the dump. If the card then
 does not start, JTAG is the only way back, and on a CLE-101 that way does not
 work yet: do not restore one. --sha256 is the dump's, noted when
-it was made. Do not cut the power while it runs. If it fails or is stopped,
-run it again before the card loses power.
+it was made. Do not cut the power or restart the Pi while it runs: both lose
+the design that writes the flash. If it fails or is stopped, run it again at once.
 
 examples:
   sudo fpgas-acorn-flash id

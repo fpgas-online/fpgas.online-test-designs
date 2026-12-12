@@ -282,7 +282,7 @@ If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on bo
 
 5. **Power cycle** the board. The FPGA boots from the new golden image in flash, chain-loads operational, and PCIe comes up persistently.
 
-**Critical**: Between steps 1 and 5, the board **must not lose power**. The SRAM-loaded bitstream is volatile — if power is lost before step 3 completes, the flash still has the corrupted golden image and you must restart from step 1.
+**Critical**: Between steps 1 and 5, the board **must not lose power, and the Pi must not restart**: a restart of the Pi restarts the card. The SRAM-loaded bitstream is volatile — if it is lost before step 3 completes, the flash still has the corrupted golden image and you must restart from step 1.
 
 ### Recovery Summary
 
@@ -388,7 +388,7 @@ This brought back one card, twice, whose design ran at boot
 ([test-designs issue #328](https://github.com/fpgas-online/fpgas.online-test-designs/issues/328)). It has not been tried
 after a load into a card with an empty flash. If the card stays away, leave the power on and ask.
 
-From here until step 4, **the board must not lose power**. The SoC is only in
+From here until step 4, **the board must not lose power and the Pi must not restart**: both lose the design. The SoC is only in
 SRAM, and step 3 changes the flash.
 
 **2. Back up the whole flash, and copy it off the Pi.**
@@ -451,11 +451,11 @@ and the two `verify` commands check both slots again at the end.
 
 If `write` refuses with "the flash's QUAD bit is clear", stop and ask. The
 images load from flash in x4 mode, and this tool cannot set that bit. Nothing
-has been written, and the board keeps the SRAM-loaded SoC until it loses power.
+has been written, and the board keeps the SRAM-loaded SoC until it loses power or the Pi restarts.
 
 **4. Make the FPGA load from flash, then reboot the Pi.** Do not rely on
-the reboot alone: it restarted the card every time it was measured, but not
-whether the FPGA then loads from flash ([test-designs issue #268](https://github.com/fpgas-online/fpgas.online-test-designs/issues/268)).
+the reboot alone. It restarted the card every time it was measured ([test-designs issue #268](https://github.com/fpgas-online/fpgas.online-test-designs/issues/268)),
+but only once was it seen that the FPGA then loaded from flash ([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)).
 A JTAG reset makes it reload from flash (a PoE cycle of the port does the same):
 
 ```bash
@@ -531,7 +531,8 @@ sudo fpgas-acorn-flash restore /home/pi/factory.bin --sha256 "$SHA256" --idcode 
 
 `0x03636093` is a CLE-215 or CLE-215+.
 
-**Do not cut the power until it has ended with `RESULT: PASS`.** Nobody has timed a restore. Our estimate is ten minutes: writing
+**Do not cut the power or restart the Pi until it has ended with `RESULT: PASS`.** Both lose the design that writes the
+flash. A Pi of the fleet also restarts by itself when its root is updated: do not start when an update is due. Nobody has timed a restore. Our estimate is ten minutes: writing
 and checking our own two images, 4.3 MB, took about a minute and a half on each of two cards (4 October 2026), and a
 restore erases and reads back all 32 MiB and writes about 6 to 10 MB for a factory dump. It prints its progress all
 the way.
@@ -545,8 +546,8 @@ Before it erases anything, the command refuses:
   card, it says that `--idcode` was not checked;
 - a flash with a block-protect bit set or the QUAD bit clear. This tool cannot change either: stop and ask.
 
-**4. Start the old design, and check.** Cut the Pi's power and put it back. Do not only restart the Pi: whether the FPGA then
-loads from flash is not settled ([test-designs issue #268](https://github.com/fpgas-online/fpgas.online-test-designs/issues/268)). Then:
+**4. Start the old design, and check.** Cut the Pi's power and put it back. Do not rely on a restart of the Pi: only once was
+it seen that the FPGA then loaded from flash ([test-designs issue #329](https://github.com/fpgas-online/fpgas.online-test-designs/issues/329)). Then:
 
 ```bash
 lspci -Dnn | grep -E '1e24|10ee'
@@ -563,7 +564,7 @@ lspci -Dnn | grep -E '1e24|10ee'
 
 The command ends with `RESULT: FAIL`. If it says `this run changed nothing on the card`, the flash is as it was before
 this run: put right what the `error:` line says. If an earlier run stopped half-way, the flash is still incomplete: leave
-the power on, and run the command again. If it says `THE FLASH IS INCOMPLETE`, **leave the power on**. Our design still runs in the
+the power on, and run the command again. If it says `THE FLASH IS INCOMPLETE`, **leave the power on and do not restart the Pi**. Our design still runs in the
 FPGA, and it is what writes the flash. Run the same command again; it starts from the beginning. Do the same if your
 ssh connection dropped.
 
@@ -572,7 +573,7 @@ If it says `The restore itself is complete`, it is, whatever the `error:` line s
 Otherwise, if it says `the flash does not answer`, or the card is gone from `lspci`, load our design over JTAG (step 1 of
 the conversion above, with its part on a card that `lspci` does not show), then run the same command again.
 
-**If it fails again**, keep the power on and put our own two images back instead: step 3 of the conversion above, without
+**If it fails again**, keep the Pi running and put our own two images back instead: step 3 of the conversion above, without
 its `BACKUP_SHA256` lines. If both `write` commands end with `RESULT: PASS`, the card starts our design again, and the
 restore can wait. If that step prints nothing, or `the flash does not answer`, our design is not running or its PCIe link
 is lost: load it over JTAG first (step 1 of the conversion), then repeat. If the writes still fail, leave the power on and
