@@ -18,7 +18,7 @@ import json
 import subprocess
 
 from . import bitstreams, identify, runner
-from .core import Problem, hold_lock, pci_devices, usb_devices
+from .core import Problem, hold_lock, pci_devices, sigterm_exits, usb_devices
 from .core import run as run_command
 from .testbench import TestBoard
 
@@ -200,7 +200,7 @@ def run(board, args):
     func = commands(board)[args.command][0]
     try:
         if args.command in ("program", "test", "reset"):
-            with hold_lock(board.lock, board.title):
+            with sigterm_exits(), hold_lock(board.lock, board.title):  # stopped: what it changed is put back
                 rc = func(board, host, args)
             if getattr(args, "loaded", False) and getattr(board, "by_name_note", ""):
                 print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)

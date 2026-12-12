@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import signal
 import struct
 import sys
 from unittest import mock
@@ -1844,6 +1845,41 @@ def test_a_line_the_pi_would_not_let_go_of_stops_the_load(monkeypatch, tmp_path,
     live = lambda argv: ran.append(argv[0]) or (1 if argv[0] == "pinctrl" else 0)  # noqa: E731
     assert _fomu_pin_test(monkeypatch, tmp_path, live) == 1
     assert "openFPGALoader" not in ran and "could not be set to inputs" in capsys.readouterr().out
+
+
+def test_a_netv2_load_stopped_by_sigterm_puts_the_jtag_pins_back():
+    """systemd stops the check while openocd drives the lines: they must not stay driven (#393)."""
+    calls = []
+
+    def runner(argv, timeout):
+        calls.append([str(a) for a in argv])
+        if argv[0] == "openocd":
+            os.kill(os.getpid(), signal.SIGTERM)
+        return 0, "".join(f"{pin}: ip    -- | lo // GPIO{pin} = input\n" for pin in netv2.JTAG_GPIOS)
+
+    with pytest.raises(core.Terminated), core.sigterm_exits():
+        NETV2.over_jtag(runner, ["openocd", "-c", "init"], 60, load=True)
+    after = calls[[c[0] for c in calls].index("openocd") + 1:]
+    assert {c[2] for c in after if c[:2] == ["pinctrl", "set"]} == {str(pin) for pin in netv2.JTAG_GPIOS}
+
+
+def test_a_debug_command_stopped_by_sigterm_leaves_through_every_finally(monkeypatch):
+    done = []
+
+    def slow(board, host, args):
+        try:
+            os.kill(os.getpid(), signal.SIGTERM)
+            raise AssertionError("SIGTERM did not stop the command")
+        finally:
+            done.append("put back")
+
+    monkeypatch.setattr(ARTY, "facts", lambda port=None: _host(ARTY))
+    monkeypatch.setattr(debug, "hold_lock", lambda *a: _Nothing())
+    monkeypatch.setattr(debug, "commands", lambda board: {"program": (slow, "", True)})
+    before = signal.getsignal(signal.SIGTERM)
+    with pytest.raises(SystemExit) as stopped:
+        debug.run(ARTY, cli.argparse.Namespace(command="program", port=None))
+    assert stopped.value.code == 143 and done == ["put back"] and signal.getsignal(signal.SIGTERM) == before
 
 
 def test_debug_check_finds_a_damaged_bitstream(tmp_path, capsys):

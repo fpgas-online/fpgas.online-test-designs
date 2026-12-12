@@ -9,6 +9,7 @@ import fcntl
 import os
 import pathlib
 import re
+import signal
 import struct
 import subprocess
 import sys
@@ -38,6 +39,31 @@ class Problem(Exception):
     def __init__(self, result, reason, **seen):
         super().__init__(reason)
         self.result, self.reason, self.seen = result, reason, seen
+
+
+class Terminated(SystemExit):
+    """SIGTERM arrived (sigterm_exits). Not an Exception, so nothing that reports a crash takes it for one."""
+
+
+def _terminated(signum, frame):
+    """Leave through every finally, so pins, locks, services and the PCI COMMAND register are put back. A second
+    SIGTERM is ignored meanwhile, so it cannot cut the putting back short."""
+    signal.signal(signal.SIGTERM, signal.SIG_IGN)
+    raise Terminated(128 + signum)
+
+
+@contextlib.contextmanager
+def sigterm_exits():
+    """Make SIGTERM raise Terminated (exit status 143) for the duration; the previous handler is put back after."""
+    try:
+        previous = signal.signal(signal.SIGTERM, _terminated)
+    except ValueError:  # not the main thread: signals are not ours to handle
+        yield
+        return
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
 
 
 def worst(results, default="pass"):

@@ -11,8 +11,7 @@ pinctrl before the scan and put back after it (an output as an input: openocd an
 driven); without pinctrl to do that, the scan is not run.
 
 Every load and every read over this JTAG has its pins put back the same way (TestBoard.over_jtag), so a check
-that ends by itself leaves none of them driven. One that is stopped during a load (`systemctl stop`) does not put
-them back.
+leaves none of them driven, also one that is stopped during a load (`systemctl stop`).
 
 The device DNA is read with `openFPGALoader --read-dna` on the same pins (rp1pio on a Pi 5, libgpiod on a Pi 3/4,
 as the flash readback), its pins put back the same way.
