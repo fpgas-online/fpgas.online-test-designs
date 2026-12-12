@@ -129,10 +129,26 @@ def debug_tools(boards, usb):
 
 
 def recovered(boards, mode):
-    """{board name: what it did so that a board hidden from the Pi can be found} (Board.recover), for the board
-    the host is set up for, or with `auto` every installed one; only those that did something."""
-    chosen = [b for b in boards.values() if mode in (config.AUTO, b.name, b.slug)]
-    return {b.name: said for b in chosen if (said := b.recover())}
+    """{board name: what it did about a board hidden from the Pi} (Board.recover), for the board
+    the host is set up for, or with `auto` every installed one; only those with something to say. One that crashes
+    says that, and the search for every board goes on."""
+    out = {}
+    for b in boards.values():
+        if mode not in (config.AUTO, b.name, b.slug):
+            continue
+        try:
+            said = b.recover()
+        except Exception as e:
+            said = [f"looking for what hides the {b.title} from the Pi crashed: {type(e).__name__}: {e}"]
+        if said:
+            out[b.name] = said
+    return out
+
+
+def unsaid(report):
+    """The sentences in `recovery` that neither the reason nor a board's warnings carry already."""
+    told = [report.get("reason", ""), *(w for b in report["boards"] for w in b.get("warnings", []))]
+    return [s for s in report.get("recovery", []) if not any(s in t for t in told)]
 
 
 def _keys(targets):
@@ -237,7 +253,7 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
         try:
             revived = recovered(boards, report["mode"])
             if revived:
-                report["recovered"] = [s for said in revived.values() for s in said]
+                report["recovery"] = [s for said in revived.values() for s in said]
             usb = usb_devices() if usb is None else usb
             pci = pci_devices() if pci is None else pci
             tools = debug_tools(boards, usb)
@@ -253,7 +269,7 @@ def verify(options, boards=None, usb=None, pci=None, mode=None):
         # missing: no board is there, so none is wired to GPIO2/3 (bar the one the host is set up for)
         _pi_identified(report, options, event, boards, [], None if p.result == "missing" else p.reason)
         if p.result == "missing":  # a debug tool on USB is named, so it is not read as the board; nothing is recorded
-            report["reason"] = "; ".join([p.reason, *report.get("recovered", []), *report.get("usb_debug_tools", [])])
+            report["reason"] = "; ".join([p.reason, *report.get("recovery", []), *report.get("usb_debug_tools", [])])
             event("fpga-no-board", {"reason": report["reason"]})
             report["state"] = compare_state(report, [], [], False, options.get("state", state.STATE))
         return report
@@ -378,6 +394,8 @@ def details(report):
     out = {"result": report["result"], "mode": report.get("mode", "-")}
     if "reason" in report:
         out["reason"] = report["reason"]
+    if unsaid(report):
+        out["recovery"] = "; ".join(unsaid(report))
     for i, b in enumerate(report["boards"]):
         # three words (the site reads them so); another board's title is in the reason
         name, variant = conclusion.shown(b)
@@ -439,8 +457,7 @@ def summary(report, kept_in=None):
         pub = report["publish"]
         by = f"`{config.PUBLISH} = {'on' if pub['on'] else 'off'}` in {pub.get('configured_by')}"
         lines.append(f"  published to the fleet: {by}" if pub["on"] else f"  not published: {pub.get('why') or by}")
-    told = [report.get("reason", ""), *(w for b in report["boards"] for w in b.get("warnings", []))]
-    lines += [f"  {s}" for s in report.get("recovered", []) if not any(s in t for t in told)]
+    lines += [f"  {s}" for s in unsaid(report)]
     pi = report.get("pi")
     if pi:
         if "reader_error" in pi:

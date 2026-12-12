@@ -59,7 +59,8 @@ class Board:
 
     def recover(self):
         """Before the check looks for boards: put right what hides one of this kind from the Pi, and return a
-        sentence for each thing done ([] for nothing). Only the whole check calls it, never --identify."""
+        sentence for each thing done or left undone ([] for nothing). The check calls it, with --test too; what
+        only identifies (--identify, --label) never does."""
         return []
 
     def spot(self, host, usb, pci):
