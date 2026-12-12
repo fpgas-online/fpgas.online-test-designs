@@ -1782,11 +1782,12 @@ class _Parsed(Exception):
 
 @pytest.mark.parametrize(("board", "test"), [
     pytest.param(b, name, id=f"{b.name}-{name}") for b in (ARTY, NETV2, FOMU, TT)
-    for name, t in b.tests.items() if "script" in t
+    for name, t in (*b.tests.items(), *((f"script_tests/{n}", t) for n, t in b.script_tests.items())) if "script" in t
 ])  # fmt: skip
 def test_every_test_is_given_only_arguments_its_script_takes(board, test, monkeypatch):
     """An argument the script does not know ends it before it tests anything, and the board fails for it."""
-    t = board.tests[test]
+    kind, _, name = test.rpartition("/")
+    t = getattr(board, kind or "tests")[name]
     root = pathlib.Path(__file__).parents[1]
     found = [p for top in ("designs", "verify/src", "packaging") for p in (root / top).rglob(t["script"])]
     assert len(found) == 1, f"{t['script']}: {found}"
@@ -1803,7 +1804,7 @@ def test_every_test_is_given_only_arguments_its_script_takes(board, test, monkey
         raise _Parsed
 
     monkeypatch.setattr(cli.argparse.ArgumentParser, "parse_args", parse_then_stop)
-    monkeypatch.setattr("sys.argv", [t["script"], *(a.format(port="/dev/x") for a in t.get("args", []))])
+    monkeypatch.setattr("sys.argv", [t["script"], *(a.format(port="/dev/x", controller="rp2350") for a in t["args"])])
     with pytest.raises(_Parsed):
         script.main()
 
