@@ -131,6 +131,21 @@ def test_the_target_elaborates_and_each_driven_ball_sends_its_own_name(board, va
     assert sorted(label for _b, label in e.sent) == sorted(label for _r, label in e.pin_list)
 
 
+@pytest.mark.parametrize("toolchain", SEVEN_SERIES)
+def test_each_arty_pad_is_driven_only_while_its_sender_sends_and_the_sender_waits_for_its_pmod_s_turn(toolchain):
+    """Read from the design as it is built: what keeps two Arty outputs off one wire (#272)."""
+    _platform, pin_list, module = _target("arty").design(toolchain=toolchain)
+    fragment = module.get_fragment()
+    tristates = {id(s.o): s for s in fragment.specials if type(s).__name__ == "Tristate"}
+    assigned = {id(a.l): a.r for a in fragment.comb if type(a).__name__ == "_Assign"}
+    senders = {tx.label: tx for tx in _senders(module)}
+    assert len(tristates) == len(senders) == len(pin_list) == 32
+    for i, (_resource, label) in enumerate(pin_list):
+        tx = senders[label]
+        assert assigned[id(tristates[id(tx.pin)].oe)] is tx.sending, label
+        assert tx.run is module.turns.run[i // 8], label
+
+
 def _connector_balls(platform, connectors):
     table = platform.constraint_manager.connector_manager.connector_table
     return [ball for name in connectors for ball in table[name]]
@@ -164,8 +179,8 @@ def test_the_host_scanner_s_map_names_only_balls_the_design_sends(board):
     sent = {label.removesuffix("\r\n") for _balls, label in _elaborate(board, *TARGETS[board][0]).sent}
     mapped = [ball for _gpio, ball, _label in HOST.BOARDS[board]["pins"]]
     assert set(mapped) <= sent, sorted(set(mapped) - sent)
-    if "untested" not in HOST.BOARDS[board]:  # a map that leaves nothing out checks every ball the design sends
-        assert set(mapped) == sent, sorted(sent - set(mapped))
+    # and it checks every ball the design sends, but those it says no cable reaches
+    assert sent - set(mapped) == set(HOST.BOARDS[board].get("not_cabled", ()))
 
 
 def test_the_scanner_s_table_of_every_arty_pmod_ball_is_the_platform_s():

@@ -222,7 +222,7 @@ This is how the Arty A7 mapping was verified in the fpgas.online infrastructure:
 
 ## Limitations
 
-- **Shared GPIOs**: The PMOD HAT shares GPIO9/10/11 between ports JA and JB (SPI bus). When cables are connected to both Arty JA and JB, these GPIOs see bus contention and will read the stronger driver's signal (typically JB wins). Pins 2-4 of JA cannot be independently verified while JB is also connected.
+- **Shared GPIOs**: The PMOD HAT shares GPIO9/10/11 between ports JA and JB (SPI bus). With cables on both Arty JA and JB, two FPGA pins end on each of these GPIOs. The design's Pmods send in turns, so the scan hears both names there and checks both wires. The scans recorded on this page were made with an older design that sent on both at once: they read whichever driver was stronger, typically JB's.
 
 - **I2C EEPROM GPIOs**: GPIO0 and GPIO1 on the RPi are used for the HAT's I2C EEPROM and are not routed to any PMOD port. They will always show "no signal".
 

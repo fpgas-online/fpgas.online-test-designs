@@ -184,7 +184,7 @@ Verified using the `pmod-pin-id` design which transmits each FPGA pin's ball nam
 | 9       | GPIO20   | A18              | A18                | yes   |
 | 10      | GPIO18   | K16              | K16                | yes   |
 
-(\*) Pins 2-4 share GPIOs with JB pins 2-4. The scan reads Arty JB's pins (E16, D15, C15) because both cables drive the same GPIO lines. Arty JA pins 2-4 (B11, A11, D12) cannot be independently verified.
+(\*) Pins 2-4 share GPIOs with JB pins 2-4. The scan recorded here read Arty JB's pins (E16, D15, C15), because its design drove both cables at once, so it could not check Arty JA pins 2-4 (B11, A11, D12). The design now gives each Pmod a turn of its own, and the `wiring` test of `fpgas-verify` checks both.
 
 #### HAT JB → Arty JB (all 8 pins verified)
 
