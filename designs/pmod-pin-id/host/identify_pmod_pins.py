@@ -123,6 +123,21 @@ BOARDS = {
             (6, "U13", "HAT JC.10 <- Arty JC.10"),
         ],
     },
+    # Fomu EVT on the Pi's own header: the six DBG lines of its schematic's J1
+    # (docs/hardware/fomu-pin-mapping.md, "The Pi's header"). The iCE40
+    # transmits its package pin numbers. The board's Pmod pads reach no Pi pin
+    # (#202); its UART and SPI flash lines are the uart and header tests'.
+    "fomu": {
+        "description": "Fomu EVT's DBG lines -> the Pi's header",
+        "pins": [
+            (2, "20", "header pin 3 <- DBG_1"),
+            (3, "12", "header pin 5 <- DBG_2"),
+            (4, "11", "header pin 7 <- DBG_3"),
+            (18, "25", "header pin 12 <- DBG_4"),
+            (22, "10", "header pin 15 <- DBG_5"),
+            (7, "9", "header pin 26 <- DBG_6"),
+        ],
+    },
     # TT FPGA demo board on a Digilent Pmod HAT, as the Welland hosts are cabled:
     # ui_in on HAT JA, uio on JB, uo_out on JC (docs/hardware/tt-fpga-pin-mapping.md).
     # The iCE40 transmits its package pin numbers. All 24 wires are checked (#142).
@@ -513,13 +528,14 @@ def identify_shared_pin(reader, capture_s=SHARED_CAPTURE_SECONDS):
     return labels_from_frames(decode_edges(events, max_start_candidates=24))
 
 
-def scan_gpios(gpio_list, chip_path, shared=()):
+def scan_gpios(gpio_list, chip_path, shared=(), names=HAT_GPIO_LABELS):
     """Scan a list of GPIO pins and return {gpio: label} mapping. A GPIO in
     *shared* is one two wires end on: it is listened to for a whole cycle of
-    turns, and its entry is a tuple of the labels heard."""
+    turns, and its entry is a tuple of the labels heard. *names* says what each
+    GPIO is called in the output."""
     results = {}
     for gpio_num in gpio_list:
-        hat_label = HAT_GPIO_LABELS.get(gpio_num, f"GPIO{gpio_num}")
+        hat_label = names.get(gpio_num, f"GPIO{gpio_num}")
         reader = GpioReader(gpio_num, chip_path)
         try:
             reader.open()
@@ -711,11 +727,13 @@ def main():
     if args.gpios or args.hat_port:  # an explicit scan is discovery, whatever --board says
         args.board = None
 
-    shared = set()
+    shared, names = set(), HAT_GPIO_LABELS
     if args.board:
         listed = [gpio for gpio, _ball, _label in BOARDS[args.board]["pins"]]
         gpio_list = list(dict.fromkeys(listed))  # each GPIO once, in the table's order
         shared = {gpio for gpio in gpio_list if listed.count(gpio) > 1}
+        if not all(label.startswith("HAT ") for _gpio, _ball, label in BOARDS[args.board]["pins"]):
+            names = {gpio: label.split(" <- ")[0] for gpio, _ball, label in BOARDS[args.board]["pins"]}
     elif args.gpios:
         gpio_list = args.gpios
     elif args.hat_port:
@@ -736,7 +754,7 @@ def main():
 
     functions = alt_functions(gpio_list)
     try:
-        results = scan_gpios(gpio_list, chip_path, shared)
+        results = scan_gpios(gpio_list, chip_path, shared, names)
     finally:
         restore_alt_functions(functions)
 

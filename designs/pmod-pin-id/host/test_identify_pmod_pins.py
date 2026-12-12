@@ -8,6 +8,9 @@ unprogrammed board must never be scored PASS.
 
 import importlib.util
 import pathlib
+import sys
+
+import pytest
 
 # Import the host script directly by path (it lives in a hyphenated design
 # directory that isn't a Python package). The module guards `import gpiod`,
@@ -155,7 +158,7 @@ def _main(monkeypatch, argv, decoded):
     monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
     monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
     monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
-    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(): scanned.extend(gpios) or dict(decoded))
+    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, *_a: scanned.extend(gpios) or dict(decoded))
     try:
         ident.main()
         code = 0
@@ -331,7 +334,7 @@ def test_both_labels_are_heard_when_two_pins_take_turns_and_a_stray_one_is_not()
 def test_board_mode_listens_longer_on_the_shared_gpios_and_prints_the_coverage(monkeypatch, capsys):
     seen = {}
 
-    def scan(gpios, chip, shared=()):
+    def scan(gpios, chip, shared=(), names=()):
         seen["gpios"], seen["shared"] = list(gpios), set(shared)
         return _tt_good()
 
@@ -435,7 +438,7 @@ def test_board_mode_prints_the_routing_line_for_the_boot_check(monkeypatch, caps
     monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
     monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
     monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
-    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(): dict(WELLAND_P12))
+    monkeypatch.setattr(ident, "scan_gpios", lambda gpios, chip, shared=(), names=(): dict(WELLAND_P12))
     try:
         ident.main()
         code = 0
@@ -444,3 +447,39 @@ def test_board_mode_prints_the_routing_line_for_the_boot_check(monkeypatch, caps
     lines = capsys.readouterr().out.splitlines()
     assert code == 1 and lines[-1] == "RESULT: FAIL"
     assert lines[-2] == ("PIN-ID: 0/18 pins match: HAT JA reads Arty JC, HAT JB reads Arty JD, HAT JC reads Arty JB")
+
+
+FOMU_GOOD = {2: "20", 3: "12", 4: "11", 18: "25", 22: "10", 7: "9"}
+
+
+def test_fomu_board_map_is_the_evts_header():
+    """The EVT's schematic (J1): DBG_1 to DBG_6, the iCE40 pins that reach the Pi and are no other test's (#202)."""
+    assert {gpio: ball for gpio, ball, _label in ident.BOARDS["fomu"]["pins"]} == FOMU_GOOD
+    assert ident.evaluate_board("fomu", FOMU_GOOD)[0]
+    assert not ident.evaluate_board("fomu", {**FOMU_GOOD, 7: None})[0]
+    assert not ident.evaluate_board("fomu", {**FOMU_GOOD, 2: "12", 3: "20"})[0]
+
+
+def test_a_board_on_the_pis_own_header_is_not_described_by_the_pmod_hats_pins(monkeypatch, capsys):
+    """GPIO2 is HAT JB pin 10 only where there is a Pmod HAT; the Fomu and the Acorn have none."""
+    monkeypatch.setattr(ident, "GpioReader", _NoReader)
+    monkeypatch.setattr(ident, "identify_pin", lambda reader: FOMU_GOOD[reader.gpio_num])
+    monkeypatch.setattr(ident, "release_kernel_gpio_drivers", lambda: None)
+    monkeypatch.setattr(ident, "detect_gpio_chip", lambda: "/dev/gpiochip0")
+    monkeypatch.setattr(ident, "alt_functions", lambda gpios: {})
+    monkeypatch.setattr(sys, "argv", ["identify_pmod_pins.py", "--board", "fomu"])
+    with pytest.raises(SystemExit) as e:
+        ident.main()
+    out = capsys.readouterr().out
+    assert e.value.code == 0 and "6/6 pins match" in out and "header pin 3 <- DBG_1" in out
+    assert "HAT" not in out and "All 6 signal wires" in out
+
+
+class _NoReader:
+    def __init__(self, gpio_num, chip_path):
+        self.gpio_num = gpio_num
+
+    def open(self):
+        pass
+
+    close = open
