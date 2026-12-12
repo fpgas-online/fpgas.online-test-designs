@@ -167,14 +167,19 @@ def test_acorn_program_cmd_matches_mps_after_the_rescan():
     assert cmd.rstrip().endswith("exit $rc")
 
 
-@pytest.mark.parametrize(("listed", "loaded"), [("", True), ("0001:01:00.0 Memory controller: Xilinx\n", False)])
-def test_a_netv2_on_the_pi_5s_pcie_bus_is_not_reloaded_under_it(tmp_path, listed, loaded):
-    """As in the boot check (#299)."""
-    for name, does in (("lspci", f"printf '{listed}'"), ("sudo", f"touch {tmp_path}/loaded")):
-        tool = tmp_path / name
-        tool.write_text(f"#!/bin/sh\n{does}\n")
-        tool.chmod(0o755)
-    cmd = vh.HOST_PROGRAM_CMD["rpi5-netv2"].format(bitstream="x.bit")
+@pytest.mark.parametrize(
+    ("vendors", "loaded"), [([], True), (["0x14e4", "0x1de4"], True), (["0x14e4", "0x10ee"], False)]
+)
+def test_a_netv2_on_the_pi_5s_pcie_bus_is_not_reloaded_under_it(tmp_path, vendors, loaded):
+    """As in the boot check (#299), which reads the same files. A Pi 5 always has its own chips on the bus."""
+    bus = tmp_path / "devices"
+    for i, vendor in enumerate(vendors):
+        (bus / f"000{i}:01:00.0").mkdir(parents=True)
+        (bus / f"000{i}:01:00.0" / "vendor").write_text(vendor + "\n")
+    sudo = tmp_path / "sudo"
+    sudo.write_text(f"#!/bin/sh\ntouch {tmp_path}/loaded\n")
+    sudo.chmod(0o755)
+    cmd = vh.HOST_PROGRAM_CMD["rpi5-netv2"].format(bitstream="x.bit").replace("/sys/bus/pci/devices", str(bus))
     env = {"PATH": f"{tmp_path}:/usr/bin:/bin"}
     done = subprocess.run(["bash", "-c", cmd], env=env, stdout=subprocess.PIPE, text=True)
     assert (tmp_path / "loaded").exists() is loaded and (done.returncode == 0) is loaded
