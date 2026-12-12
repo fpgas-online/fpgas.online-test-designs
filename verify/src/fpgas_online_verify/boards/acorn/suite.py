@@ -47,7 +47,7 @@ import contextlib
 import time
 
 from ... import identity
-from ...core import Problem, pi_model, run, test_ends, test_starts, worst
+from ...core import Problem, pi_model, run, test_ends, test_starts, uninterrupted, worst
 from . import bist, check, links
 from . import setup as setups
 
@@ -130,8 +130,9 @@ class _Suite:
 
     def _flush(self):
         held, self._held = self._held, []
-        for stage, details in held:
-            self._send(stage, details)
+        with uninterrupted():  # no test starts here, so a stop waits: the result may be complete
+            for stage, details in held:
+                self._send(stage, details)
 
     def test(self, name, why_not, fn):
         """Run test `name` if it was asked for and nothing stops it; record it and say so as it goes."""

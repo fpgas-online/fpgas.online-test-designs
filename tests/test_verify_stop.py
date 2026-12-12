@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import types
 
 import pytest
 from fpgas_online_verify import core, debug, pi_identity, runner, testbench
@@ -212,7 +213,7 @@ def test_a_pin_that_could_not_be_put_back_is_in_the_report_of_a_stopped_check(mo
         return 0, "".join(f"{pin}: ip    -- | lo // GPIO{pin} = input\n" for pin in netv2.JTAG_GPIOS)
 
     said = _stopped_in(monkeypatch, tmp_path, lambda: netv2.BOARD.over_jtag(run, ["openocd"], 60, load=True))
-    assert said == f"{core.STOPPED}; could not put GPIO27 back to ip: no such pin"
+    assert said == f"{core.STOPPED}; Problem: after openocd: could not put GPIO27 back to ip: no such pin"
 
 
 def _header(driven):
@@ -436,6 +437,16 @@ class _NeverDone:
         return 0
 
 
+class _DoneAtTheSecondLook(_NeverDone):
+    looks = 0
+
+    def read(self, addr):
+        if addr == spi_flash.SPI_STATUS:
+            self.looks += 1
+            return int(self.looks > 1)
+        return 0
+
+
 def test_a_flash_read_that_never_ends_can_be_stopped():
     bus = _NeverDone()
     threading.Timer(0.2, os.kill, (os.getpid(), signal.SIGTERM)).start()
@@ -447,6 +458,14 @@ def test_a_flash_read_that_never_ends_is_an_error(monkeypatch):
     monkeypatch.setattr(spi_flash, "SHIFT_TIMEOUT", 0.05)
     with pytest.raises(spi_flash.FlashError, match="SPI master"):
         spi_flash.Flash(_NeverDone()).transaction(b"\x9f", 3)
+
+
+def test_a_transfer_that_finished_while_the_process_was_held_up_is_not_an_error(monkeypatch):
+    """Ctrl-Z and fg between a look at the status and one at the clock: the flash is done, and a write goes on."""
+    clock = iter([0.0, 100.0])
+    monkeypatch.setattr(spi_flash, "time", types.SimpleNamespace(monotonic=lambda: next(clock)))
+    flash = spi_flash.Flash(_DoneAtTheSecondLook())
+    assert flash._shift(b"\x9f") == b"\x00"
 
 
 @pytest.mark.parametrize("error", [BrokenPipeError, KeyboardInterrupt])
@@ -518,7 +537,7 @@ def test_a_stopped_debug_command_says_what_it_could_not_put_back(monkeypatch, ca
     monkeypatch.setattr(debug, "commands", lambda board: {"detect": (program,)})
     with pytest.raises(core.Terminated):
         debug.run(netv2.BOARD, argparse.Namespace(command="detect"))
-    said = capsys.readouterr().out
+    said = capsys.readouterr().err  # stdout may be closed: `... | head -1`
     assert "GPIO27" in said and "the board's lock is gone" in said
 
 
@@ -549,6 +568,16 @@ def test_a_crash_before_the_stop_was_acted_on_is_in_the_report(monkeypatch, tmp_
 
     said = _stopped_in(monkeypatch, tmp_path, crash)
     assert said.startswith(core.STOPPED) and "RuntimeError: the real bug" in said
+
+
+def test_a_crash_that_names_what_was_not_put_back_is_in_the_report_whole_and_says_it_once(monkeypatch, tmp_path):
+    def crash():
+        os.kill(os.getpid(), signal.SIGTERM)
+        core.keep_if_stopped(["GPIO27 is left driven"])
+        raise RuntimeError("openocd failed: no FPGA; GPIO27 is left driven")
+
+    said = _stopped_in(monkeypatch, tmp_path, crash)
+    assert "openocd failed: no FPGA" in said and said.count("GPIO27") == 1
 
 
 def test_a_driver_that_a_stopped_check_could_not_bind_again_is_in_its_report(monkeypatch, tmp_path):
@@ -597,3 +626,18 @@ def test_a_stop_in_the_acorns_tests_is_named_and_final_with_a_driver_unbound(mon
         said = json.loads((tmp_path / "r.json").read_text())["reason"]
         assert said.startswith(core.STOPPED) and ("in the acorn's ddr test" in said) != hidden
     assert ran == ["ddr", "ddr"] and ACORN.name == "acorn"
+
+
+def test_a_stop_after_the_acorns_last_test_keeps_the_result_also_with_a_driver_unbound(monkeypatch, tmp_path):
+    """Its events are sent when the driver is bound again: that starts no test, so it is no place to stop."""
+
+    def verify(options):
+        checks = _suite_with_a_driver_unbound(options)
+        checks.test("ddr", None, lambda: {"result": "pass"})
+        os.kill(os.getpid(), signal.SIGTERM)
+        checks._flush()
+        return {"result": "pass", "checked_at": "now", "boards": []}
+
+    monkeypatch.setattr(runner, "verify", verify)
+    assert runner.run({"no_publish": True, "report": str(tmp_path / "r.json")}) == 143
+    assert json.loads((tmp_path / "r.json").read_text())["result"] == "pass"

@@ -20,6 +20,7 @@ import json
 import os
 import select
 import subprocess
+import sys
 
 from . import bitstreams, identify, runner
 from .core import (
@@ -233,7 +234,7 @@ def run(board, args):
             print(f"fpgas-{board.slug}-debug: {board.by_name_note}", flush=True)
         return rc
     except Terminated as stopped:
-        print(f"fpgas-{board.slug}-debug: {stop_report(stopped)}", flush=True)
+        print(f"fpgas-{board.slug}-debug: {stop_report(stopped)}", file=sys.stderr, flush=True)
         raise
     except Problem as p:
         print(f"fpgas-{board.slug}-debug: {p.result}: {p.reason}", flush=True)

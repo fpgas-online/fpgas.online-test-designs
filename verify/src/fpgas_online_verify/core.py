@@ -107,10 +107,10 @@ def stop_asked():
 
 def stop_report(error):
     """For who reports the stop: what the check was doing, what could not be put back, and `error`, the exception that
-    ended it, unless that is the stop itself or says the same."""
+    ended it, unless that is the stop itself."""
     crash = error.__cause__ if isinstance(error, Terminated) else error
-    said = [", ".join(filter(None, [STOPPED, _stop["during"]])), *_stop["faults"]]
-    if crash is not None and not any(f in str(crash) for f in _stop["faults"]):
+    said = [", ".join(filter(None, [STOPPED, _stop["during"]])), *(f for f in _stop["faults"] if f not in str(crash))]
+    if crash is not None:
         said.append(f"{type(crash).__name__}: {crash}")
     return "; ".join(said)
 
