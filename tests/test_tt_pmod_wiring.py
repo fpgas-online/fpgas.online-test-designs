@@ -1937,6 +1937,30 @@ def test_a_write_to_a_board_that_stopped_reading_ends(deaf_board):
     os.close(link.fd)
 
 
+def test_a_stop_is_still_the_reason_when_the_board_stops_reading_in_the_teardown(monkeypatch, capsys, deaf_board):
+    env, fallbacks = _Env(), []
+    _Env.faults = []
+    monkeypatch.setattr(ttw, "PiEnvironment", lambda *a, **k: env)
+    monkeypatch.setattr(ttw, "HatGpio", _Hat)
+    monkeypatch.setattr(ttw, "load_sibling", lambda name: object())
+    monkeypatch.setattr(ttw, "make_pin_id_scanner", lambda pinid: None)
+    monkeypatch.setattr(ttw, "sdk_fallback", fallbacks.append)
+    monkeypatch.setattr(ttw, "start_firmware", lambda link, firmware: ["READY"])
+    monkeypatch.setattr(ttw, "mem_free", lambda ready: ttw.MIN_HEAP_FREE)
+
+    def test(link, *_a, **_k):
+        with contextlib.suppress(BlockingIOError):
+            while os.write(link.fd, b"x"):
+                pass
+        ttw.signal.raise_signal(ttw.signal.SIGTERM)
+
+    monkeypatch.setattr(ttw, "run_wiring_test", test)
+    assert ttw.main(["--port", deaf_board, *ASIC, "--no-daemon"]) == 2
+    assert env.left == [True] and fallbacks == [deaf_board]
+    (line,) = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith(ttw.SAYS)]
+    assert "was stopped (signal 15)" in line and "out of step" in line
+
+
 @pytest.mark.parametrize("stopped", [False, True])
 def test_the_pi_is_put_back_when_the_board_stopped_reading(monkeypatch, capsys, deaf_board, stopped):
     """The way out writes to the board before it puts the Pi's pins back, and no stop can end it there."""

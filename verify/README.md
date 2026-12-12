@@ -50,6 +50,8 @@ through every `finally`. So:
 A host test script (`designs/*/host`, `designs/_host`) is a program of its own, and gets the SIGTERM itself. If it changes
 anything, it needs a handler that raises, must ignore further stops while it puts things back, and must give each step
 of that a time limit, writes to a serial port included: a board that stopped dead takes none. All of it together must fit
-in `core.SCRIPT_GRACE`, after which the script is killed. `designs/_host/tt_pmod_wiring.py` is an example.
+in `core.SCRIPT_GRACE`, after which the script is killed. What it could not put back it prints on a line that starts
+`Not put back:`, which the report of the stopped check repeats. `then_put_back`
+in `designs/_host/put_back.py` does the signal part.
 
 `tests/test_verify_stop.py` has tests of this to copy from.

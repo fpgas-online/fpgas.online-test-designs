@@ -50,7 +50,7 @@ env:
     designs/_host/tt_sdk_start.py designs/_host/tt_test_wrapper.py
     designs/_host/tt_main_py.py designs/_host/tt_dip_switches.py designs/_host/tt_pmod_wiring.py tests/test_tt_pmod_wiring.py
     designs/_host/tt_pmod_wrapper.py tests/test_tt_host_scripts.py
-    designs/_host/fomu_header_id.py tests/test_fomu_header_id.py
+    designs/_host/fomu_header_id.py designs/_host/put_back.py tests/test_fomu_header_id.py
     packaging/release.py tests/test_release.py
     designs/ethernet-test/host/test_ethernet.py tests/test_ethernet_interface.py
     designs/spram/host/test_spram.py tests/test_spram.py

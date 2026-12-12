@@ -24,6 +24,11 @@ import time
 
 import gpiod
 
+# In the repository the helper is in designs/_host; installed, it is beside this script.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_host"))
+
+from put_back import Stopped, then_put_back
+
 # -- Board-specific pin configurations ----------------------------------------
 # Pin mappings: RPi BCM GPIO numbers.
 # "drive_pins" are RPi outputs that connect to the FPGA input side.
@@ -267,7 +272,8 @@ def run_test(board_name, config):
 
     gpio = PmodHatGpio(config["drive_pins"], config["read_pins"])
 
-    try:
+    def drive():
+        nonlocal total_tests
         gpio.open()
 
         # Write initial value and poll until output settles (confirms
@@ -309,8 +315,11 @@ def run_test(board_name, config):
             else:
                 print("  OK:   0x{:0{}X} -> ~=0x{:0{}X}".format(pattern, hex_w, expected, hex_w))
 
-    finally:
-        gpio.close()
+    try:
+        then_put_back(drive, gpio.close)
+    except Stopped as e:
+        print(f"The test was stopped ({e})")
+        return False
 
     # Results
     print()

@@ -28,6 +28,11 @@ import subprocess
 import sys
 import time
 
+# In the repository the helper is in designs/_host; installed, it is beside this script.
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2] / "_host"))
+
+from put_back import Stopped, then_put_back
+
 # gpiod only exists on the Raspberry Pi (it wraps libgpiod). Guard the import
 # so the board mapping + validation logic in this module can be imported and
 # unit-tested on a development machine without the native library present.
@@ -670,7 +675,7 @@ def restore_alt_functions(functions, run=subprocess.run):
     The pin-ID design is still running and drives every scanned pin, so a function that drives the pin (UART TX,
     SPI, I2C), or one whose name pinctrl did not print, is not given back: the pin stays an input, and the line
     says how to give it back once the FPGA has been reset (#308)."""
-    restored = []
+    restored, failed = [], []
     for gpio, (func, name) in sorted(functions.items()):
         if not _LISTEN_ONLY.match(name):
             what = f"{func} ({name})" if name else f"{func} (a function pinctrl did not name)"
@@ -678,13 +683,18 @@ def restore_alt_functions(functions, run=subprocess.run):
                   f"drives it. After the FPGA is reset: pinctrl set {gpio} {func}")
             continue
         try:
-            run(["pinctrl", "set", str(gpio), func], capture_output=True, text=True)
+            p = run(["pinctrl", "set", str(gpio), func], capture_output=True, text=True)
+            why = None if p.returncode == 0 else p.stderr.strip() or f"pinctrl exited {p.returncode}"
         except OSError as e:
-            print(f"Could not restore GPIO{gpio} to {func}: {e}")
-            return
-        restored.append(f"GPIO{gpio}={func}")
+            why = str(e)
+        if why:
+            failed.append(f"GPIO{gpio} could not be set to {func}: {why}")
+        else:
+            restored.append(f"GPIO{gpio}={func}")
     if restored:
         print("Restored " + ", ".join(restored))
+    if failed:
+        print("Not put back: " + "; ".join(failed))  # a stopped check reports this line (core.end)
 
 
 def release_kernel_gpio_drivers():
@@ -796,9 +806,11 @@ def main():
 
     functions = alt_functions(gpio_list)
     try:
-        results = scan_gpios(gpio_list, chip_path, shared, shared_s, names)
-    finally:
-        restore_alt_functions(functions)
+        results = then_put_back(lambda: scan_gpios(gpio_list, chip_path, shared, shared_s, names),
+                                lambda: restore_alt_functions(functions))
+    except Stopped as e:
+        print(f"The scan was stopped ({e}): the pins were not identified")
+        return 2
 
     # `--board` mode: validate against the expected wiring and emit a single
     # RESULT: marker so verify_hardware.py can score it pass/fail.
