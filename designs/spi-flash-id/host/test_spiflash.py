@@ -6,8 +6,9 @@ Attaches to the SPI flash test design's firmware (designs/_shared/ice40_firmware
 it to read the flash's JEDEC ID now:
 
   1. the prompt   a newline is answered with the `litex>` prompt
-  2. a newline    the firmware sends 0x9F to the flash again and prints its ident, the three ID bytes and
-                  its own verdict; asked twice, and both readings have to agree
+  2. `ident`      the firmware sends 0x9F to the flash again and prints its ident, the three ID bytes and
+                  its own verdict; asked twice, and both readings have to agree. It answers any line so; a
+                  LiteX BIOS, when another design is still running, answers this one with who it is
 
 The verdict is on these readings, not on the one the firmware printed when the design started: that output
 is gone before the Pi's own UART is opened (the NeTV2, the Fomu), and is an old log on a USB UART (the
@@ -115,11 +116,13 @@ def run_spiflash_test(bios, board, expected=None, attach_timeout=ATTACH_TIMEOUT_
     try:
         for _ in range(READINGS):
             found["commands"].append("read")
-            readings.append(parse_reading(bios.command("", READ_TIMEOUT_S)))
+            readings.append(parse_reading(bios.command("ident", READ_TIMEOUT_S)))
     except bios_console.NoPrompt as e:
         return failed(str(e))
     except OSError as e:  # the port went away (pyserial's SerialException is one)
-        return failed(f"the UART failed during a reading: {e}")
+        reason = f"the UART failed during a reading: {e}"
+        print(f"ERROR: {reason}")
+        return {**found, "result": "error", "reason": reason}
 
     first = readings[0]
     found["ident"] = ident = first["ident"]
@@ -142,7 +145,7 @@ def run_spiflash_test(bios, board, expected=None, attach_timeout=ATTACH_TIMEOUT_
     print(f"  Capacity:     0x{jedec[2]:02X}" + (f" ({size // 1024} KiB)" if size else ""))
 
     faults = []
-    if jedec in ((0x00, 0x00, 0x00), (0xFF, 0xFF, 0xFF)):
+    if jedec[0] in (0x00, 0xFF):  # no manufacturer has either
         faults.append(f"the ID is {found['rdid']}: no flash answered")
     if first["verdict"] != "PASS":
         faults.append(f"the firmware's verdict is {first['verdict'] or 'missing'}")
@@ -192,8 +195,7 @@ def main(argv=None):
         "--timeout",
         type=float,
         default=ATTACH_TIMEOUT_S,
-        help=f"Seconds to wait for the prompt (default: {ATTACH_TIMEOUT_S}); longer when the port is opened "
-        "before the design is loaded, as fpgas-verify's listen does",
+        help=f"Seconds to wait for the prompt (default: {ATTACH_TIMEOUT_S})",
     )
     parser.add_argument(
         "--expected-jedec",

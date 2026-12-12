@@ -617,11 +617,15 @@ def test_a_failed_test_gives_its_script_s_own_reason(tmp_path, board, found, tes
     assert entry["result"] == "fail" and entry["reason"] == "one; two"
 
 
+# What a board's test may say. `listen` is not one any more (#86).
+TEST_KEYS = {"artifact", "script", "args", "pre", "needs", "verify", "says", "runner"}
+
+
 def test_no_design_is_tested_by_what_it_prints_once_as_it_starts():
     """A test script is given its port only once the design is loaded, so it has to ask the design (#86): the Pi's own
     UART (the NeTV2's and the Fomu's) keeps nothing while it is closed."""
     for board in (ARTY, NETV2, FOMU, TT):
-        assert not any("listen" in t for t in board.tests.values()), board.name
+        assert {key for t in board.tests.values() for key in t} <= TEST_KEYS, board.name
 
 
 def test_a_netv2_on_a_pi5_loads_with_rp1pio_and_muxes_its_uart(tmp_path):

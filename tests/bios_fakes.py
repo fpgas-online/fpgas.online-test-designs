@@ -194,3 +194,17 @@ class FakeDdrBios(FakeBios):
             dump = " ".join(f"{b:02x}" for b in value.to_bytes(4, "little"))
             return lines("Memory dump:", f"{addr:#010x}  {dump}                                      ....")
         return FakeBios.reply(self, command)
+
+
+def dies_at_write(fake, nth):
+    """The port goes away at the nth write (the attach makes the first two)."""
+    write, writes = fake.write, []
+
+    def dying_write(data):
+        writes.append(data)
+        if len(writes) >= nth:
+            raise OSError(5, "Input/output error")
+        return write(data)
+
+    fake.write = dying_write
+    return fake

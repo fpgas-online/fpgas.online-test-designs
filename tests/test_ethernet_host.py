@@ -105,10 +105,10 @@ def test_one_ping_answered_of_ten_fails(board):
     assert "1 of 10 pings answered" in found["reason"]
 
 
-def test_not_root_fails_without_touching_anything(board):
+def test_not_root_is_an_error_without_touching_anything(board):
     run_network, calls = network()
     found = te.run_test("arty", "/dev/ttyUSB1", 115200, eth_interface="eth1", run=run_network, euid=1000)
-    assert found["result"] == "fail"
+    assert found["result"] == "error"
     assert found["reason"] == "not running as root"
     assert calls == [] and board["fake"].commands == []
 
@@ -131,6 +131,26 @@ def test_an_adapter_ip_refuses_still_ends_with_a_result(board, monkeypatch, caps
     found = json.loads(last[len("RESULT_JSON ") :])
     assert found["result"] == "error"
     assert found["reason"] == "could not configure bogus: ip addr flush dev bogus exited 1"
+
+
+@pytest.mark.parametrize("fault", [KeyError("eth9"), te.bios_console.TimeLimit("did not finish within 285 s")])
+def test_a_fault_in_the_script_or_its_time_limit_is_an_error_with_a_reason(board, monkeypatch, capsys, fault):
+    def faulty(*args):
+        raise fault
+
+    monkeypatch.setattr(te, "run_test", faulty)
+    assert te.main(["--board", "arty"]) == 2
+    lines = capsys.readouterr().out.strip().splitlines()
+    assert "RESULT: ERROR" in lines[-3] and lines[-2].startswith("ETHERNET: ")
+    assert json.loads(lines[-1][len("RESULT_JSON ") :])["result"] == "error"
+
+
+def test_the_whole_run_has_a_time_limit(board, monkeypatch):
+    alarms = []
+    monkeypatch.setattr(te.bios_console.signal, "alarm", alarms.append)
+    monkeypatch.setattr(te, "run_test", lambda *args: {"test": "ethernet", "board": "arty", "result": "pass"})
+    assert te.main(["--board", "arty"]) == 0
+    assert alarms == [te.bios_console.SCRIPT_LIMIT_S, 0]
 
 
 def test_main_ends_with_the_result_line(board, monkeypatch, capsys):

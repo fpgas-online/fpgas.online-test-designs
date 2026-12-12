@@ -1,7 +1,7 @@
 """Generate minimal RV32I firmware for iCE40 targets that bypasses the LiteX BIOS.
 
 The LiteX BIOS (~24 KB) does not fit in the iCE40UP5K's 15 KB of EBR (block RAM).
-This module generates tiny custom firmware (<500 bytes) that provides the same
+This module generates tiny custom firmware (under 1 KiB) that provides the same
 functionality the host-side test scripts expect:
 
   - UART firmware: prints identification, then echoes all received bytes.

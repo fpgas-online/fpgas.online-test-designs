@@ -216,7 +216,7 @@ def test_ping_alone_failing_is_the_reason(monkeypatch, capsys):
 def test_not_root_is_the_reason(monkeypatch, capsys):
     monkeypatch.setattr(te, "find_usb_ethernet_interface", lambda: ("eth1", None))
     monkeypatch.setattr(te, "not_root_reason", lambda i, euid=None: "FAIL - not running as root")
-    assert _said(capsys) == (1, ["ETHERNET: not running as root"])
+    assert _said(capsys) == (2, ["ETHERNET: not running as root"])
 
 
 def test_a_failed_ip_command_is_the_reason_and_an_error(monkeypatch, capsys):

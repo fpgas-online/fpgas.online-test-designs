@@ -97,7 +97,9 @@ def run_uart_test(bios, board, attach_timeout=ATTACH_TIMEOUT_S):
     except bios_console.NoPrompt as e:
         return failed(str(e))
     except OSError as e:  # the port went away (pyserial's SerialException is one)
-        return failed(f"the UART failed during {found['commands'][-1]}: {e}")
+        reason = f"the UART failed during {found['commands'][-1]}: {e}"
+        print(f"ERROR: {reason}")
+        return {**found, "result": "error", "reason": reason}
 
     found["echo_bytes"] = len(ECHO_TEST_BYTES)
     found["echo_errors"] = len(wrong)

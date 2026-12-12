@@ -253,7 +253,7 @@ def run_test(board, uart_port, baud, eth_interface=None, run=subprocess.run, eui
     why = not_root_reason(iface, euid)
     if why:
         print(why, file=sys.stderr)
-        return {**found, "result": "fail", "reason": "not running as root"}
+        return {**found, "result": "error", "reason": "not running as root"}
 
     # Step 2: the design answering on the UART
     try:
@@ -317,22 +317,14 @@ def main(argv=None):
     if args.uart_port is None:
         args.uart_port = "/dev/ttyUSB1" if args.board == "arty" else "/dev/ttyAMA0"
 
-    try:
-        found = run_test(args.board, args.uart_port, args.baud, args.interface)
-    except (subprocess.SubprocessError, OSError, termios.error) as e:  # `ip` failed, ping is missing, ...
-        traceback.print_exc()
-        found = {"test": "ethernet", "board": args.board, "result": "error", "reason": f"could not run: {e}"}
-        print(f"FAIL: {found['reason']}")
-    print()
-    print(
-        "RESULT: PASS — Ethernet test completed successfully"
-        if found["result"] == "pass"
-        else "RESULT: FAIL — Ethernet test had failures"
-    )
-    if found["result"] != "pass":
-        print(f"ETHERNET: {found['reason']}")
-    bios_console.print_result_json(found)
-    return bios_console.EXIT[found["result"]]
+    def run(found):
+        try:
+            return run_test(args.board, args.uart_port, args.baud, args.interface)
+        except (subprocess.SubprocessError, OSError, termios.error) as e:  # `ip` failed, ping is missing, ...
+            traceback.print_exc()
+            return {**found, "result": "error", "reason": f"could not run: {e}"}
+
+    return bios_console.report("ethernet", "Ethernet test", args.board, run)
 
 
 if __name__ == "__main__":

@@ -46,7 +46,7 @@ class Arty(TestBoard):
 
     abouts: ClassVar[dict] = {
         "jtag": "over its FT2232H, the JTAG IDCODE is an XC7A35T's and the device DNA reads",
-        "uart": "the UART test design's BIOS banner arrives and printable text echoes back",
+        "uart": "the UART test design answers at its prompt and every printable character echoes back",
         "ddr": "the DDR3 is the board's size, the LiteX BIOS calibrates it, and memory and address tests pass",
         "flash": "a test design reads the SPI flash's JEDEC ID",
         "ethernet": "the design answers ARP and ping through the Pi's USB Ethernet adapter cabled to its RJ45",

@@ -15,7 +15,7 @@ import bios_console
 import ice40_firmware
 import test_spiflash
 
-from .bios_fakes import FakeBios, ddr_replies
+from .bios_fakes import FakeBios, ddr_replies, dies_at_write
 from .rv32_fakes import FirmwarePort, Machine, SpiFlash
 
 UART_BASE = 0xF0001800
@@ -128,10 +128,23 @@ def test_the_design_for_another_board_is_not_accepted():
     assert "not the SPI Flash Test SoC for the NeTV2" in found["reason"]
 
 
-def test_another_design_is_not_read_as_the_flash_test():
+def test_another_design_is_not_read_as_the_flash_test_and_is_named():
     found = run(FakeBios(ddr_replies("netv2")), "netv2")
     assert found["result"] == "fail"
-    assert "None" in found["reason"]
+    assert "DDR" in found["ident"] and f"the design on the UART is {found['ident']!r}, not the" in found["reason"]
+
+
+def test_a_port_that_goes_away_during_a_reading_is_no_verdict_on_the_board():
+    found = run(dies_at_write(port("netv2", W25Q128), 3), "netv2")
+    assert found["result"] == "error"
+    assert "the UART failed during a reading: " in found["reason"]
+
+
+@pytest.mark.parametrize("jedec", [(0x00, 0x00, 0x01), (0xFF, 0xFF, 0x00), (0x00, 0x00, 0x00), (0xFF, 0xFF, 0xFF)])
+def test_an_id_no_manufacturer_has_fails(jedec):
+    found = run(port("netv2", jedec), "netv2")
+    assert found["result"] == "fail"
+    assert "no flash answered" in found["reason"]
 
 
 def test_firmware_that_only_prints_at_start_fails_and_says_so():

@@ -15,7 +15,7 @@ import bios_console
 import ice40_firmware
 import test_uart
 
-from .bios_fakes import PROMPT, FakeBios, ddr_replies, lines
+from .bios_fakes import PROMPT, FakeBios, ddr_replies, dies_at_write, lines
 from .rv32_fakes import FirmwarePort, Machine
 
 UART_BASE = 0xF0001800
@@ -156,6 +156,13 @@ def test_a_design_that_only_echoes_fails():
     found = run(Echo(), "fomu")
     assert found["result"] == "fail"
     assert "nothing on the UART answers a newline" in found["reason"]
+
+
+@pytest.mark.parametrize(("nth", "during"), [(3, "ident"), (10, "echo")])
+def test_a_port_that_goes_away_during_the_test_is_no_verdict_on_the_board(nth, during):
+    found = run(dies_at_write(FakeBios(NETV2), nth), "netv2")
+    assert found["result"] == "error"
+    assert f"the UART failed during {during}: " in found["reason"] and "Input/output error" in found["reason"]
 
 
 # -- main ---------------------------------------------------------------------------------------------------

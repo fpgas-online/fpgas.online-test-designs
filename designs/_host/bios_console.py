@@ -92,19 +92,25 @@ def _run(found, port, baud, run):
 
 
 def run_script(test, title, board, port, baud, run):
-    """A host test script's main: open the port, run(BiosConsole) -> the result's fields, report, exit code.
-
-    Whatever happens, the output ends with a RESULT line and the RESULT_JSON line, and one that did not pass with a
-    line that says why, "<TEST>: <why>" (the boot check's reason: `says` in its boards/*.py). The exit code is
-    EXIT's."""
+    """The main of a host test script whose test is made over the UART: open the port, run(BiosConsole) -> the
+    result's fields; then as report()."""
     print(f"Opening {port} at {baud} baud...")
     print(f"Board: {board}")
     print()
+    return report(test, title, board, lambda found: _run(found, port, baud, run))
+
+
+def report(test, title, board, run):
+    """Make a test, run({"test", "board"}) -> the result's fields, in SCRIPT_LIMIT_S at most; print what came of it;
+    return the exit code (EXIT's).
+
+    Whatever happens, the output ends with a RESULT line and the RESULT_JSON line, and one that did not pass with a
+    line that says why, "<TEST>: <why>" (the boot check's reason: `says` in its boards/*.py)."""
     found = {"test": test, "board": board}
     before = signal.signal(signal.SIGALRM, _time_limit)
     signal.alarm(SCRIPT_LIMIT_S)
     try:
-        found = _run(found, port, baud, run)
+        found = run(found)
     except TimeLimit as e:
         found = {**found, "result": "error", "reason": str(e)}
     except Exception as e:  # a fault in the script itself is not the board's
