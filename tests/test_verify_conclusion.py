@@ -229,6 +229,12 @@ def test_every_advice_pattern_matches_a_reason_the_code_gives():
         "wiring fail: the uio ribbon (to HAT JB): uio[6] … could not be tested: something holds its line low",
         tt_fpga.sdk_check("tt-asic", {"chip": "asic", "shuttle": "ttgf0p2", "commit": "deadbeef"})[1],
         "wiring fail: the readings were not steady, so the wiring is not known to be right: GPIO5 …",
+        "wiring error: the wiring could not be tested: the board stopped answering while it was sent piece 2 of the "
+        "command server (61000 bytes of heap free before it)",
+        "wiring error: the wiring could not be tested: the board could not run piece 2 of the command server "
+        "(9000 bytes of heap free before it): MemoryError",
+        "wiring error: the wiring could not be tested: RP2 heap too low: 9000 bytes free with the command server "
+        "loaded (the test needs 27000)",
         "wiring error: … only 1 uio bit floats, so the loopback cannot be confirmed (the others' lines are held: …)",
         "openocd is not installed",
         "x does not match its manifest",
@@ -472,3 +478,17 @@ def test_a_board_that_fails_only_for_a_test_not_written_yet_is_told_so_and_not_s
     # and so is one whose check stopped before a test for another reason
     stopped = {**board, "not_run": {"ethernet": why, "ddr": checks.stopped("the JTAG scan failed")}}
     assert not conclusion.only_untested(stopped)
+
+
+def test_a_board_that_stopped_is_told_to_be_power_cycled_and_one_short_of_memory_is_not():
+    """The two ends of a wiring test that a demo board has no room for; each gets its own advice and only that."""
+    start = "the wiring could not be tested: the board "
+    heap = "(9000 bytes of heap free before it)"
+    for said, cycle in (
+        (f"{start}stopped answering while it was sent piece 2 of the command server {heap}", True),
+        (f"{start}stopped answering while it was sent the command loop {heap}, and said: FATAL: uncaught", True),
+        (f"{start}could not run piece 2 of the command server {heap}: MemoryError", False),
+        (f"{start}could not start the command loop {heap}: RP2 firmware exited: MemoryError", False),
+    ):
+        (advice,) = [a for p, a in conclusion.ADVICE if re.search(p, "wiring error: " + said)]
+        assert ("Power-cycle" in advice) is cycle, said
