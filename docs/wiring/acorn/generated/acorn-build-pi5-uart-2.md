@@ -40,6 +40,8 @@ Turned round, the housing puts its wires on the wrong pins. Wire 6 goes in no ca
 
 **4.** Then check each wire against its cavity. For each wire: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
 
+Then, with the meter still on continuity, take contact 6 of the plug, counted from contact 1: it is the wire you cut back. Put one probe on it and the other on every terminal in the housing in turn: it must stay silent each time.
+
 The P2 cavity picture is shown again below, to read each wire's cavity from.
 
 ![Which wire goes in which cavity, P2 cable](acorn-cable-pi5-p2.png){.only-light}
@@ -50,6 +52,10 @@ The P2 cavity picture is shown again below, to read each wire's cavity from.
 Each wire beeps from its contact on the plug to the terminal in its own cavity (steps 3 and 4). Every other cavity stays silent for that contact.
 
 ## If it fails
+
+A contact of a wire you cut back beeps: do not fit this housing. Count the contacts again: contact 1 is at the end where the wire with flag 1 leaves the plug. If a contact of a cut-back wire still beeps, 3.3 V from the card could reach the host. Take the terminals out of the housing and look at the plug, counting from flag 1. If wires 1 to 5 are all long and wire 6 is still long too, cut wire 6 back as in step 4 of [How to prepare the UART cable's wires (Raspberry Pi 5)](https://docs.fpgas.online/en/latest/boards/acorn/setup/rpi-5/uart-wires.html), then fill the housing again from step 1 of this page. In any other case this half is spoiled: make the cable again.
+
+A wire beeps in no cavity: touch its contact again, then crimp its terminal again.
 
 A terminal is in the wrong cavity: a Dupont housing holds each terminal by a small plastic tab over its latch, in the window. Lift that tab a little with a pin and pull the wire gently: the terminal comes out, and can be pushed into the right cavity.
 

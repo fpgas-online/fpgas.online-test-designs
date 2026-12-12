@@ -8,6 +8,8 @@ Two short cables from the Acorn's two connectors to the Compute Blade. The P1 ca
 
 GND, TCK, TDO, TMS, TDI, K2 and J2 are the names on the pictures for each wire. K2 and J2 are the FPGA's pin names.
 
+This guide calls the cable's ends plugs and the Acorn's connectors sockets. A distributor lists the cable as socket to socket.
+
 ![The finished wiring: Acorn to Compute Blade](acorn-wiring-computeblade.png){.only-light}
 ![The finished wiring: Acorn to Compute Blade](acorn-wiring-computeblade-dark.png){.only-dark}
 

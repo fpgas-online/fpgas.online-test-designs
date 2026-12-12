@@ -15,7 +15,7 @@ The parts for **one** Compute Blade host; for several hosts, that many of each.
 | ☐ | 1 | Dupont housing, 2×5, 2.54 mm pitch | — | over Extension Port pins 1 to 10; 5 of its 10 cavities stay empty |
 | ☐ | 1 | Dupont housing, 1×4, 2.54 mm pitch | — | over UART pins 1 to 4; 1 of its 4 cavities stays empty |
 | ☐ | 8 | Dupont female crimp terminal, 2.54 mm | — | one for each connected wire: GND, TCK, TDO, TMS, TDI, GND, K2, J2; buy a few more than this, as spares |
-| ☐ | 1 | resistor, 470 Ω, 1/8 W axial | — | in series with J2 |
+| ☐ | 1 | resistor, 470 Ω ±5 %, 1/8 W axial | — | in series with J2 |
 | ☐ | 1 | heat-shrink tube, about 3 mm, a few centimetres | — | over the resistor and both joints |
 
 The tools to build, fit and check its two cables, once for any number of hosts:

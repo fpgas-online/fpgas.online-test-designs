@@ -15,15 +15,16 @@ rows of pins, the way a trace escapes a connector. That keeps every wire to two 
 header and removes the long loops around it.
 """
 
-import hashlib
 import itertools
+import pathlib
 import random
 import sys
 
-import palette
-import sheetlib
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # docs, for diagrams
+
 import tables
 import wiring
+from diagrams import generated
 from palette import role
 from PIL import Image
 from sheetlib import (
@@ -883,84 +884,16 @@ def build(search=False):
     import check  # the same: it shows steps' cavity pictures again and draws with their pieces
 
     out.update(check.build())
-    return themed(out)
-
-
-def themed(files):
-    """Every drawing twice: its light SVG under its own name, its dark SVG beside it as <name>-dark.svg.
-
-    The drawings come with their colours as palette.py's tokens; the two differ only in the colours and in
-    the words for the dark sheet only."""
-    out = {}
-    for name, text in files.items():
-        if name.endswith(".svg"):
-            out[name] = palette.resolve(text, "light")
-            out[palette.dark_name(name)] = palette.resolve(text, "dark")
-        else:
-            out[name] = text
-    return out
-
-
-def light_report():
-    """The text of the LIGHT sheets short of 4.5:1, one line per colour pair: reported, not a failure.
-
-    The dark sheets are held to their contrast by Sheet.check(); the light ones keep the colours they were drawn
-    with before there was a dark sheet, and changing those is a change of its own."""
-    pairs = {}
-    for name, s, _size, fill, bg, ratio, _need in sheetlib.LIGHT_SHORT:
-        pair = pairs.setdefault((round(ratio, 2), fill, bg), [0, set(), s])
-        pair[0] += 1
-        pair[1].add(name)
-    if not pairs:
-        return
-    print(f"light sheets: text under {sheetlib.TEXT_SMALL}:1 (reported, not a failure):")
-    for (ratio, fill, bg), (count, names, example) in sorted(pairs.items()):
-        print(f"  {ratio:5.2f}  {fill} on {bg}: {count} texts in {len(names)} drawings, e.g. {example!r}")
-
-
-def stale_pngs(files, out):
-    """What is wrong with the PNGs in `out`, a line each: png-sources.sha256 (render.py) must hold the hash of every
-    SVG of `files` and of the PNG rendered from it, and the committed PNG must be that file. No other PNG belongs."""
-    listed = out / "png-sources.sha256"
-    recorded = {}
-    for line in listed.read_text().splitlines() if listed.exists() else ():
-        digest, name = line.split()
-        recorded[name] = digest
-    svgs = [f for f in files if f.endswith(".svg")]
-    bad = []
-    for svg in svgs:
-        png = svg[:-4] + ".png"
-        if recorded.get(svg) != hashlib.sha256(files[svg].encode()).hexdigest():
-            bad.append(f"{png} (rendered from an older {svg}; run render.py)")
-        elif not (out / png).exists():
-            bad.append(f"{png} (missing; run render.py)")
-        elif recorded.get(png) != hashlib.sha256((out / png).read_bytes()).hexdigest():
-            bad.append(f"{png} (not the file render.py wrote; run render.py)")
-    expected = {svg[:-4] + ".png" for svg in svgs}
-    bad += [f"{p.name} (no drawing of that name)" for p in out.glob("*.png") if p.name not in expected]
-    unknown = sorted(recorded.keys() - expected - set(svgs))
-    bad += [f"png-sources.sha256 (lists {name}, which is no drawing; run render.py)" for name in unknown]
-    return bad
+    return generated.themed(out)
 
 
 def main(argv):
     files = build(search="--search" in argv)
-    light_report()
+    generated.light_report()
     if "--check" in argv:
-        stale = [f for f, text in files.items() if not (OUT / f).exists() or (OUT / f).read_text() != text]
-        stale += [p.name for p in OUT.glob("*") if p.suffix in (".svg", ".md") and p.name not in files]
-        stale += stale_pngs(files, OUT)
-        if stale:
-            raise SystemExit(
-                "generated/ is out of date with wiring.toml or the generator; run `uv run gen.py` and commit:\n  "
-                + "\n  ".join(sorted(stale))
-            )
-        print("generated/ is up to date")
+        generated.check(files, OUT)
         return
-    OUT.mkdir(exist_ok=True)
-    for f, text in files.items():
-        (OUT / f).write_text(text)
-    print(f"wrote {len(files)} files to {OUT.relative_to(HERE)}/; run render.py for the PNGs")
+    generated.write(files, OUT)
 
 
 if __name__ == "__main__":
