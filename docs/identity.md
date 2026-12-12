@@ -189,25 +189,26 @@ The check's summary has one line for the read:
 | `the Pi's own facts: NOT READ: <why>` | rpi-hwid ran and gave no facts: `reader_error` has the same reason |
 | `the Pi's own facts: not read: rpi-hwid is not installed` | `reader` is `none` |
 
-The event's fields, encoded as in [the event](#the-event) above. A field that was not read is left out, and `-` means
-it was read and has no value:
+The event's fields are encoded as in [the event](#the-event) above. A field that was not read is left out, and `-`
+means it was read and has no value. The facts are rpi-hwid's: [its contract for the event](https://github.com/mithro/rpi-hwid/blob/main/docs/LABEL-CONTRACT.md#5-pi-facts-and-the-boot-user-bus-scan)
+and [its probe](https://github.com/mithro/rpi-hwid/blob/main/docs/PROBE.md) define them.
 
 | Field | Value |
 |---|---|
 | `schema` | `pi-identity/1` |
 | `reader` | `rpi-hwid`, or `none` when rpi-hwid is not installed: no facts are sent then |
-| `reader_error` | why rpi-hwid gave no facts: it failed, did not finish in 120 s, or printed something that is not a label input. No facts are sent with it |
+| `reader_error` | why rpi-hwid gave no facts: it failed, did not finish in 120 s, or printed something that is not a label input. When it exited with an error, the reason ends with the last lines it printed. No facts are sent with it |
 | `user_bus` | what became of the second search for a HAT ([the user-bus scan](#the-user-bus-scan)) |
-| `compatible` | the Pi's device-tree `compatible` list, which names its model and chip |
-| `power_class` | how the Pi is powered: `gpio-poe-hat`, `bonnet-poe`, `usbc-supply`, `usbc-pd-supply`, `ambiguous` (two sources look the same) or `undetermined` |
+| `compatible` | the device tree's `compatible` list, its entries separated by spaces |
+| `power_class` | how the Pi is powered, as one of [rpi-hwid's power classes](https://github.com/mithro/rpi-hwid/blob/main/docs/PROBE.md): `gpio-poe-hat` is a PoE HAT that feeds the header's 5 V pins |
 | `hat_uuid` | the UUID in the HAT's ID EEPROM |
-| `fan` | Pi 5: `true` when a fan is on the fan header |
+| `fan` | Pi 5: `true` when the firmware found a fan on the fan header |
 | `rtc_battery` | Pi 5: `true` when the clock's battery is fitted |
-| `max_current_ma` | Pi 5: the current the USB-C supply offered, in mA |
-| `ext5v_v` | Pi 5: the measured 5 V supply, in volts: `5.08` |
+| `max_current_ma` | Pi 5: the firmware's verdict on the USB-C supply, in mA. `3000` can also mean that nothing is on USB-C |
+| `ext5v_v` | Pi 5: the 5 V input as its power chip measures it, in volts: `5.08` |
 | `header` | what is on the 40-pin header, as a JSON list; `[]` when it was read and nothing is there |
-| `macs` | the Pi's built-in network interfaces, as a JSON list |
-| `usb_net` | its USB network adapters, as a JSON list |
+| `macs` | the network interfaces soldered to the board, as a JSON list |
+| `usb_net` | the removable USB network adapters, as a JSON list |
 
 When `header` is missing, nobody knows what is on the header. The site then refuses the Pi's label rather than print
 "HAT none".
@@ -215,12 +216,18 @@ When `header` is missing, nobody knows what is on the header. The site then refu
 ### The user-bus scan
 
 A HAT with an ID EEPROM is read on the header's ID bus (GPIO0/1). A HAT without one, such as the Waveshare PoE HAT
-(B), shows only as chips on the user bus (GPIO2/3). So when the ID bus gives no header, the check also scans the user
-bus, with `--user-bus`.
+(B), shows only as chips on the user bus (GPIO2/3). So when the ID bus gives no header, the check runs rpi-hwid
+again with `--user-bus`. That repeats the whole read, within the same 120 s, and scans the user bus too.
 
-The scan never runs where a board's own wires are on GPIO2/3. That is so for the Acorn, the Arty and the Tiny Tapeout
-demo boards, and not for the Fomu EVT and the NeTV2. A board the Pi is set up for counts even when the check did not
-find it. The Pmod HAT and the Acorn's HAT have an ID EEPROM, so those Pis do not need the scan.
+The scan runs after the check has found the boards and before it takes any board's lock. Whether it runs depends on
+the boards:
+
+* It never runs where a board's own wires are on GPIO2/3: the Acorn, the Arty and the Tiny Tapeout demo boards. The
+  Fomu EVT and the NeTV2 have none there.
+* A board whose module does not say whether it is wired there counts as wired (`user_bus` in
+  [`verify/src/fpgas_online_verify/boards/`](../verify/src/fpgas_online_verify/boards/)).
+* The board the Pi is set up for counts even when the check did not find it.
+* A Pi with no board is scanned, unless it is set up for a wired one.
 
 | `user_bus` | What it means |
 |---|---|
@@ -231,13 +238,13 @@ find it. The Pmod HAT and the Acorn's HAT have an ID EEPROM, so those Pis do not
 | `skipped: <board> wired to GPIO2/3` | a scan would drive that board's wires |
 | `skipped: Compute Module` | its header pins belong to the carrier board |
 | `skipped: compatible not read` | the Pi may be a Compute Module |
-| `skipped: rpi-hwid too old` | the installed rpi-hwid does not promise to leave the Pi as it found it |
+| `skipped: rpi-hwid too old` | rpi-hwid's first read did not say it leaves the Pi as it found it (`sources.header_buses` is `as-found` when it does) |
 | `skipped: boards not known: <why>` | the search for boards failed, so their wires are not known |
 
 The field is sent with the facts, and with a scan that failed. After a `skipped` value the header stays not read.
 
-The scan only reads, and loads no kernel module. rpi-hwid puts the pins it used back as they were and checks them. If
-it cannot, it exits with an error, which is the `reader_error`.
+The scan only reads, and loads no kernel module. rpi-hwid puts the pins it drove back as they were and checks them.
+If it cannot, it exits with an error, which is the `reader_error`.
 
 ## The document
 
