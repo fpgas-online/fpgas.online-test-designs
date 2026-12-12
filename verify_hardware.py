@@ -172,7 +172,7 @@ _NETV2_OPENOCD = "openocd -f ~/netv2/alphamax-rpi.cfg -c 'init; pld load 0 {bits
 HOST_PROGRAM_CMD = {
     # Refused while a Xilinx device is on the Pi 5's PCIe bus, as by the boot check: losing it can crash the Pi (#299)
     "rpi5-netv2": (
-        "if lspci -D -d 10ee: | grep .; then echo 'on the PCIe bus: detach it first'; exit 1; fi;"
+        "if grep -lsx 0x10ee /sys/bus/pci/devices/*/vendor; then echo 'on the PCIe bus: detach it first'; exit 1; fi;"
         " sudo openFPGALoader -c rp1pio --pins 27:22:4:17 {bitstream}"
     ),
     "rpi3-netv2": f"sudo {_NETV2_OPENOCD}",
