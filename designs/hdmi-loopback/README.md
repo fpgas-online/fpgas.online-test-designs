@@ -25,9 +25,8 @@ uv run python designs/hdmi-loopback/gateware/hdmi_loopback_netv2.py --variant a7
 On the RPi (UART console stopped first, see [docs/tests/hdmi-loopback.md](../../docs/tests/hdmi-loopback.md)):
 
 ```sh
-python3 host/trace_hdmi_loopback.py --port /dev/ttyAMA0                 # PASS iff every connection is complete and straight
-python3 host/trace_hdmi_loopback.py --port /dev/ttyAMA0 --expect out0:in0 --expect out1:in1
-python3 host/trace_hdmi_loopback.py --port /dev/ttyAMA0 --discover      # just print the mapping
+python3 host/trace_hdmi_loopback.py --port /dev/ttyAMA0 --expect out0:in0 --expect out1:in1  # PASS: exactly these two cables, and both good
+python3 host/trace_hdmi_loopback.py --port /dev/ttyAMA0 --discover                           # only print what is cabled to what
 ```
 
 Off-target (parser tests and migen simulation of the whole chain):

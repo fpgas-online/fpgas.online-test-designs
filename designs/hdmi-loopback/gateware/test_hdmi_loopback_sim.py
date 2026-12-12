@@ -122,13 +122,12 @@ def test_straight_cables_out0_in0_and_out1_in1_pass():
     mapping = tr.build_mapping(scan)
     for rx_label, (tx_label, inv) in wiring.items():
         assert mapping[rx_label] == (tx_label, "-" if inv else "+"), rx_label
-    passed, conns = tr.evaluate(mapping)
+    passed, conns = tr.evaluate(mapping, ["out0:in0", "out1:in1"])
     assert passed is True
     assert [(c.out_connector, c.in_connector) for c in conns] == [
         ("hdmi_out 0", "hdmi_in 0"),
         ("hdmi_out 1", "hdmi_in 1"),
     ]
-    assert tr.evaluate(mapping, expect=["out0:in0", "out1:in1"])[0] is True
 
 
 def test_crossed_channels_and_unwired_input_fail():
@@ -141,7 +140,7 @@ def test_crossed_channels_and_unwired_input_fail():
     assert mapping["J20"] == ("W21", "-")
     for rx_label in STRAIGHT_OUT1_IN1:
         assert mapping[rx_label] is None, rx_label
-    passed, conns = tr.evaluate(mapping)
+    passed, conns = tr.evaluate(mapping, ["out0:in0"])
     assert passed is False
     assert len(conns) == 1
     assert conns[0].complete is True

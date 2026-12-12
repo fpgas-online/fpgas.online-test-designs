@@ -5,7 +5,7 @@
 Trace and confirm which HDMI output connector of a NeTV2 is cabled to which
 HDMI input connector, pair by pair, including the polarity of every TMDS
 pair. It is for a NeTV2 whose HDMI outputs are cabled back into its HDMI inputs: it
-records that cabling and catches a missing, swapped or crossed cable.
+shows that cabling and, told which cables to expect, fails on one that is missing, swapped or crossed.
 
 Same approach as [PMOD Pin ID](pmod-loopback.md): every FPGA output pin
 continuously "clocks out" its own name as slow UART. Here the outputs are
@@ -18,14 +18,63 @@ No CPU, no firmware, no HDMI source or sink equipment.
 
 | Board | Interface | Pairs | Status |
 |-------|-----------|-------|--------|
-| [Kosagi NeTV2](../hardware/netv2.md) | `hdmi_out 0/1` -> `hdmi_in 0/1`, report on RPi UART (E14) | 8 out, 8 in | Active |
+| [Kosagi NeTV2](../hardware/netv2.md) | `hdmi_out 0/1` -> `hdmi_in 0/1`, report on RPi UART (E14) | 8 out, 8 in | Written and simulated; never run with cables |
 
-## Prerequisites
+## Run it
 
-- NeTV2 with HDMI cables from its output connector(s) to its input connector(s)
-- FPGA programmed with the matching `hdmi_loopback` bitstream
-- RPi serial port `/dev/ttyAMA0` free (stop `serial-getty@ttyAMA0` if a login runs there)
-- `python3-serial` (pyserial) on the RPi
+You need a NeTV2 on a Raspberry Pi, and one or both of these cables. Both ends go into the NeTV2; no monitor or player
+is connected.
+
+| Cable | From | To | `--expect` |
+|---|---|---|---|
+| HDMI to HDMI | J10H, output 0 | J11H, input 0 | `out0:in0` |
+| **Micro**-HDMI to HDMI | P10H, output 1 (the micro socket) | J12H, input 1 | `out1:in1` |
+
+1. Get the bitstream for the board's FPGA, which is printed on the chip: XC7A35T or XC7A100T. It is not in the apt
+   packages. From a computer with the [GitHub CLI](https://cli.github.com/), in a clone of this repository:
+
+   ```bash
+   run=$(gh run list --workflow hdmi-loopback-build.yml --branch main --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+   gh run download "$run" --name hdmi-loopback-netv2-a7-35t        # or hdmi-loopback-netv2-a7-100t
+   scp kosagi_netv2.bit designs/hdmi-loopback/host/trace_hdmi_loopback.py pi@<the Pi>:
+   ```
+
+2. On the Pi, let the boot check finish, or it would load its own design over this one, and free the serial port:
+
+   ```bash
+   systemctl is-active fpgas-verify       # wait until it no longer says "activating"
+   sudo systemctl stop serial-getty@ttyAMA0
+   ```
+
+3. Load the design. It is gone again after a power cycle.
+
+   ```bash
+   sudo openFPGALoader --cable libgpiod --pins 27:22:4:17 kosagi_netv2.bit    # Raspberry Pi 3 or 4
+   sudo openFPGALoader -c rp1pio --pins 27:22:4:17 kosagi_netv2.bit           # Raspberry Pi 5
+   ```
+
+4. The first time on a board, look before you judge: `--raw` also prints the text as it arrived.
+
+   ```bash
+   python3 trace_hdmi_loopback.py --port /dev/ttyAMA0 --discover --raw
+   ```
+
+5. Then test, naming every cable you fitted:
+
+   ```bash
+   python3 trace_hdmi_loopback.py --port /dev/ttyAMA0 --expect out0:in0 --expect out1:in1
+   ```
+
+6. Put the login console back: `sudo systemctl start serial-getty@ttyAMA0`.
+
+| It prints | Meaning |
+|---|---|
+| `RESULT: PASS` | exactly the cables you named are there, and all four pairs of each arrive |
+| `(none)` in every row | no cable, or none that reaches an input: check both ends |
+| `INCOMPLETE n/4 pairs` | a pair does not arrive: reseat the cable, then try another. If it stays, the socket or its wiring is at fault |
+| `CHANNELS CROSSED` or `POLARITY MISMATCH` | the pairs are wired another way than the [platform file](#expected-polarity) says. With more than one cable that shows it, the board or the platform file is at fault, not the cable |
+| `RESULT: FAIL` with only good connections | the cables are in other sockets than you named: compare the Connections list |
+| `RESULT: ERROR` | no whole report arrived, so nothing was judged: the design is not loaded, or a login console holds the port |
 
 ## How It Works
 
@@ -87,8 +136,8 @@ looks for a known output ball name repeated in each window, and reports:
 ### Expected Polarity
 
 The gateware drives and samples the `_p`/`_n` balls exactly as the platform
-file lists them and ignores the `Inverted()` flags (LiteX only records the
-flag; nothing in the build acts on it). Through a straight HDMI cable, an
+file lists them and ignores the `Inverted()` flags (they
+are only a record in the platform file; this design does not act on them). Through a straight HDMI cable, an
 output pair lands on an input pair with straight polarity (`+`) exactly when
 both flags are equal, otherwise inverted (`-`). This is what the host expects:
 
@@ -119,12 +168,13 @@ received labels from one output connector. It is good when it is:
 
 | Mode | `RESULT: PASS` when |
 |------|---------------------|
-| default | at least one connection exists and every connection is good |
-| `--expect out0:in0 [--expect out1:in1]` | as default, and the set of connections is exactly the expected set |
-| `--discover` | not judged: it prints the mapping and exits 0 |
+| `--expect out0:in0 [--expect out1:in1]` | the connections are exactly the ones named, and every one is good |
+| `--discover` | never: it prints the mapping and judges nothing |
 
-No signal on any input, no complete scan within `--timeout` (default 30 s),
-or a conflict (both polarity windows decoding) is `RESULT: FAIL`.
+One of the two is required: without the cables it should find, the test could not tell a wrong one.
+
+No signal on any input, or a conflict (both polarity windows decoding), is `RESULT: FAIL`. No whole report within
+`--timeout` is `RESULT: ERROR`. The HPD levels are printed for information and not judged.
 
 ## FPGA Design Requirements
 
@@ -134,12 +184,14 @@ or a conflict (both polarity windows decoding) is `RESULT: FAIL`.
 | Clock | `clk50` (50 MHz) as `sys` |
 | IO | TMDS_33 OBUFDS/IBUFDS on the platform's `hdmi_out`/`hdmi_in` balls; LVCMOS33 inputs U17, U18, V17 (HPD sense, from the schematic, not in the platform file); LVCMOS33 output E14 |
 | CPU / Firmware | None |
-| Toolchain | openXC7 (yosys + nextpnr-xilinx), Vivado also works |
+| Toolchain | openXC7 (yosys + nextpnr-xilinx), or Vivado |
 
 The core (`hdmi_loopback.py`) uses single-ended signals only and is simulated
 with migen (`test_hdmi_loopback_sim.py`): outputs are wired to inputs in the
 simulator with the straight-cable inversion pattern, the reporter's UART is
 decoded by the testbench and the text is run through the real host parser.
+The simulation cannot show two things, so the first run with cables must: that the platform file's `Inverted()` flags
+match the board, and that a real UART finds the start of a character when a window opens in the middle of one.
 
 ## Host-Side Test Script
 
@@ -150,17 +202,8 @@ decoded by the testbench and the text is run through the real host parser.
 ### Usage
 
 ```bash
-# Build gateware
-uv run python designs/hdmi-loopback/gateware/hdmi_loopback_netv2.py --variant a7-35 --build
-
-# Program (volatile) on the RPi
-openFPGALoader --cable libgpiod --pins 27:22:4:17 kosagi_netv2.bit
-
-# Free the UART, then trace
-sudo systemctl stop 'serial-getty@*'
-python3 trace_hdmi_loopback.py --port /dev/ttyAMA0
-python3 trace_hdmi_loopback.py --port /dev/ttyAMA0 --expect out0:in0 --expect out1:in1
-python3 trace_hdmi_loopback.py --port /dev/ttyAMA0 --discover --raw
+# Build the bitstream yourself, instead of taking CI's (--variant a7-100 for an XC7A100T)
+uv run --extra build python designs/hdmi-loopback/gateware/hdmi_loopback_netv2.py --variant a7-35 --build
 
 # Tests without a board
 uv run --extra build --with pytest pytest designs/hdmi-loopback
@@ -207,7 +250,8 @@ Source: NeTV2 PVT1 schematic, sheet 05io (`netv2-mainboard/netv2mvp-pvt1.pdf`).
 | Check | Result |
 |-------|--------|
 | Simulation: straight cables, crossed channels, an input with no cable | The scan and the verdict are right |
-| A NeTV2 with no HDMI cables | The whole report arrives, every input reads `(none)`, and the result is `FAIL`, as it should (6 September 2026) |
+| Vivado 2025.2 build for the XC7A35T | It fits and meets timing (12 December 2026) |
+| A NeTV2 with no HDMI cables | Not recorded for this version: an earlier build reported `(none)` on every input in September 2026, and its output was not kept |
 | A NeTV2 with its HDMI outputs cabled to its inputs | **Not tried yet** |
 
 `fpgas-verify` does not run this test. It cannot until the cabling of each NeTV2 is known ([#234](https://github.com/fpgas-online/fpgas.online-test-designs/issues/234)).

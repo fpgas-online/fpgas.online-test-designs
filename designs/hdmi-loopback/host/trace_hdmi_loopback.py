@@ -20,9 +20,10 @@ This script reads one complete scan, decodes the label in every window and
 turns that into a connector-level wiring verdict.
 
 Usage:
-    python3 trace_hdmi_loopback.py --port /dev/ttyAMA0
     python3 trace_hdmi_loopback.py --port /dev/ttyAMA0 --expect out0:in0 --expect out1:in1
-    python3 trace_hdmi_loopback.py --port /dev/ttyAMA0 --discover   # print only, always exit 0
+    python3 trace_hdmi_loopback.py --port /dev/ttyAMA0 --discover   # print only, no verdict
+
+Exit: 0 for PASS (or with --discover), 1 for FAIL, 2 when no whole report arrived or the arguments are wrong.
 
 Requirements:
     - FPGA programmed with the matching hdmi_loopback bitstream
@@ -76,7 +77,7 @@ HPD_PINS = {
     "V17": "OV0_HPD_LV (hdmi_in 1)",
 }
 
-BANNER = "#HDMI-LOOP"
+BANNER = "#HDMI-LOOP netv2 v1\r\n"  # the board and the report's version: any other is not read
 END_MARKER = "#END"
 BAUD_RATE = 1200
 
@@ -104,9 +105,9 @@ _HPD_RE = re.compile(r"([A-Z][0-9]+)=([01])")
 def parse_scan(text):
     """Parse the last complete scan in *text* into a :class:`Scan`.
 
-    Returns None if no complete ``#HDMI-LOOP ... #END`` scan is present.
-    Every (input ball, polarity) window is present in ``windows``; windows
-    the gateware emitted empty (or that were unparsable) are ``""``.
+    Returns None if no complete ``#HDMI-LOOP ... #END`` scan is present, or if
+    an HPD level or a window's prefix is missing from it. An empty window is
+    ``""``.
     """
     # The capture usually ends inside the *next* scan, so anchor on the last
     # end marker and take the last banner before it.
@@ -123,7 +124,7 @@ def parse_scan(text):
     if hpd_line:
         hpd = {name: int(val) for name, val in _HPD_RE.findall(hpd_line.group(1))}
 
-    windows = {(ball, pol): "" for ball in INPUT_ORDER for pol in "+-"}
+    windows = {}
     matches = [m for m in _PREFIX_RE.finditer(body) if m.group(1) in INPUT_PAIRS]
     for i, m in enumerate(matches):
         nxt = matches[i + 1].start() if i + 1 < len(matches) else len(body)
@@ -132,6 +133,8 @@ def parse_scan(text):
         if raw.endswith("\r\n"):
             raw = raw[:-2]
         windows[(m.group(1), m.group(2))] = raw
+    if set(hpd) != set(HPD_PINS) or set(windows) != {(ball, pol) for ball in INPUT_ORDER for pol in "+-"}:
+        return None
     return Scan(hpd=hpd, windows=windows)
 
 
@@ -220,34 +223,27 @@ def _parse_expect(expect):
     return pairs
 
 
-def evaluate(mapping, expect=None):
+def evaluate(mapping, expect):
     """Return ``(passed, connections)``.
 
-    Without *expect*: PASS when at least one connection exists and every
-    connection is complete (4 channels), channel-straight and has the
-    polarity the platform file predicts. With *expect* (list like
-    ``["out0:in0"]``): additionally the set of connections must be exactly
-    the expected one.
+    PASS when the connections are exactly those of *expect* (a list like
+    ``["out0:in0"]``) and each is complete (4 channels), channel-straight and
+    has the polarity the platform file predicts.
     """
     conns = summarise(mapping)
     good = all(c.complete and c.channels_straight and c.polarity_ok for c in conns)
-    passed = bool(conns) and good
-    if expect is not None:
-        want = _parse_expect(expect)
-        got = {(c.out_connector, c.in_connector) for c in conns}
-        passed = passed and got == want
-    return passed, conns
+    got = {(c.out_connector, c.in_connector) for c in conns}
+    return bool(conns) and good and got == _parse_expect(expect), conns
 
 
 # -- Reporting -----------------------------------------------------------------
 
 
 def print_report(scan, mapping, conns):
-    print("\n=== HPD sense (active-low, 0 = plugged) ===\n")
+    print("\n=== HPD sense (active-low, 0 = plugged; for information, not judged) ===\n")
     for name, desc in HPD_PINS.items():
-        val = scan.hpd.get(name)
-        state = "?" if val is None else ("plugged" if val == 0 else "unplugged")
-        print("  {:<4s} = {}  {:<9s} {}".format(name, "?" if val is None else val, state, desc))
+        level = scan.hpd[name]
+        print("  {:<4s} = {}  {:<9s} {}".format(name, level, "unplugged" if level else "plugged", desc))
 
     print("\n=== HDMI pair mapping (input <- output) ===\n")
     print("| Input | Connector / channel | Output | Connector / channel | Pol | Expect | OK |")
@@ -344,11 +340,13 @@ def main(argv=None):
         "--expect",
         action="append",
         metavar="OUTn:INm",
-        help="require exactly this connection (repeatable), e.g. --expect out0:in0",
+        help="a cable that is fitted, e.g. --expect out0:in0; repeat it for each one. PASS needs exactly these",
     )
-    parser.add_argument("--discover", action="store_true", help="print the mapping without judging it, and exit 0")
+    parser.add_argument("--discover", action="store_true", help="print the mapping without judging it")
     parser.add_argument("--raw", action="store_true", help="also dump the captured serial text")
     args = parser.parse_args(argv)
+    if bool(args.expect) == args.discover:
+        parser.error("give --expect OUTn:INm for each cable that is fitted, or --discover to only print what is found")
 
     try:
         _parse_expect(args.expect)
@@ -364,11 +362,11 @@ def main(argv=None):
         print("--- end ---")
     if scan is None:
         print(
-            f"No complete scan received ({len(text)} bytes captured). Is the hdmi_loopback bitstream loaded"
-            " and the serial console stopped?"
+            f"No whole report received ({len(text)} bytes captured), so nothing was judged. Is the hdmi_loopback"
+            " bitstream loaded and the serial console stopped? --raw prints what arrived."
         )
-        print("RESULT: FAIL")
-        return 1
+        print("RESULT: ERROR")
+        return 2
 
     mapping = build_mapping(scan)
     passed, conns = evaluate(mapping, expect=args.expect)

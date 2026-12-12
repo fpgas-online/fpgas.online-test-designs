@@ -78,7 +78,7 @@ and the current results on the Welland Pis.
 | [PCIe Enumeration](docs/tests/pcie-enumeration.md) | — | Yes | — | — | Yes | — | — |
 | [DDR Memory](docs/tests/ddr-memory.md) | Yes | Yes | — | — | Yes | — | — |
 | [SPI Flash ID](docs/tests/spi-flash-id.md) | Yes | Yes | Yes | — | Yes | — | — |
-| [HDMI Loopback](docs/tests/hdmi-loopback.md) | — | Yes | — | — | — | — | — |
+| [HDMI Loopback](docs/tests/hdmi-loopback.md) | — | Not yet run with cables | — | — | — | — | — |
 
 ¹ A design is built, but the Fomu EVT's PMOD pins reach no pin of the Pi's header it sits on, so the test cannot pass there ([#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
 

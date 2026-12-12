@@ -8,6 +8,8 @@ without it: a mis-cabled or unprogrammed board must never score PASS.
 import importlib.util
 import pathlib
 
+import pytest
+
 # Import the host script directly by path (it lives in a hyphenated design
 # directory that isn't a Python package).
 _MOD_PATH = pathlib.Path(__file__).with_name("trace_hdmi_loopback.py")
@@ -171,15 +173,8 @@ def test_summarise_incomplete_connection():
     assert c.complete is False
 
 
-def test_evaluate_passes_on_complete_connections():
-    ok, _conns = tr.evaluate(_full(OUT0_TO_IN0, OUT1_TO_IN1))
-    assert ok is True
-    ok, _conns = tr.evaluate(_full(OUT0_TO_IN0))
-    assert ok is True
-
-
 def test_evaluate_fails_with_no_connection():
-    ok, conns = tr.evaluate(_full())
+    ok, conns = tr.evaluate(_full(), ["out0:in0"])
     assert ok is False
     assert conns == []
 
@@ -187,10 +182,10 @@ def test_evaluate_fails_with_no_connection():
 def test_evaluate_fails_on_incomplete_or_bad_polarity():
     three = dict(OUT0_TO_IN0)
     three["J22"] = None
-    assert tr.evaluate(_full(three))[0] is False
+    assert tr.evaluate(_full(three), ["out0:in0"])[0] is False
     bad = dict(OUT0_TO_IN0)
     bad["K21"] = ("W21", "+")
-    assert tr.evaluate(_full(bad))[0] is False
+    assert tr.evaluate(_full(bad), ["out0:in0"])[0] is False
 
 
 def test_evaluate_expect_must_match_exactly():
@@ -227,6 +222,54 @@ def test_decode_window_accepts_label_cut_after_carriage_return():
     # enough to show the name was terminated, unlike "xxW19" run into noise.
     assert tr.decode_window("\x00U20\r\nU20\r\x00") == "U20"
     assert tr.decode_window("U20xxU20yy") is None
+
+
+# -- main ----------------------------------------------------------------------
+
+
+def _main(monkeypatch, text, *argv):
+    monkeypatch.setattr(tr, "read_scan", lambda port, timeout: (tr.parse_scan(text), text))
+    return tr.main(["--port", "/dev/fake", *argv])
+
+
+STRAIGHT = {(ball, pol): f"{out}\r\n" * 3 for ball, (out, pol) in OUT0_TO_IN0.items()}
+
+
+def test_a_verdict_needs_the_cabling_it_is_to_judge(monkeypatch, capsys):
+    """Without it, one good cable in the wrong sockets would pass."""
+    with pytest.raises(SystemExit) as e:
+        _main(monkeypatch, _scan(STRAIGHT))
+    assert e.value.code == 2 and "--expect" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(("expect", "result", "code"), [
+    (["out0:in0"], "RESULT: PASS", 0),
+    (["out1:in1"], "RESULT: FAIL", 1),
+    (["out0:in0", "out1:in1"], "RESULT: FAIL", 1),
+])  # fmt: skip
+def test_the_verdict_is_against_the_expected_cabling(monkeypatch, capsys, expect, result, code):
+    assert _main(monkeypatch, _scan(STRAIGHT), *(a for e in expect for a in ("--expect", e))) == code
+    assert capsys.readouterr().out.strip().endswith(result)
+
+
+def test_discover_judges_nothing_and_takes_no_expectation(monkeypatch, capsys):
+    assert _main(monkeypatch, _scan(STRAIGHT), "--discover") == 0
+    assert "not judged" in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        _main(monkeypatch, _scan(STRAIGHT), "--discover", "--expect", "out0:in0")
+
+
+@pytest.mark.parametrize("mode", [["--discover"], ["--expect", "out0:in0"]])
+@pytest.mark.parametrize("text", [
+    "",
+    _scan(STRAIGHT).replace("netv2 v1", "netv2 v2"),
+    _scan(STRAIGHT).replace("#HPD", "#H?D"),
+    _scan(STRAIGHT, hpd="U17=1 V17=0"),
+    _scan(STRAIGHT).replace("J20-:", "J2?-:"),
+])  # fmt: skip
+def test_a_report_that_is_missing_or_damaged_is_an_error_not_a_verdict(monkeypatch, capsys, text, mode):
+    assert _main(monkeypatch, text, *mode) == 2
+    assert capsys.readouterr().out.strip().endswith("RESULT: ERROR")
 
 
 # -- read_scan (serial handling) ------------------------------------------------
