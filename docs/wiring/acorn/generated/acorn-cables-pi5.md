@@ -8,6 +8,8 @@ Two short cables from the Acorn's two connectors to the Raspberry Pi 5 with the 
 
 GND, TCK, TDO, TMS, TDI, K2, J2, J5 and H5 are the names on the pictures for each wire. K2, J2, J5 and H5 are the FPGA's pin names.
 
+This guide calls the cable's ends plugs and the Acorn's connectors sockets. A distributor lists the cable as socket to socket.
+
 ![The finished wiring: Acorn to Raspberry Pi 5](acorn-wiring-pi5.png){.only-light}
 ![The finished wiring: Acorn to Raspberry Pi 5](acorn-wiring-pi5-dark.png){.only-dark}
 
@@ -82,13 +84,15 @@ If a run is longer, stop before you cut: this guide uses each half at the length
 1. With the plug still in the socket (the Acorn out of any slot), set the meter to continuity. Press the probe tip, or a pin held to it, against the cut face of the wire flagged 1 (it is not stripped yet). Put the other probe on the plated half-round mounting pad at the end of the card, not on the round holes. It must beep.
 2. Do the same with the wire flagged 6: it must stay silent.
 3. If wire 6 beeps instead, stop: the numbering is reversed; take the flags off and number from the other end. Then do items 1 and 2 of this step again, with the flags renumbered. If neither wire beeps, strip about 3 mm from wires 1 and 6 and try again. If still neither beeps, stop: the ground point is not confirmed.
-4. If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of wires 1 and 6 do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires apart. Leave the flags on and take the plug out. Wire 6 is the card's 3.3 V by the LiteX wiki's legend. It is expected to stay silent to ground on a card with no power. Set the meter to ohms. Write down what each of the two wires reads to the pad. Send both readings to the fpgas.online project in an issue at [fpgas-online/fpgas.online-test-designs](https://github.com/fpgas-online/fpgas.online-test-designs/issues).
+4. If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of wires 1 and 6 do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires apart. Leave the flags on and take the plug out. Wire 6 is the card's 3.3 V by [the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf). It is expected to stay silent to ground on a card with no power. Set the meter to ohms. Write down what each of the two wires reads to the pad. Send both readings to the fpgas.online project in an issue at [fpgas-online/fpgas.online-test-designs](https://github.com/fpgas-online/fpgas.online-test-designs/issues).
 5. Take the plug out again.
 
 ![Checking wire 1 with a meter, plug in socket P1](acorn-cable-p1-ground-check.png){.only-light}
 ![Checking wire 1 with a meter, plug in socket P1](acorn-cable-p1-ground-check-dark.png){.only-dark}
 
-**6.** Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end. It goes in no cavity. Wire 6 is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the host. Leave wires 1 to 5 at full length.
+**6.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
+
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn by [the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf), which is the Acorn's board: it must never reach the host. Leave wires 1 to 5 at full length.
 
 ![The P1 cable: its wires prepared](acorn-cable-pi5-p1-prepare.png){.only-light}
 ![The P1 cable: its wires prepared](acorn-cable-pi5-p1-prepare-dark.png){.only-dark}
@@ -120,6 +124,8 @@ Turned round, the housing puts its wires on the wrong pins. Wire 6 goes in no ca
 
 **11.** Then check each wire against its cavity. For each wire: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
 
+Then, with the meter still on continuity, take contact 6 of the plug, counted from contact 1: it is the wire you cut back. Put one probe on it and the other on every terminal in the housing in turn: it must stay silent each time.
+
 The P1 cavity picture is shown again below, to read each wire's cavity from.
 
 ![Which wire goes in which cavity, P1 cable](acorn-cable-pi5-p1.png){.only-light}
@@ -148,13 +154,15 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 1. With the plug still in the socket (the Acorn out of any slot), set the meter to continuity. Press the probe tip, or a pin held to it, against the cut face of the wire flagged 1 (it is not stripped yet). Put the other probe on the plated half-round mounting pad at the end of the card, not on the round holes. It must beep.
 2. Do the same with the wire flagged 6: it must stay silent.
 3. If wire 6 beeps instead, stop: the numbering is reversed; take the flags off and number from the other end. Then do items 1 and 2 of this step again, with the flags renumbered. If neither wire beeps, strip about 3 mm from wires 1 and 6 and try again. If still neither beeps, stop: the ground point is not confirmed.
-4. If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of wires 1 and 6 do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires apart. Leave the flags on and take the plug out. Wire 6 is the card's 3.3 V by the LiteX wiki's legend. It is expected to stay silent to ground on a card with no power. Set the meter to ohms. Write down what each of the two wires reads to the pad. Send both readings to the fpgas.online project in an issue at [fpgas-online/fpgas.online-test-designs](https://github.com/fpgas-online/fpgas.online-test-designs/issues).
+4. If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of wires 1 and 6 do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires apart. Leave the flags on and take the plug out. Wire 6 is the card's 3.3 V by [the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf). It is expected to stay silent to ground on a card with no power. Set the meter to ohms. Write down what each of the two wires reads to the pad. Send both readings to the fpgas.online project in an issue at [fpgas-online/fpgas.online-test-designs](https://github.com/fpgas-online/fpgas.online-test-designs/issues).
 5. Take the plug out again.
 
 ![Checking wire 1 with a meter, plug in socket P2](acorn-cable-p2-ground-check.png){.only-light}
 ![Checking wire 1 with a meter, plug in socket P2](acorn-cable-p2-ground-check-dark.png){.only-dark}
 
-**15.** Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end. It goes in no cavity. Wire 6 is VCC, 3.3 V from the Acorn by the LiteX wiki's legend: it must never reach the host. Leave wires 1 to 5 at full length.
+**15.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
+
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn by [the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf), which is the Acorn's board: it must never reach the host. Leave wires 1 to 5 at full length.
 
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare.png){.only-light}
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare-dark.png){.only-dark}
@@ -186,6 +194,8 @@ Turned round, the housing puts its wires on the wrong pins. Wire 6 goes in no ca
 
 **20.** Then check each wire against its cavity. For each wire: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
 
+Then, with the meter still on continuity, take contact 6 of the plug, counted from contact 1: it is the wire you cut back. Put one probe on it and the other on every terminal in the housing in turn: it must stay silent each time.
+
 The P2 cavity picture is shown again below, to read each wire's cavity from.
 
 ![Which wire goes in which cavity, P2 cable](acorn-cable-pi5-p2.png){.only-light}
@@ -199,7 +209,7 @@ The Waveshare PoE M.2 HAT+ (B) is on the Raspberry Pi 5, with its stacking heade
 
 The Acorn stays out of its slot; if it is fitted, take it out. Take the screw at its far end out first: the SSD mounting screw the HAT ships with ([Waveshare's page for the HAT](https://www.waveshare.com/poe-m.2-hat-plus-b.htm)).
 
-Then fit the P1 housing on the 40-pin header pins 19 to 26 with its marked corner on pin 19, counted as in the picture. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
+Set the meter to continuity and touch its two probes together: it must beep. Then fit the P1 housing on the 40-pin header pins 19 to 26 with its marked corner on pin 19, counted as in the picture. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
 
 ![Which wire goes in which cavity, P1 cable](acorn-cable-pi5-p1.png){.only-light}
 ![Which wire goes in which cavity, P1 cable](acorn-cable-pi5-p1-dark.png){.only-dark}
@@ -219,8 +229,8 @@ Then contact 6 of each plug (VCC, the wire you cut back): against pin 14 and aga
 **24.** Fit the plugs into the card. The sockets are on the underside of the card and may not be reachable once it is in the slot. So the plugs go in first, in this order. After action 1, touch bare metal of the host before you pick up the card, and hold it by its edges.
 
 1. Power off the Raspberry Pi 5: unplug its power, and its network cable if it is powered over PoE.
-2. If the housings are on the headers (after the bench check), take them off.
-3. Press the P1 plug into socket P1 and the P2 plug into socket P2 on the underside of the Acorn. Each goes the way round it was when you put the flags on. Press each until fully seated.
+2. If the housings are on the headers (after the bench check), take them off. They come off because the plugs go into the card in your hand, before the card goes in the slot.
+3. Press the P1 plug into socket P1 and the P2 plug into socket P2 on the underside of the Acorn. Each goes the way round it was when the wire 1 check passed. Press each until fully seated.
 
 ![Fitting on a Raspberry Pi 5, actions 1 to 3](acorn-cable-pi5-fit-1.png){.only-light}
 ![Fitting on a Raspberry Pi 5, actions 1 to 3](acorn-cable-pi5-fit-1-dark.png){.only-dark}

@@ -22,30 +22,35 @@ Photos: Uptime Lab (Compute Blade), RHS Research (LiteFury underside; the Acorn 
 
 The Acorn stays out of its slot; if it is fitted, take it out. Take its screw out first: an M2x2.5 screw with an M2 nylon washer, which takes a PH1 driver ([the Compute Blade's assembly guide](https://github.com/uptime-lab/compute-blade/blob/main/docs/docs/blade/getting-started/assembly.mdx)). Leave the M2x2.5 standoff in its threaded insert.
 
-Then fit the P1 housing on the Extension Port with its marked corner on the pin printed 1 beside the header. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
+Set the meter to continuity and touch its two probes together: it must beep. Put one meter probe on the metal shell of the USB socket next to the SD card on the Compute Blade and the other on the pin printed 5 (GND) of the Extension Port, as in the picture: it must beep. The checks below rely on this. If it does not beep, try the shell of another USB socket, and use the one that beeps for the rest of this page. If none beeps, stop and tell the site operator.
+
+![Is the shell ground? One probe on it, one on the pin printed 5 (GND) of the Extension Port](acorn-cable-blade-shell-control.png){.only-light}
+![Is the shell ground? One probe on it, one on the pin printed 5 (GND) of the Extension Port](acorn-cable-blade-shell-control-dark.png){.only-dark}
+
+**2.** Fit the P1 housing on the Extension Port with its marked corner on the pin printed 1 beside the header. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
 
 ![Which wire goes in which cavity, P1 cable](acorn-cable-blade-p1.png){.only-light}
 ![Which wire goes in which cavity, P1 cable](acorn-cable-blade-p1-dark.png){.only-dark}
 
-**2.** Fit the P2 housing on the UART with its marked corner on the pin printed 1 beside the header. The P2 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
+**3.** Fit the P2 housing on the UART with its marked corner on the pin printed 1 beside the header. The P2 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
 
 ![Which wire goes in which cavity, P2 cable](acorn-cable-blade-p2.png){.only-light}
 ![Which wire goes in which cavity, P2 cable](acorn-cable-blade-p2-dark.png){.only-dark}
 
-**3.** The Acorn is not in its slot and the plugs are free. Put one meter probe on contact 1 (GND) of a plug. Put the other on the metal shell of a USB socket on the Compute Blade: it must beep. Do the same for the other plug.
+**4.** The Acorn is not in its slot and the plugs are free. Put one meter probe on contact 1 (GND) of a plug. Put the other on the metal shell of the USB socket next to the SD card on the Compute Blade: it must beep. Do the same for the other plug.
 
-Then contact 6 of each plug (VCC, the wire you cut back): against the shell and against every other contact it must be silent. Contact 1's beep shows only that contact 1 and the shell are joined. Turned round, the P1 housing's GND wire would sit on IO3 and the P2 housing's GND wire would sit on TX, not a ground pin. Do not rely on the beep for which way round a housing is: look at each marked corner.
+Then contact 6 of each plug (VCC, the wire you cut back): against the shell and against every other contact it must be silent. Contact 1's beep shows only that contact 1 and the shell are joined. Turned round, the P1 housing's GND wire would sit on IO3 and the P2 housing's GND wire would sit on TX, not a ground pin: a contact 1 that stays silent can mean a turned housing. A beep alone does not prove the way round: look at each marked corner too.
 
 ![The bench check on a Compute Blade](acorn-cable-blade-shell-check.png){.only-light}
 ![The bench check on a Compute Blade](acorn-cable-blade-shell-check-dark.png){.only-dark}
 
 ## Check
 
-Contact 1 of each plug beeps to the shell (step 3). Contact 6 of each plug is silent against the shell and every other contact. Each housing's marked corner is on the pin its step names.
+Contact 1 of each plug beeps to the shell (step 4). Contact 6 of each plug is silent against the shell and every other contact. Each housing's marked corner is on the pin its step names.
 
 ## If it fails
 
-Do not fit the cables. A contact 1 that does not beep means that cable's ground wire is open or in the wrong cavity. A contact 6 that beeps anywhere means the 3.3 V wire was not the one cut back. Go back to that cable's housing and check every wire again. The pages are [How to fill the JTAG cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/jtag-housing.html) or [How to fill the UART cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-housing.html).
+Do not fit the cables. A contact 1 that does not beep can mean that a housing is turned round: look at its marked corner first. With the corner in its place, the cable's ground wire is open or in the wrong cavity. A contact 6 that beeps anywhere means that wire is joined to something: it was not cut back, or it sits in a housing cavity. A silent contact 6 shows only that 3.3 V is not joined to ground or to another wire. That it is the wire you cut back is checked in step 4 of the housing pages. Go back to that cable's housing and check every wire again. The pages are [How to fill the JTAG cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/jtag-housing.html) or [How to fill the UART cable's housing (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-housing.html).
 
 ## Next
 

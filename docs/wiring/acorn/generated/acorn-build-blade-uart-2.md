@@ -40,9 +40,11 @@ Turned round, the housing puts 5 V on the K2 wire. That is above the most AMD's 
 
 **4.** Then check each wire against its cavity. For each wire: read the number on its flag and find it in the picture. Put one probe on that wire's contact on the plug and the other on the terminal in that cavity: it must beep. Every other cavity must stay silent for that contact.
 
+Then, with the meter still on continuity, take contacts 4, 5 and 6 of the plug, counted from contact 1: they are the wires you cut back. Put one probe on each and the other on every terminal in the housing in turn: it must stay silent each time.
+
 **Wire 3 is the exception: it has the 470 Ω resistor in it. Leave wire 3 until last and read it in ohms, not by the buzzer**. A continuity buzzer usually sounds only below some tens of ohms, so through the resistor it will usually stay silent. Set the meter to ohms, on auto-range or the 2 kΩ range, and touch the two probes together first: it must read close to 0.
 
-Then, between wire 3's contact on the plug and its terminal, it must read close to 470 Ω. Close to 0 there means the resistor is bridged or was left out. Over-range (OL, or a lone 1 at the left of the display) means a bad joint or the wrong wire. So does a value far from 470 Ω. Between wire 3's contact and every other cavity it must show over-range.
+Then, between wire 3's contact on the plug and its terminal, it must read 440 to 500 Ω. Close to 0 there means the resistor is bridged or was left out. Over-range (OL, or a lone 1 at the left of the display) means a bad joint or the wrong wire. So does any other value. Between wire 3's contact and every other cavity it must show over-range.
 
 The P2 cavity picture is shown again below, to read each wire's cavity from.
 
@@ -51,9 +53,13 @@ The P2 cavity picture is shown again below, to read each wire's cavity from.
 
 ## Check
 
-Each wire beeps from its contact on the plug to the terminal in its own cavity (steps 3 and 4). Every other cavity stays silent for that contact.
+Each wire except wire 3 beeps from its contact on the plug to the terminal in its own cavity (steps 3 and 4). Wire 3 reads 440 to 500 Ω in ohms, and shows over-range to every other cavity (step 4). Every other cavity stays silent for the other contacts.
 
 ## If it fails
+
+A contact of a wire you cut back beeps: do not fit this housing. That wire was not cut back, or the flags are on the wrong wires: 3.3 V from the card could reach the host. Do the wire 1 check again: step 3 of [How to prepare the UART cable's wires (Compute Blade)](https://docs.fpgas.online/en/latest/boards/acorn/setup/compute-blade/uart-wires.html).
+
+A wire beeps in no cavity: touch its contact again, then crimp its terminal again.
 
 A terminal is in the wrong cavity: a Dupont housing holds each terminal by a small plastic tab over its latch, in the window. Lift that tab a little with a pin and pull the wire gently: the terminal comes out, and can be pushed into the right cavity.
 
