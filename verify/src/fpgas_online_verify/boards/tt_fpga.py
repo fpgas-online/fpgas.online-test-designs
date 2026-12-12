@@ -198,10 +198,26 @@ def tinytapeout_fields(usb_serial, runner=run):
     unread = [k for k in needed if k in out and out[k] is None]
     if unread:
         return {"tinytapeout_error": f"{command}: rpi-hwid could not read {', '.join(unread)}"}
+    if out.get("shuttle") in DIES and die(out["shuttle"], out.get("commit")):
+        out["tinytapeout_die"] = die(out["shuttle"], out.get("commit"))
     return out
 
 
-# What the SDK's releases support: (chip, the shuttles, the microcontroller, the SDK release line). From the
+# Dies that share one shuttle name in their chip ROM, told apart by the ROM's commit (the first 8 hex digits of the
+# commit of the shuttle's repository the die was built from): shuttle -> {commit: the die's name}. Both commits
+# are of TinyTapeout/tinytapeout-gf-0p2 and are read from the notes and the shuttle_index.json of its releases named
+# tapeout-ws2512 and tapeout-ws2512-powergate (not from the second one's git tag, which points at the first one's
+# commit). #374
+DIES = {"ttgf0p2": {"7416232b": "ttgf0p2", "ff701baa": "ttgf0p2-powergate"}}
+
+
+def die(shuttle, commit):
+    """The name of the chip's die: the shuttle's, or for a shuttle name that several dies share, the one the ROM's
+    commit says (DIES); None when it says none we know."""
+    return DIES[shuttle].get((commit or "").lower()[:8]) if shuttle in DIES else shuttle
+
+
+# What the SDK's releases support: (chip, the dies (die()), the microcontroller, the SDK release line). From the
 # releases of TinyTapeout/tt-micropython-firmware, read 2026-10-05: 2.0.4 is the last release for the RP2040
 # demo boards (TT04 to TT08); 3.x is built for the RP2350 demo board (TTDBv3), which carries the FPGA breakout
 # or a chip from TT09 on; the TT03p5 board (a Pico on the older demo board) runs 1.2.x, whose chip ROM reader
@@ -211,14 +227,16 @@ def tinytapeout_fields(usb_serial, runner=run):
 # (Tim, 2026-11-25: "Upgrade the SDK on all boards to the latest version"), and each named its shuttle on it too:
 # 3.1.1's release builds both shuttle files in (its release.yml, TT_RUNS_SUPPORTED). That list has no ttgf0p3: the
 # TTGF0p3 boards came with their shuttle file on a 3.1.1 that is not the release's .uf2, so the release .uf2 is
-# not put on them. A combination that is not here fails the `sdk` test with what the board said: add its row when
-# a release is known to support it.
+# not put on them. The TTSKY25b board runs the 3.0.7 it came with (its boot check of 2026-11-27); the release.yml
+# of 3.0.7 and of 3.1.1 both build that shuttle file in. A combination that is not here fails the `sdk` test with
+# what the board said: add its row when a release is known to support it. ttgf0p2-powergate has no row: the SDK takes
+# it for a ttgf0p2, and that its releases can drive a die with power gating and split I/O supplies is not shown.
 SDK_SUPPORTED = (
     ("fpga", (None,), "RP2350", "3.1"),
     ("asic", ("tt03p5",), "RP2040", "1.2"),
     ("asic", ("tt04", "tt05", "tt06", "tt07", "tt08"), "RP2040", "2.0"),
-    ("asic", ("tt09", "ttgf0p2"), "RP2350", "3.0"),
-    ("asic", ("tt09", "ttgf0p2", "ttgf0p3"), "RP2350", "3.1"),
+    ("asic", ("tt09", "ttsky25b", "ttgf0p2"), "RP2350", "3.0"),
+    ("asic", ("tt09", "ttsky25b", "ttgf0p2", "ttgf0p3"), "RP2350", "3.1"),
 )
 # The demo board's microcontroller, as rpi-hwid names it, to tt_pmod_wiring.py's --controller: its pin map and
 # its GPIO registers. The RP2040 boards and the RP2350 board (TTDBv3) put ui_in, uio and uo_out on different
@@ -250,19 +268,26 @@ def sdk_line(release):
 def sdk_check(variant, facts, found=None):
     """The `sdk` test: (result, reason, lines). Passes when the board's chip, shuttle, microcontroller and SDK
     release are a row of SDK_SUPPORTED. Reads nothing: `facts` is what the board said (port_facts)."""
-    chip, shuttle, mcu, sdk = (facts.get(k) for k in ("chip", "shuttle", "mcu", "sdk"))
-    what = "the FPGA breakout" if chip == "fpga" else f"a {shuttle} chip"
+    chip, shuttle, commit, mcu, sdk = (facts.get(k) for k in ("chip", "shuttle", "commit", "mcu", "sdk"))
+    name = die(shuttle, commit)
+    what = "the FPGA breakout" if chip == "fpga" else f"a {name} chip"
     said = [f"chip: {chip}", f"shuttle: {shuttle or '-'}", f"microcontroller: {mcu or 'not read'}",
             f"SDK release: {sdk or 'not read'}"]  # fmt: skip
+    if shuttle in DIES:
+        said.insert(2, f"die: {name or 'not known'} (the chip ROM's commit: {commit or 'not read'})")
+        if name is None:
+            known = " nor ".join(f"{c} ({n})" for c, n in DIES[shuttle].items())
+            return "fail", (f"the chip's ROM says {shuttle}, the name of {len(DIES[shuttle])} different dies, and its "
+                            f"commit is {commit or 'not given'}, which is neither {known}"), said  # fmt: skip
     missing = [name for name, value in (("its microcontroller", mcu), ("its SDK release", sdk)) if not value]
     if missing:
         return "fail", f"the board did not say {' or '.join(missing)}", said
     line = sdk_line(sdk)
     if line is None:
         return "fail", f"the board's SDK release reads {sdk!r}, which is not a release number", said
-    rows = [row for row in SDK_SUPPORTED if row[0] == chip and shuttle in row[1]]
+    rows = [row for row in SDK_SUPPORTED if row[0] == chip and name in row[1]]
     if not rows:
-        return "fail", f"no SDK release is recorded as supporting {what}: add its row to SDK_SUPPORTED", said
+        return "fail", f"no SDK release is recorded as supporting {what}", said
     if any(row[2] == mcu and row[3] == line for row in rows):
         return "pass", None, [*said, f"SDK {line}.x on an {mcu} supports {what}"]
     wanted = " or ".join(f"SDK {row[3]}.x on an {row[2]}" for row in rows)
@@ -397,7 +422,7 @@ class TTFPGA(TestBoard):
                **NO_PART},
     }  # fmt: skip
     abouts: ClassVar[dict] = {
-        "sdk": "the board's chip, shuttle, microcontroller and SDK release are a combination the SDK supports",
+        "sdk": "the board's chip, its die, microcontroller and SDK release are a combination the SDK supports",
         "dip-switches": "every DIP switch on ui_in is off",
         "uart": "printable text through the RP2350's bridge to the UART test design echoes back",
         "spram": "the iCE40's 128 KB of SPRAM reads back each word's address and its inverse, and each byte lane "

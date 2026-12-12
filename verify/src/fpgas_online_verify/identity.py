@@ -44,6 +44,7 @@ EXTRA_FIELDS = (
     "board", "variant", "bdf", "usb", "identifier", "build", "flash_size_bytes", "flash_status", "flash_config",
     "flash_quad", "flash_uid_opcode", "idcode_version", "idcode_part_number", "idcode_manufacturer_id",
     "idcode_manufacturer", "idcode_device", "tinytapeout_error", "tinytapeout_note",
+    "tinytapeout_die",
 )  # fmt: skip
 # rpi-hwid's src/rpi_hwid/model.py TinyTapeoutBoard, in its order: a Tiny Tapeout board's fields, as `rpi-hwid
 # tinytapeout --json` reads them (boards/tt_fpga.py). tests/test_identity.py pins this list.

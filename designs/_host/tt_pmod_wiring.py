@@ -50,6 +50,7 @@ import contextlib
 import json
 import os
 import pathlib
+import re
 import select
 import signal
 import subprocess
@@ -2108,6 +2109,7 @@ def report(result, discover, log=print):
 SAYS = "WIRING:"
 # A ribbon's faults named in the line before "and N more" (the report above it has them all).
 NAMED_PER_RIBBON = 2
+HELD_TEXT = re.compile(r"\bh[eo]lds?\b")  # a fault's text that is a line something holds, not a wire that is elsewhere
 # Why a ui_in line is held, by how it was found held. A DIP switch that is on ties its line to 3.3 V.
 HELD_WHY = {
     "high": "a DIP switch that is on? set all DIP switches off",
@@ -2439,6 +2441,8 @@ def verdict(result, strict=True):
                 seen.add(f["signal"])
                 texts.append(f["text"])
         if texts:
+            if len(texts) > NAMED_PER_RIBBON:  # a line something holds must not hide a wire to look for behind "more"
+                texts.sort(key=lambda text: HELD_TEXT.search(text) is not None)
             more = f"; and {len(texts) - NAMED_PER_RIBBON} more" if len(texts) > NAMED_PER_RIBBON else ""
             parts.append(f"{ribbon(group, port)}: {'; '.join(texts[:NAMED_PER_RIBBON])}{more}")
     if whole:  # ribbons a misplaced one leaves untestable (not driven: a chip output may be on their lines)
