@@ -150,7 +150,8 @@ def bom(c):
                  + "; buy a few more than this, as spares"))  # fmt: skip
     if c.resistors:
         on = ", ".join(sorted(wiring.SIGNALS[s]["label"] for s in c.resistors))
-        rows.append((len(c.resistors), f"resistor, {c.resistor_value}, 1/8 W axial", "—", f"in series with {on}"))
+        name = f"resistor, {c.resistor_value} ±{c.resistor_percent} %, 1/8 W axial"
+        rows.append((len(c.resistors), name, "—", f"in series with {on}"))
         tube = wiring.LENGTHS["resistor_tube"]
         rows.append(
             (1, f"heat-shrink tube, about {tube} mm, a few centimetres", "—", "over the resistor and both joints")

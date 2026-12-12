@@ -85,8 +85,8 @@ note = "over each cut-back wire end"
 #   cut_back: how much of a wire that goes in no cavity is left at the plug.
 #   resistor: how far from its free end a wire is cut to take a series resistor.
 #   strip: how much insulation comes off for a crimp terminal.
-# sources: where a statement of fact on the generated pages comes from, said once here and printed on each
-#   carrier's overview page (`carrier`: on that carrier's only). A statement nobody has checked says so.
+# sources: where a statement of fact on the generated pages comes from, for whoever edits or checks the pages; it is
+#   not printed on them (`carrier`: a fact of that carrier's pages only). A statement nobody has checked says so.
 [[sources]]
 claim = "The order of the pins in the Acorn's two sockets (P1: GND, TCK, TDO, TMS, TDI, VCC; P2: GND, K2, J2, J5, H5, VCC), and that pin 1 is the end nearest the M.2 edge"
 source = "the order: the NiteFury schematic in RHS Research's NiteFury-and-LiteFury repository (Hardware/uEVB.pdf, rev Z2). On page 6, P1's pins 1 to 6 are GND, TCK, TDO, TMS, TDI and +3V3. On page 9, P2's are GND, AIO2_P, AIO2_N, AIO1_P, AIO1_N and +3V3, and AIO2_P, AIO2_N, AIO1_P and AIO1_N are balls K2, J2, J5 and H5. Pin 1 nearest the M.2 edge: the \"Pico-EZmate connectors pinout on Acorn, Nite/LiteFury\" legend on the LiteX Acorn CLE-215 wiki. That legend gives J2 at position 2 and K2 at 3, which is wrong, and these pages followed it until 14 October 2026: a P2 cable built from them before then has J2 and K2 in each other's cavity (`p2-serial` shows J2 arriving on GPIO15 and K2 on GPIO14). Which end of a plug is wire 1 is checked with a meter in the guide before anything is cut"
@@ -177,8 +177,8 @@ source = "Uptime Lab's GPIO guide says the Extension Port carries pins 1 to 10 o
 
 [[sources]]
 carrier = "blade"
-claim = "The resistor's 470 Ω and 1/8 W"
-source = "our choice, not measured: 3.3 V across 470 Ω is at most 7 mA and 23 mW, well under 1/8 W (125 mW)"
+claim = "The resistor's 470 Ω, 5 % and 1/8 W"
+source = "our choice, not measured: 3.3 V across 470 Ω is at most 7 mA and 23 mW, well under 1/8 W (125 mW). 5 % is the common tolerance, and a meter reading from 440 to 500 Ω is that, rounded outwards to 10 Ω"
 
 [[sources]]
 carrier = "blade"
@@ -387,6 +387,7 @@ uart = "/dev/ttyAMA0"
 # resistor lets JTAG win if a design drives J2.
 resistors = ["J2"]
 resistor_value = "470 Ω"
+resistor_percent = 5  # its tolerance: what the meter may show is worked out from it
 
 [[carriers.blade.parts]]
 qty = 1

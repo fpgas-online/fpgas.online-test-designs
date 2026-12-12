@@ -581,7 +581,7 @@ def test_the_guides_pages_hold_every_step_of_the_procedure_once_each_numbered_fr
         if has:
             j2 = wiring.CONNECTORS[connector]["pins"].index("J2") + 1  # the resistor is in the J2 wire
             assert n == j2 and f"Wire {j2} is the exception" in body and f"Leave wire {j2} until last" in body
-            assert f"it must read close to {c.resistor_value}" in body and "it must show over-range" in body
+            assert "it must read 440 to 500 Ω" in body and "it must show over-range" in body
             assert "touch the two probes together first" in body
             picture = steps.build()[steps.check_name(c, connector)]
             assert f"Wire {j2} has the" in picture and "It will not beep" in picture
@@ -663,10 +663,12 @@ def test_every_step_of_the_building_pages_has_one_picture_of_its_own(key):
     # the bench check: each housing with its cavity picture, then the beeps with theirs, one picture to a step
     bench = pages[steps.guide_name(c, "bench")]
     assert [light_images(block) for _, block in step_blocks(bench)] == [
+        *([steps.png(steps.shell_control_name(c))] for _ in range(bool(c.shell_control))),
         *([steps.png(steps.file_name(c, k))] for k in wiring.CONNECTORS),
         [steps.png(steps.shell_check_name(c))],
     ]
-    assert [steps.bench_step(c, steps.BENCH_START), steps.bench_step(c, steps.BENCH_BEEP)] == [1, 3]
+    beeps = 4 if c.shell_control else 3  # the shell is checked in a step of its own
+    assert [steps.bench_step(c, steps.BENCH_START), steps.bench_step(c, steps.BENCH_BEEP)] == [1, beeps]
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
@@ -1094,7 +1096,19 @@ def test_the_wire_cut_back_is_found_by_its_place_and_checked_against_every_termi
         )
         housing = " ".join(pages[steps.guide_name(c, f"{part}-2")].split())
         contacts = steps.number_list(cut).replace("wire", "contact")
-        assert f"Last, take {contacts} of the plug, counted from contact 1" in housing
+        cut_check = f"Then, with the meter still on continuity, take {contacts} of the plug, counted from contact 1"
+        assert cut_check in housing
+        # silence proves something only while the meter beeps: this check is before the meter is set to ohms
+        assert "Set the meter to ohms" not in housing[: housing.index(cut_check)]
+        fails = housing.split("## If it fails")[1]
+        assert fails.index("A contact of a wire you cut back beeps: do not fit this housing.") < fails.index(
+            "A terminal is in the wrong cavity"
+        )
+        # the flag's number is compared before the cut
+        flags = who.split(" ", 1)[1]
+        carries = f"{'It carries flag' if len(cut) == 1 else 'They carry flags'} {flags}: if not, cut nothing"
+        flat = " ".join(prepare.split())
+        assert flat.index(carries) < flat.index(f"Cut {who} off about")
         assert "and the other on every terminal in the housing in turn: it must stay silent each time." in housing
     bench = " ".join(pages[steps.guide_name(c, "bench")].split())
     # a beep at contact 6 means the wire is joined to something; a silent one is not proof it is the 3.3 V wire
@@ -1115,12 +1129,28 @@ def test_the_blade_shell_is_probed_against_a_ground_pin_of_the_extension_port_be
     assert any("USB socket next to the SD card" in s["claim"] and "not verified" in s["source"] for s in wiring.SOURCES)
     bench = " ".join(steps.guide(blade)[steps.guide_name(blade, "bench")].split())
     control = (
-        f"Before you fit a housing, put one meter probe on {blade.reference} and the other on {blade.control}: it must "
-        "beep."
+        f"Put one meter probe on {blade.reference} and the other on {blade.control}, as in the picture: it must beep."
     )
-    assert control in bench and "If it does not beep, that shell is not ground" in bench
-    assert bench.index(control) < bench.index("Then fit the P1 housing")  # before any housing is on a header
-    assert pi.shell_control == () and "Before you fit a housing" not in steps.guide(pi)[steps.guide_name(pi, "bench")]
+    assert control in bench and "use the one that beeps for the rest of this page" in bench
+    # the meter is shown to beep, then the shell is, before any housing is on a header
+    assert bench.index(steps.METER_PROOF) < bench.index(control) < bench.index("Fit the P1 housing")
+    picture = " ".join(words(steps.shell_control_picture(blade)))
+    assert "this USB socket's metal shell: touch its rim" in picture and f"The pin printed {pin} is GND." in picture
+    other = " ".join(steps.guide(pi)[steps.guide_name(pi, "bench")].split())
+    assert pi.shell_control == () and "use the one that beeps" not in other
+    assert other.index(steps.METER_PROOF) < other.index("Then fit the P1 housing")
+
+
+def test_a_silent_contact_1_names_the_turned_housing_first_where_that_takes_its_ground_away():
+    blade, pi = wiring.CARRIERS["blade"], wiring.CARRIERS["pi5"]
+    said = steps.silent_ground(blade)
+    assert said.index("is turned round") < said.index("ground wire is open")
+    # on the Pi 5 the turned P1 and P2 housings are judged each by the wiring
+    off = [
+        k for k, conn in wiring.CONNECTORS.items()
+        if steps.turned(pi, steps.housing(pi, k))[conn["pins"][0]] != "GND"
+    ]  # fmt: skip
+    assert ("is turned round" in steps.silent_ground(pi)) == bool(off)
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
@@ -1136,11 +1166,10 @@ def test_a_housing_pages_check_names_the_wire_with_the_resistor_as_read_in_ohms_
         else:
             assert f"Each wire except wire {n} beeps from its contact on the plug" in check
             assert (
-                f"Wire {n} reads close to {c.resistor_value} in ohms, and shows over-range to every other cavity"
-                in check
+                f"Wire {n} reads {steps.resistor_reads(c)} in ohms, and shows over-range to every other cavity" in check
             )
             assert f"(step {meter + 1})" in check
-            assert not re.search(r"\d\s*%|between \d+ and \d+ Ω", check)  # wiring.toml gives no tolerance
+            assert steps.resistor_reads(c) == "440 to 500 Ω"  # 470 Ω within wiring.toml's 5 %, outwards to 10 Ω
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
@@ -1181,7 +1210,8 @@ def test_the_cut_step_says_the_flag_goes_with_the_offcut_and_the_stub_has_none(k
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
 def test_the_pages_cite_the_schematic_for_wire_6_and_not_the_wikis_legend(key):
     # The wiki's legend has two pins of P2 the wrong way round (wiring.toml, the sources), so no step rests on it.
-    link = "[the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury)"
+    link = f"[the NiteFury schematic]({steps.SCHEMATIC})"
+    assert steps.SCHEMATIC.endswith("/Hardware/uEVB.pdf")  # the schematic itself, not the repository that has it
     for name, body in steps.guide(wiring.CARRIERS[key]).items():
         flat = " ".join(body.split())
         assert "LiteX wiki's legend" not in flat, name

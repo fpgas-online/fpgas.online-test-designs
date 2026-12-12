@@ -117,6 +117,7 @@ class Carrier:
     power_off: str = ""  # how the host is made dead before the cables are fitted, as a sentence
     contact: str = ""  # whom the reader tells what the guide cannot settle: "Tell {contact}."
     hat: Hat | None = None  # the HAT the pictures draw on the host, if it has one
+    resistor_percent: int = 0  # the tolerance of the resistors, in percent
     shell_control: tuple = ()  # (header key, pin) of a ground pin to probe the shell against before the housings go on
 
     def tag(self, sig):
@@ -216,7 +217,8 @@ def _carrier(key, raw):
     c = Carrier(
         key, raw["name"], raw["jtag_pins"], set(raw.get("resistors", [])), raw.get("resistor_value", ""), headers,
         wires, parts, raw.get("host", raw["name"]), raw.get("shell", ""), raw.get("power_off", "Power off the host."),
-        raw.get("contact", CONTACT), _hat(key, raw.get("hat")), tuple(raw.get("shell_control", ())),
+        raw.get("contact", CONTACT), _hat(key, raw.get("hat")), raw.get("resistor_percent", 0),
+        tuple(raw.get("shell_control", ())),
     )  # fmt: skip
     _check(c)
     return c
@@ -295,6 +297,8 @@ def _check(c):
         errors.append(f"{c.key}: no part names the HAT the pictures draw, {c.hat.name}")
     if c.resistors and not c.resistor_value:
         errors.append(f"{c.key}: resistors listed but no resistor_value")
+    if c.resistors and not c.resistor_percent:
+        errors.append(f"{c.key}: resistors listed but no resistor_percent, so no limits for the meter")
     for r in c.resistors:
         if r not in c.wires:
             errors.append(f"{c.key}: resistor listed for {r}, which is not wired")
