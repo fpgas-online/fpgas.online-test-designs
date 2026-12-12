@@ -1,7 +1,8 @@
 # .github/workflows/wiring.yml
 #
-# The Acorn wiring sheets and pin tables in docs/wiring/acorn/generated/ are built from wiring.toml.
-# This fails if they are out of date with it (or with the generator), or if the table does not check.
+# The wiring sheets, pictures and pin tables in docs/wiring/<board>/generated/ (acorn, tt-fpga) are built
+# from that board's wiring.toml. This fails if they are out of date with it (or with the generator), if a
+# table does not check, or if the test code's own numbers differ from wiring.toml.
 # The fpgas.online docs copy generated/ from main, so what is here is what readers see.
 name: "Wiring sheets"
 
@@ -22,6 +23,30 @@ permissions:
   contents: read
 
 jobs:
+  tt-fpga:
+    name: "Tiny Tapeout FPGA wiring: tests, and generated/ up to date"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v4
+
+      - name: Lint
+        run: |
+          uv run --no-project --with ruff ruff check docs/diagrams docs/wiring/tt-fpga
+          uv run --no-project --with ruff ruff format --check docs/diagrams docs/wiring/tt-fpga
+
+      - name: Tests
+        # test_code_agrees.py reads the test code's own copies of the wiring (designs/) and fails when one
+        # differs from wiring.toml.
+        run: >-
+          uv run --no-project --python 3.12 --with pytest --with pillow==12.3.0 --with fonttools==4.65.0
+          pytest docs/wiring/tt-fpga
+
+      - name: generated/ matches wiring.toml
+        run: uv run --python 3.12 docs/wiring/tt-fpga/gen.py --check
+
   check:
     name: "Acorn wiring: tests, and generated/ up to date"
     runs-on: ubuntu-latest
