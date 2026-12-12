@@ -286,7 +286,7 @@ How it tests:
   power-on default (GPIO0 to 8 pulled up, GPIO9 to 27 pulled down: Broadcom's *BCM2835 ARM Peripherals*, table
   6-31). The test's `PULLS:` line says which pull each line was given, and why.
 * **Afterwards the board is put back from its memory**, with no reset: the SDK's mode, the project it had
-  enabled (enabled again and reset), and its project clock, as the command server read them before the test.
+  enabled (enabled again and reset; none, if none was), and its project clock, as the command server read them before the test.
   The SDK's own one-line description of the board (`<DemoBoard in ASIC_RP_CONTROL, auto-clocking @ 10 tt07
   project 'tt_um_factory_test (1) @ '>`) must then read as it did; the `RESTORE:` line shows it. When it does
   not, or the test stopped part way, the test is an `error` and starts the board's SDK again by a soft reset

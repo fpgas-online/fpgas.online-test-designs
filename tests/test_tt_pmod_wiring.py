@@ -1369,6 +1369,9 @@ class RawRepl:
                         continue
                 if len(held.split(b"\x04")[0]) > self.block:
                     self.hung = True
+                    self.sock.sendall(
+                        b"FATAL: uncaught exception 20001234\r\nMemoryError: no memory\r\n"
+                    )
                     return
                 while b"\x04" in held:
                     code, held = held.split(b"\x04", 1)
@@ -1419,12 +1422,16 @@ def test_a_piece_the_board_cannot_run_or_take_is_said_with_the_heap_it_had():
     with pytest.raises(ttw.ProtocolError, match=r"could not run piece 2 of the command server \(61000 bytes of heap "
                                                 r"free before it\): MemoryError"):  # fmt: skip
         _started(block=3000, fail=b"def _sdk(args):")
+    with pytest.raises(ttw.ProtocolError, match=r"could not start the command loop \(61000 bytes of heap free before "
+                                                r"it\): .*MemoryError"):  # fmt: skip
+        _started(block=3000, fail=b"while True:\n        line = sys.stdin")
 
 
 def test_a_board_that_stops_while_it_is_sent_a_piece_is_said(monkeypatch):
     waited = ttw.Rp2Link.wait_for
     monkeypatch.setattr(ttw.Rp2Link, "wait_for", lambda self, marker, timeout=None: waited(self, marker, 0.5))
-    with pytest.raises(ttw.ProtocolError, match="stopped answering while it was sent piece 1 of the command server"):
+    with pytest.raises(ttw.ProtocolError, match=r"stopped answering while it was sent piece 1 of the command server .*"
+                                                r"and said: FATAL: uncaught exception .* MemoryError"):  # fmt: skip
         _started(block=1000)
 
 
@@ -1863,7 +1870,10 @@ class _FirmwareTT:
     def __init__(self, log):
         self._log = log
         self.mode = 2  # ASIC_RP_CONTROL
-        self.shuttle = types.SimpleNamespace(enabled=types.SimpleNamespace(name="tt_um_factory_test", enable=self._on))
+        self.shuttle = types.SimpleNamespace(
+            enabled=types.SimpleNamespace(name="tt_um_factory_test", enable=self._on),
+            disable=lambda: log.append(("sdk", "disable")),
+        )
         self.apply_configs = True
         self.clock = 10
         self.drift = False  # a restore that does not come back the same
@@ -1896,7 +1906,7 @@ class _FirmwareTT:
         return f"<DemoBoard mode {self.mode}{clocking}{' drifted' if self.drift else ''}>"
 
 
-def run_command_server(monkeypatch, commands, drift_after_init=False):
+def run_command_server(monkeypatch, commands, drift_after_init=False, project=True):
     """Run the RP2040 command server itself (FIRMWARE), under CPython, with a fake `machine`, `gc`, `time` and SDK.
     Returns the log: ("pin", gpio, mode, pull) for every Pin made, ("out", line) for every line it says."""
     log = []
@@ -1919,6 +1929,8 @@ def run_command_server(monkeypatch, commands, drift_after_init=False):
     for name, mod in (("machine", machine), ("gc", fake_gc), ("time", fake_time)):
         monkeypatch.setitem(sys.modules, name, mod)
     tt = _FirmwareTT(log)
+    if not project:
+        tt.shuttle.enabled = None
     script = list(commands)
 
     class Stdin:
@@ -1956,6 +1968,14 @@ def test_after_the_sdks_restore_the_way_out_leaves_its_pins_alone(monkeypatch):
     log = run_command_server(monkeypatch, ["sdk init", "sdk restore", "quit"])
     assert ("out", "TTW OK restored: <DemoBoard mode 2, auto-clocking @ 10>") in log
     assert released_after(log, "OK restored") == []
+
+
+@pytest.mark.parametrize("project, put_back", [(True, "enable"), (False, "disable")])
+def test_the_restore_leaves_no_project_on_when_none_was(monkeypatch, project, put_back):
+    """SDK 1.2.2's own config.ini names tt_um_factory_test, which a TT03p5 does not have, so no project is on when
+    the test starts: the one the test enabled must not stay on, or the restore can never match."""
+    log = run_command_server(monkeypatch, ["sdk init", "sdk restore", "quit"], project=project)
+    assert [e for e in log if e[0] == "sdk"] == [("sdk", put_back)]
 
 
 def test_a_ping_or_heap_read_after_the_restore_keeps_the_sdks_pins(monkeypatch):

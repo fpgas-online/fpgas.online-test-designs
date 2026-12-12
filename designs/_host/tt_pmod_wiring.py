@@ -399,6 +399,8 @@ def _sdk(args):
         t.mode = _saved_mode
         if project is not None:
             project.enable()
+        else:  # no project was on (a config.ini naming one the chip does not have, as SDK 1.2.2's does on a TT03p5)
+            t.shuttle.disable()
         _clock_stop(t)
         t.reset_project(True)
         time.sleep_ms(5)
@@ -543,7 +545,7 @@ def firmware_parts(firmware):
 
     The raw REPL holds all it is sent in one block of heap until the Ctrl-D, then compiles all of it at once. Beside
     the SDK an RP2040 has little heap left, in pieces, and a block that cannot grow stops MicroPython dead
-    (readline has no handler for the MemoryError): the board then answers nothing until its power is cut.
+    (the raw REPL's loop has no handler for the MemoryError): the board then answers nothing until its power is cut.
     """
     parts = [[]]
     for line in firmware.splitlines():
@@ -727,7 +729,9 @@ def raw_send(link, code, what):
         time.sleep(0.01)
     link.write(b"\x04")
     if link.wait_for(b"OK", timeout=5.0) is None:
-        raise ProtocolError(f"the board stopped answering while it was sent {what}")
+        said = link._buf.decode("utf-8", "replace").split()  # MicroPython's last words: "FATAL: uncaught exception …"
+        raise ProtocolError(f"the board stopped answering while it was sent {what}"
+                            f"{', and said: ' + ' '.join(said) if said else ''}")  # fmt: skip
 
 
 def raw_exec(link, code, what):
@@ -759,8 +763,12 @@ def start_firmware(link, firmware):
     free = raw_exec(link, collect, "the request for its free heap")
     for n, part in enumerate(definitions, 1):
         free = raw_exec(link, part + collect, f"piece {n} of the command server ({free} bytes of heap free before it)")
-    raw_send(link, loop, f"the command loop ({free} bytes of heap free before it)")
-    fields = link.expect(timeout=10.0)
+    what = f"the command loop ({free} bytes of heap free before it)"
+    raw_send(link, loop, what)
+    try:
+        fields = link.expect(timeout=10.0)
+    except ProtocolError as e:
+        raise ProtocolError(f"the board could not start {what}: {e}") from e
     if fields[:1] != ["READY"]:
         raise ProtocolError(f"unexpected first reply from the RP2: {fields}")
     return fields
