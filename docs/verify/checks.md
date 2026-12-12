@@ -370,6 +370,7 @@ When it fails:
 | `header fail: CDONE stayed high with CRESET held low: …` | the Fomu's header does not reach an iCE40's reset: it is not seated on the header, or this is not a Fomu EVT. The flash was not read |
 | `header fail: CDONE was low before the reset: …` | the Fomu's iCE40 runs no design (its flash's boot image did not load), or the board was found on USB but is not on the header. Nothing on the header was driven |
 | `header fail: the flash's JEDEC ID is …, not the EVT's W25Q128JV (ef7018)` | something answered on the header's SPI pins, but not the EVT's flash |
+| `header error: … GPIO<n> was left op, not an input`, the same after `header-load error: …` or `foboot-after error: …` (Fomu) | after the test the Pi still drives a line of the header, against the iCE40 and its flash. When the test failed too, that reason comes first. The check's next reset normally gives the lines back. To do it by hand, free the bus before the reset line, in this order: `sudo pinctrl set 8,9,10,11,24,25 ip`, then `sudo pinctrl set 27 ip`. Then `pinctrl get 17` must say `hi` (CDONE: the iCE40 has booted). If it stays `lo`, the Fomu needs a power cycle of the Pi, by the site operator |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
@@ -405,6 +406,7 @@ When it fails:
 | `header-load fail: no BIOS prompt within 30 s: …`, or `header-load fail: echo: …` (Fomu) | the iCE40 took the design (CDONE rose), but its text did not come back whole over the UART. Suspect the header's UART lines (GPIO14 and GPIO15); the `uart` test then fails the same way |
 | `header-load fail: the design on the UART is '…', not the …` (Fomu) | another design answered: the load did not take, or the `-bitstreams` package holds another board's design |
 | `header-load error: cannot open /dev/serial0: …`, `header-load error: the UART failed …` (Fomu) | the Pi could not use its serial port, or it went away during the test, so nothing is known about the Fomu. Something else may have the port open |
+| `header error: … GPIO<n> was left op, not an input`, the same after `header-load error: …` or `foboot-after error: …` (Fomu) | after the test the Pi still drives a line of the header, against the iCE40 and its flash. When the test failed too, that reason comes first. The check's next reset normally gives the lines back. To do it by hand, free the bus before the reset line, in this order: `sudo pinctrl set 8,9,10,11,24,25 ip`, then `sudo pinctrl set 27 ip`. Then `pinctrl get 17` must say `hi` (CDONE: the iCE40 has booted). If it stays `lo`, the Fomu needs a power cycle of the Pi, by the site operator |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
@@ -420,6 +422,7 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
+| `header error: … GPIO<n> was left op, not an input`, the same after `header-load error: …` or `foboot-after error: …` (Fomu) | after the test the Pi still drives a line of the header, against the iCE40 and its flash. When the test failed too, that reason comes first. The check's next reset normally gives the lines back. To do it by hand, free the bus before the reset line, in this order: `sudo pinctrl set 8,9,10,11,24,25 ip`, then `sudo pinctrl set 27 ip`. Then `pinctrl get 17` must say `hi` (CDONE: the iCE40 has booted). If it stays `lo`, the Fomu needs a power cycle of the Pi, by the site operator |
 | `foboot-after fail: foboot (1209:5bf0) did not come back on USB within 10 s of the closing reset…` | the check's last reset, which puts foboot back for the next user, did not bring foboot back: no design can be loaded over DFU until the Fomu is power-cycled (the site operator's power cycle of the Pi does it). With `only the foboot from before the reset is still listed` in the reason, the Fomu did not leave USB at the reset: check that it sits on the Pi's header and that CRESET (GPIO27) reaches it |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
