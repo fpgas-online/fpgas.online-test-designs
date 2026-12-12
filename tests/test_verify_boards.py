@@ -1781,13 +1781,12 @@ class _Parsed(Exception):
 
 
 @pytest.mark.parametrize(("board", "test"), [
-    pytest.param(b, name, id=f"{b.name}-{name}") for b in (ARTY, NETV2, FOMU, TT) for name in b.tests
+    pytest.param(b, name, id=f"{b.name}-{name}") for b in (ARTY, NETV2, FOMU, TT)
+    for name, t in b.tests.items() if "script" in t
 ])  # fmt: skip
 def test_every_test_is_given_only_arguments_its_script_takes(board, test, monkeypatch):
     """An argument the script does not know ends it before it tests anything, and the board fails for it."""
     t = board.tests[test]
-    if "script" not in t:
-        pytest.skip("no host script")
     root = pathlib.Path(__file__).parents[1]
     found = [p for top in ("designs", "verify/src", "packaging") for p in (root / top).rglob(t["script"])]
     assert len(found) == 1, f"{t['script']}: {found}"
