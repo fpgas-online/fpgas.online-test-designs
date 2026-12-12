@@ -55,7 +55,8 @@ NEITHER = (
     "If neither wire beeps, strip about {strip} mm from wires 1 and {last} and try again. If still neither beeps, "
     "stop: the ground point is not confirmed."
 )
-# The NiteFury's schematic (uEVB.pdf), which the Acorn's board shares: pin 6 of both sockets is on its +3V3 net (wiring.toml, the sources).
+# The NiteFury's schematic (uEVB.pdf), whose board the Acorn is: pin 6 of both sockets is on its +3V3 net
+# (wiring.toml, the sources).
 SCHEMATIC = "https://github.com/RHSResearchLLC/NiteFury-and-LiteFury"
 # The other result that proves nothing: the reader stops, and sends what the meter reads.
 BOTH = (
@@ -1512,8 +1513,8 @@ def procedure_parts(c, restart=False):
             f"{'the cut end' if one else 'each cut end'}. {'It goes' if one else 'They go'} in no cavity. "
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
-            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by [the NiteFury schematic]({SCHEMATIC}): it must never reach the "
-            "host. "
+            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn by [the NiteFury schematic]({SCHEMATIC}): it must "
+            "never reach the host. "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )
