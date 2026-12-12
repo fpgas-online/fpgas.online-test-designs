@@ -1369,9 +1369,7 @@ class RawRepl:
                         continue
                 if len(held.split(b"\x04")[0]) > self.block:
                     self.hung = True
-                    self.sock.sendall(
-                        b"FATAL: uncaught exception 20001234\r\nMemoryError: no memory\r\n"
-                    )
+                    self.sock.sendall(b"FATAL: uncaught exception 20001234\r\nMemoryError: no memory\r\n")
                     return
                 while b"\x04" in held:
                     code, held = held.split(b"\x04", 1)
