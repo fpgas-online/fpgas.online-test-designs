@@ -67,7 +67,7 @@ VCC = { label = "VCC", what = "3.3 V from the Acorn" }
 [[parts]]
 qty = 1
 part = "SQRL Acorn CLE-215+, CLE-215 or CLE-101 (the same card is sold as LiteFury and NiteFury)"
-note = "M.2 M-key, 2280"
+note = "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it; the M key: the cards sit in the Compute Blades' M.2 M-key slots)"
 
 [[parts]]
 qty = 1
