@@ -64,4 +64,4 @@ that says how to switch it on.
 * Before the JTAG tool runs, the check asks the header's GPIO chip whether each JTAG pin can be had. A kernel
   whose pin controller is strict (the RP1's on 6.18, seen on a CM5) does not lend a pin a driver has: on a
   Compute Blade with the serial port on, that is GPIO14. The tool is then not run and `jtag` fails, naming the
-  pin and who has it ([#127](https://github.com/fpgas-online/fpgas.online-test-designs/issues/127)).
+  pin and who has it ([fpgas.online-test-designs issue 127: on a Compute Blade the JTAG test cannot have GPIO14 while the serial port holds it](https://github.com/fpgas-online/fpgas.online-test-designs/issues/127)).

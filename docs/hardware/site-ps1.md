@@ -79,7 +79,7 @@ owner): Compute Module 5 Lite Rev 1.0, 8 GB, serial `9fb8cfc7cb291e63`; Raspbian
 no longer holds there.
 The card enumerates as `1e24:0101` (SQRL's factory image). `fpgas-acorn-verify`: `pcie-link` passes (5.0 GT/s,
 x1); `jtag` cannot run, because the serial port has GPIO14 (TMS) and that kernel does not lend it
-([#127](https://github.com/fpgas-online/fpgas.online-test-designs/issues/127)), so no scan has run there since, and the
+([fpgas.online-test-designs issue 127: on a Compute Blade the JTAG test cannot have GPIO14 while the serial port holds it](https://github.com/fpgas-online/fpgas.online-test-designs/issues/127)), so no scan has run there since, and the
 "P1 unmated" above for pi16 rests on the earlier pull-up reading alone; every other test waits for the card to be converted. How to read that result,
 and what has and has not been run on a Compute Blade:
 [How to run the Acorn check on a Compute Blade](https://docs.fpgas.online/en/latest/boards/acorn/checks/compute-blade.html). pi14, pi18 and pi20 were not read that day.
