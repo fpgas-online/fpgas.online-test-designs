@@ -99,8 +99,8 @@ The demo board has eight DIP switches on the design's inputs, `ui_in`: switch 1 
 [demo board schematic](https://github.com/TinyTapeout/tt-demo-pcb)). The check drives and reads `ui_in` from
 the Pi and from the board's microcontroller, so it needs every switch off, as Tiny Tapeout's own guides say.
 The `dip-switches` test checks it, before any other test loads a design
-([fpgas.online-test-designs issue 166: the TT FPGA boot check reads the demo board's DIP switches and fails naming any
-that are on](https://github.com/fpgas-online/fpgas.online-test-designs/issues/166)).
+([fpgas.online-test-designs issue 166: a DIP switch left on pulls its `ui_in` line to 3.3 V and can make the
+wiring tests misread](https://github.com/fpgas-online/fpgas.online-test-designs/issues/166)).
 
 * **Set every DIP switch off.** A switch that is on fails the board, named:
   `dip-switches fail: switch 4 is on: set all DIP switches off`.
