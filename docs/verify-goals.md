@@ -54,7 +54,8 @@ or fail. It passes only when all of these hold:
 * **Users are assumed not to write the flash.** Most never touch it. If one does, the check sees the flash no
   longer holds the golden design and fails the board. Letting users have part of the flash, locking the
   golden region, and restoring a flash a user changed are
-  [#68](https://github.com/fpgas-online/fpgas.online-test-designs/issues/68).
+  [fpgas.online-test-designs issue 68: lock the golden region of each board's SPI flash against user
+  writes](https://github.com/fpgas-online/fpgas.online-test-designs/issues/68).
 * **Each setup's expected wiring and expected figures** (DDR bandwidth, PCIe link width and speed, Ethernet
   throughput, ...) **are data files in this repository.**
 

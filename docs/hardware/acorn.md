@@ -246,7 +246,7 @@ Flash a persistent bitstream using OpenOCD or openFPGALoader. The S25FL256S supp
 
 ### Via PCIe (LiteX)
 
-LiteX provides PCIe-based programming via `litepcie_util` when a LiteX bitstream with PCIe support is already loaded. Which Welland boards run the fpgas.online SoC is in the [current verify results](../verify/current-results.md#current-results) and [#53](https://github.com/fpgas-online/fpgas.online-test-designs/issues/53).
+LiteX provides PCIe-based programming via `litepcie_util` when a LiteX bitstream with PCIe support is already loaded. Which Welland boards run the fpgas.online SoC is in the [current verify results](../verify/current-results.md#current-results) and [fpgas.online-test-designs issue 53: no Welland Acorn ran the pinned release](https://github.com/fpgas-online/fpgas.online-test-designs/issues/53).
 
 ## Self-test registers
 
@@ -302,7 +302,8 @@ is written as both 0 and 1: the counter's top bits stay 0 over a half, so those 
 and 0.
 
 The BIOS sets the DRAM up after printing its banner on the crossover UART, and stops once that console is full
-and nobody reads it ([#47](https://github.com/fpgas-online/fpgas.online-test-designs/pull/47)). On a board
+and nobody reads it ([fpgas.online-test-designs PR 47: the Acorn BIOS console never waits for a
+reader](https://github.com/fpgas-online/fpgas.online-test-designs/pull/47)). On a board
 nobody has attached to, the DRAM is then never initialised and every word of a BIST pass is an error. Read the
 console out first (`uart_xover_rxempty` at `0xf0001028`, `uart_xover_rxtx` at `0xf0001020`, where each read
 takes one character) until it is quiet; that also gives the BIOS's calibration and memtest output.

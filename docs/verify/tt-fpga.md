@@ -99,7 +99,8 @@ The demo board has eight DIP switches on the design's inputs, `ui_in`: switch 1 
 [demo board schematic](https://github.com/TinyTapeout/tt-demo-pcb)). The check drives and reads `ui_in` from
 the Pi and from the board's microcontroller, so it needs every switch off, as Tiny Tapeout's own guides say.
 The `dip-switches` test checks it, before any other test loads a design
-([#166](https://github.com/fpgas-online/fpgas.online-test-designs/issues/166)).
+([fpgas.online-test-designs issue 166: a DIP switch left on pulls its `ui_in` line to 3.3 V and can make the
+wiring tests misread](https://github.com/fpgas-online/fpgas.online-test-designs/issues/166)).
 
 * **Set every DIP switch off.** A switch that is on fails the board, named:
   `dip-switches fail: switch 4 is on: set all DIP switches off`.
@@ -126,7 +127,8 @@ The `dip-switches` test checks it, before any other test loads a design
 
 The check of an FPGA board ends by streaming one more design, [`tt-display`](../../designs/tt-display/README.md),
 so that the board's seven-segment display moves and the board looks alive on its camera
-([#139](https://github.com/fpgas-online/fpgas.online-test-designs/issues/139)): one segment runs round the
+([fpgas.online-test-designs issue 139: the Tiny Tapeout boot check leaves the display
+still](https://github.com/fpgas-online/fpgas.online-test-designs/issues/139)): one segment runs round the
 ring, the middle segment changes at each lap, the dot blinks once a second. It is not a test, and nothing
 reads it.
 
@@ -173,7 +175,8 @@ The design's page has the details: `designs/spram/README.md`
 ## The `sdk` test
 
 The first test of every Tiny Tapeout board
-([#132](https://github.com/fpgas-online/fpgas.online-test-designs/issues/132)). It loads nothing and asks the
+([fpgas.online-test-designs issue 132: a healthy Tiny Tapeout chip board cannot pass the boot
+check](https://github.com/fpgas-online/fpgas.online-test-designs/issues/132)). It loads nothing and asks the
 board nothing more: it judges what the board said when it was asked what it is. The chip, the shuttle, its
 die, the microcontroller and the SDK release must be a combination the SDK's releases support, since an SDK that
 does not know the board's chip cannot select a project on it (the die counts because two dies carry the name
@@ -225,7 +228,8 @@ is judged on its other tests, and it is reached over USB only.
 The `wiring` test of a board with a Tiny Tapeout chip (`tt-asic`) checks the three ribbon cables between the demo
 board's Pmod connectors and the Pi's Pmod HAT, wire by wire. It loads nothing: the board's microcontroller and
 the chip's own factory-test project make the signals
-([#132](https://github.com/fpgas-online/fpgas.online-test-designs/issues/132), first written as
+([fpgas.online-test-designs issue 132: a healthy Tiny Tapeout chip board cannot pass the boot
+check](https://github.com/fpgas-online/fpgas.online-test-designs/issues/132), first written as
 [PR #15](https://github.com/fpgas-online/fpgas.online-test-designs/pull/15)). The cabling it expects is the one the
 FPGA board's `wiring` expects too:
 
@@ -287,7 +291,8 @@ How it tests:
 
   They are then driven together, at one level, so the chip's copy of either can only agree with them. On an RP2040 one register write
   switches both. On an RP2350 they are in two registers, so both are inputs while the level changes; that drive has
-  no measured run ([#383](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)). The two send no names.
+  no measured run ([fpgas.online-test-designs issue 383: the RP2350 parts of the tt-asic wiring test have not been
+  measured](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)). The two send no names.
 * Every set of readings must agree the first time: a line that changes while nothing is switching fails the
   test, named (a loose contact), with no retry.
 * On the Pi, for the test only: the serial getty is stopped and SysRq is off (the console's GPIO14/15 are HAT
@@ -300,7 +305,8 @@ How it tests:
 * One line is not set back: GPIO14, the transmit pin of the Pi's header UART, stays an input, and a `CONSOLE:` line
   says so. It is HAT JC2, the line of the chip's `uo_out[1]`, which the chip drives all the time, so as a UART pin it
   would be a second output on that wire
-  ([#186](https://github.com/fpgas-online/fpgas.online-test-designs/issues/186)). Nothing in fpgas.online's
+  ([fpgas.online-test-designs issue 186: on chip boards the Pi's console TX and a chip output drive the same
+  line](https://github.com/fpgas-online/fpgas.online-test-designs/issues/186)). Nothing in fpgas.online's
   Pi root uses that UART on a chip board's Pi: the Pi's own console is not on it. From the Pi's start until this test the two do drive the same wire.
 * **Afterwards the board is put back from its memory**, with no reset: the SDK's mode, the project it had
   enabled (enabled again and reset; none, if none was), and its project clock, as the command server read them before the test.
@@ -317,7 +323,8 @@ How it tests:
 * The chip's factory test is enabled with the SDK's `config.ini` turned off (`apply_configs`): applied, it would
   set `ui_in = 1` and a 10 Hz clock, and the chip would drive its counter onto `uio[1:3]`, which the HAT joins to
   `ui_in[1:3]`. The restore turns it on again, as the board had it. The board as it starts drives those three nets
-  from both ends: [#181](https://github.com/fpgas-online/fpgas.online-test-designs/issues/181).
+  from both ends: [fpgas.online-test-designs issue 181: on chip boards two drivers share three nets from
+  power-on](https://github.com/fpgas-online/fpgas.online-test-designs/issues/181).
 
 The test is an `error`, not a `fail`, when it could not make its reading, and stops there:
 
@@ -350,7 +357,8 @@ heap" on an RP2040 and an RP2350 alike. The boot report keeps the lines just bef
   with JC10 are seen: the line is then held low, not by the Pi's pull-up.)
 * The least free heap the test accepts, `MIN_HEAP_FREE`, is 27000 bytes. It comes from one TT07 board, on an RP2040:
   its largest drop of free heap, 17424 bytes, plus headroom. The same floor is used on an RP2350, where the drop has
-  not been measured ([#383](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)).
+  not been measured ([fpgas.online-test-designs issue 383: the RP2350 parts of the tt-asic wiring test have not been
+  measured](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)).
 * A board on another shuttle may need more: its shuttle file is bigger (TT06's is about twice TT07's), so its SDK
   leaves less heap. Such a board fails loudly (`RP2 heap too low`).
 * A short between neighbouring wires is named by the two HAT pins that read as one. For `uio[6:7]`, which are driven

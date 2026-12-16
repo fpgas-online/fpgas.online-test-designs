@@ -12,7 +12,8 @@ What [verify-goals.md](../verify-goals.md) asks for that the check does not do y
 * `wiring` checks each Pmod pin in one direction only, FPGA to Pi.
 * On an Arty, `wiring` does not test the six wires on HAT JA pins 2-4 and JB pins 2-4 (they share three Pi
   pins, and the Arty design sends on both at once); its output says so. The TT FPGA's design takes turns there
-  and tests all 24 ([#142](https://github.com/fpgas-online/fpgas.online-test-designs/issues/142)).
+  and tests all 24 ([fpgas.online-test-designs issue 142: six of the 24 Pmod wires of a TT FPGA board are not tested by
+  the boot check](https://github.com/fpgas-online/fpgas.online-test-designs/issues/142)).
 * What `wiring` cannot tell on a TT FPGA board: the JA wire and the JB wire of the same number (2, 3 or 4)
   swapped with each other. The HAT joins those two wires on one Pi pin, so the Pi hears the same two pin
   numbers either way. Every other miswiring of the three ribbons changes what some Pi pin hears.
