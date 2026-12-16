@@ -2290,14 +2290,19 @@ def reach_name(c):
     return f"acorn-cable-{c.key}-reach.svg"
 
 
-def reach(c):
-    """The reach check: the host from above, the M.2 slot where the card sits, and where each half has to end."""
+def reach_sheet(c):
+    """The reach check, as its Sheet: the host from above, the M.2 slot where the card sits, and where each half has
+    to end."""
     sh = Sheet(W, 100)
     title(sh, f"{c.name}: where each half must reach", "from where the card will sit to the header")
     y = FIT_HOSTS[c.key](sh, c, 98, reach=True)
     sh.h = math.ceil(y + 14)
     sh.check(f"reach {c.key}")
-    return sh.svg()
+    return sh
+
+
+def reach(c):
+    return reach_sheet(c).svg()
 
 
 # A USB socket's metal shell in each host's photo, in photo pixels, where the photo shows one: blade.jpg.

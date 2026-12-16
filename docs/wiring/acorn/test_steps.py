@@ -310,15 +310,21 @@ def test_the_fitting_picture_draws_every_action_of_the_list_beside_it_with_its_n
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
-@pytest.mark.parametrize("half", [1, 2])
-def test_no_two_labels_of_the_fitting_picture_touch(key, half):
-    """Paper shows between any two labels' boxes, across or down; the housings' labels, which the blade sets side by
-    side under two close headers, keep LABEL_GAP."""
-    boxes = steps.fit_sheet(wiring.CARRIERS[key], half).boxes
+@pytest.mark.parametrize("picture", ["fit-1", "fit-2", "reach"])
+def test_no_two_labels_of_the_fitting_pictures_touch(key, picture):
+    """Paper shows between any two labels' boxes, across or down. The labels the blade sets side by side under two
+    close headers keep LABEL_GAP: the housings' in the fitting picture, the halves' ends in the reach picture."""
+    c = wiring.CARRIERS[key]
+    sheet = steps.reach_sheet(c) if picture == "reach" else steps.fit_sheet(c, int(picture[-1]))
+    boxes = sheet.boxes
+    paired = (" housing", " end")
     for (a, sa), (b, sb) in itertools.combinations(boxes, 2):
         apart = max(b[0] - a[2], a[0] - b[2], b[1] - a[3], a[1] - b[3])
-        least = steps.LABEL_GAP if sa.endswith(" housing") and sb.endswith(" housing") else 4
+        least = steps.LABEL_GAP if any(sa.endswith(s) and sb.endswith(s) for s in paired) else 4
         assert apart >= least - 0.5, (sa, sb, apart)
+    if picture == "reach" and key == "blade":
+        # the pair this test is for is there to be measured
+        assert sorted(s for _, s in boxes if s.endswith(" end")) == ["P1 end", "P2 end"]
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
