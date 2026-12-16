@@ -3,7 +3,8 @@
 A moving pattern for the seven-segment display of the TinyTapeout FPGA Demo Board. It is not a test: nothing
 reads it. The boot check (`fpgas-verify`) streams it into the FPGA as its last step, so the board looks alive on
 its camera until a visitor loads a design
-([#139](https://github.com/fpgas-online/fpgas.online-test-designs/issues/139)).
+([fpgas.online-test-designs issue 139: the Tiny Tapeout boot check leaves the display
+still](https://github.com/fpgas-online/fpgas.online-test-designs/issues/139)).
 
 | | |
 |---|---|
