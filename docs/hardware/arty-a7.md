@@ -9,20 +9,49 @@ The Digilent Arty A7 is a Xilinx Artix-7 development board used in the fpgas.onl
 ### What you need
 
 - a Raspberry Pi with the Arty on one of its USB ports
-- the fpgas.online apt repository added on the Pi ([fpgas-verify: installing it, step 1](../verify/installing.md#installing))
-- on bookworm: the fpgas.online-fpga-tools apt repository added too ([fpgas-verify: installing it, step 2](../verify/installing.md#installing)). Debian bookworm's openFPGALoader is too old for the check
+- `sudo` and `curl` on the Pi, and a network that reaches `apt.fpgas.online` and `fpgas.online`
 
 `grep VERSION_CODENAME /etc/os-release` says which release the Pi runs.
 
 ### Steps
 
-**1.** Install the Arty's packages. This also turns the check at boot on (`fpgas-verify.service`).
+**1.** Add the fpgas.online apt repository. Each line replaces the file it writes, so the step is safe to run again.
+
+The `curl` line downloads the repository's key. If the download fails, `curl` prints why and writes nothing. The last line lists the key: `apt.gpg` is about 1.2 kB (1164 bytes). If `ls` says `No such file or directory`, or the size is far from that, run the `curl` line again.
+
+```bash
+sudo install -d -m0755 /etc/apt/keyrings
+sudo curl -fsSL --remove-on-error -o /etc/apt/keyrings/apt.gpg https://apt.fpgas.online/apt.gpg
+echo "deb [signed-by=/etc/apt/keyrings/apt.gpg] https://apt.fpgas.online/$(. /etc/os-release; echo $VERSION_CODENAME)/ ./" \
+  | sudo tee /etc/apt/sources.list.d/apt.list
+ls -l /etc/apt/keyrings/apt.gpg
+```
+
+**2.** On bookworm only, add the fpgas.online-fpga-tools repository, before installing: Debian bookworm's openFPGALoader is too old for the check. On trixie, skip this step. On 32-bit Raspberry Pi OS (`ID=raspbian`) the suite is `raspbian-<release>`, which the line below writes.
+
+As in step 1, the step is safe to run again. Its last line lists the key: `fpgas.online-fpga-tools.gpg` is about 1.2 kB (1174 bytes). If it is missing or its size is far from that, run the `curl` line again.
+
+```bash
+sudo curl -fsSL --remove-on-error -o /etc/apt/keyrings/fpgas.online-fpga-tools.gpg \
+  https://fpgas.online/fpgas.online-fpga-tools/fpgas.online-fpga-tools.gpg
+echo "deb [signed-by=/etc/apt/keyrings/fpgas.online-fpga-tools.gpg] https://fpgas.online/fpgas.online-fpga-tools/$(. /etc/os-release; if [ "$ID" = raspbian ]; then echo "raspbian-$VERSION_CODENAME"; else echo "$VERSION_CODENAME"; fi)/ ./" \
+  | sudo tee /etc/apt/sources.list.d/fpgas.online-fpga-tools.list
+ls -l /etc/apt/keyrings/fpgas.online-fpga-tools.gpg
+```
+
+**3.** Read the new repositories' package lists.
+
+```bash
+sudo apt update
+```
+
+**4.** Install the Arty's packages. This also turns the check at boot on (`fpgas-verify.service`).
 
 ```bash
 sudo apt install fpgas-online-arty
 ```
 
-**2.** Check the board. Nothing is sent to the site: `--no-publish` makes sure.
+**5.** Check the board. Nothing is sent to the site: `--no-publish` makes sure.
 
 ```bash
 sudo fpgas-arty-verify --no-publish
