@@ -43,11 +43,21 @@ def test_every_hardware_page_with_an_install_section_is_a_board():
     }
 
 
-@pytest.mark.parametrize("board", ["acorn", "arty", "fomu", "netv2"])
+@pytest.mark.parametrize("board", ["arty", "fomu", "netv2"])
 def test_a_board_s_install_is_its_one_apt_install_and_stops_before_the_board_is_needed(board):
     page, package = check.boards()[board]
     for suite in ("bookworm", "trixie"):
         assert check.board_plan(page, suite) == [(1, "install", f"sudo apt install {package}")]
+
+
+def test_the_acorn_page_adds_the_repositories_in_place_with_the_commands_of_installing_md():
+    page, package = check.boards()["acorn"]
+    for suite in ("bookworm", "trixie"):
+        plan = check.board_plan(page, suite)
+        # steps 1 and 2 are installing.md's steps 1 and 2, command for command; then `apt update`, then the install
+        assert [(k, c) for _n, k, c in plan[:-1]] == [(k, c) for _n, k, c in check.setup_plan(suite)]
+        assert [n for n, _k, _c in plan] == [1] * 4 + [2] * 3 + [3, 4]
+        assert plan[-1][1:] == ("install", f"sudo apt install {package}")
 
 
 def test_the_tt_backports_step_runs_on_bookworm_only():
