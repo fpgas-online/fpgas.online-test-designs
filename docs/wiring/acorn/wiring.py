@@ -77,6 +77,7 @@ class Hat:
     pin1_box: tuple  # pins 1 to 26, boxed on the wiring sheet
     crop: tuple  # the part of the photo a cable picture shows
     m2_slot: tuple  # the M.2 socket
+    card_standoff: tuple  # the standoff the screw of a `largest_card` card goes into
 
 
 HAT_FIELDS = tuple(Hat.__dataclass_fields__)
@@ -89,7 +90,7 @@ def _hat(key, raw):
     if set(raw) != set(HAT_FIELDS):
         missing, extra = sorted(set(HAT_FIELDS) - set(raw)), sorted(set(raw) - set(HAT_FIELDS))
         raise WiringError(f"wiring.toml: {key}: the hat table lacks {missing} or has {extra} besides")
-    boxes = ("pin1_box", "crop", "m2_slot")
+    boxes = ("pin1_box", "crop", "m2_slot", "card_standoff")
     for f in boxes:
         x0, y0, x1, y1 = raw[f]
         if not (x0 < x1 and y0 < y1):
