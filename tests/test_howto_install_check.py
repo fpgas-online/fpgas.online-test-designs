@@ -50,14 +50,14 @@ def test_a_board_s_install_is_its_one_apt_install_and_stops_before_the_board_is_
         assert check.board_plan(page, suite) == [(1, "install", f"sudo apt install {package}")]
 
 
-def test_the_acorn_page_adds_the_repositories_in_place_and_the_fpga_tools_one_on_bookworm_only():
+def test_the_acorn_page_adds_the_repositories_in_place_with_the_commands_of_installing_md():
     page, package = check.boards()["acorn"]
-    bookworm = check.board_plan(page, "bookworm")
-    trixie = check.board_plan(page, "trixie")
-    assert [n for n, _k, _c in bookworm] == [1] * 4 + [2] * 3 + [3, 4]
-    assert [n for n, _k, _c in trixie] == [1] * 4 + [3, 4]
-    assert bookworm[-1][2] == f"sudo apt install {package}"
-    assert "fpgas.online-fpga-tools" in bookworm[5][2]
+    for suite in ("bookworm", "trixie"):
+        plan = check.board_plan(page, suite)
+        # steps 1 and 2 are installing.md's steps 1 and 2, command for command; then `apt update`, then the install
+        assert [(k, c) for _n, k, c in plan[:-1]] == [(k, c) for _n, k, c in check.setup_plan(suite)]
+        assert [n for n, _k, _c in plan] == [1] * 4 + [2] * 3 + [3, 4]
+        assert plan[-1][1:] == ("install", f"sudo apt install {package}")
 
 
 def test_the_tt_backports_step_runs_on_bookworm_only():

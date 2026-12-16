@@ -32,7 +32,7 @@ echo "deb [signed-by=/etc/apt/keyrings/apt.gpg] https://apt.fpgas.online/$(. /et
 ls -l /etc/apt/keyrings/apt.gpg
 ```
 
-**2.** On bookworm only, add the fpgas.online-fpga-tools repository, before installing: Debian bookworm's openFPGALoader is too old for the check. On trixie, skip this step. On 32-bit Raspberry Pi OS (`ID=raspbian`) the suite is `raspbian-<release>`, which the line below writes.
+**2.** Add the fpgas.online-fpga-tools repository, before installing, on every release. On bookworm Debian's openFPGALoader is too old for the check. On a Raspberry Pi 5 the check's `rp1-pio` test is there for this repository's openFPGALoader and its `rp1pio` cable. On 32-bit Raspberry Pi OS (`ID=raspbian`) the suite is `raspbian-<release>`, which the line below writes.
 
 As in step 1, the step is safe to run again. Its last line lists the key: `fpgas.online-fpga-tools.gpg` is about 1.2 kB (1174 bytes). If it is missing or its size is far from that, run the `curl` line again.
 
