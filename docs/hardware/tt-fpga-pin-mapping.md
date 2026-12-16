@@ -98,7 +98,8 @@ Two things about those shared GPIOs that are about testing, not wiring:
 - The pin identification design gives the two FPGA pins on each shared GPIO their turns: `ui_in[1:3]` send their
   pin numbers for 0.4 s while `uio[1:3]` are high impedance, then nobody for 0.1 s, then the reverse; the scan
   listens on each shared GPIO for a whole cycle and expects both numbers
-  ([#142](https://github.com/fpgas-online/fpgas.online-test-designs/issues/142)). One thing the test cannot
+  ([fpgas.online-test-designs issue 142: six of the 24 Pmod wires of a TT FPGA board are not tested by the boot
+  check](https://github.com/fpgas-online/fpgas.online-test-designs/issues/142)). One thing the test cannot
   tell even then: the JA wire and the JB wire of the same number (2, 3 or 4) swapped with each other. Both end
   on the same Pi pin, where the HAT joins them, so the Pi hears the same two numbers either way; the two
   ribbons swapped as a whole is caught, by their other five wires.

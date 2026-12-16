@@ -47,7 +47,8 @@ local ──ssh -o ProxyJump=pi@tweed.welland.mithis.com──> pi@10.21.2.46 's
   `10.21.2.<port>` under the [VLAN-per-port scheme](hardware/site-welland.md))
   have current addresses. The Arty/NeTV2/Fomu/TT entries carry flat
   `10.21.0.1NN` addresses that Welland does not use
-  ([#17](https://github.com/fpgas-online/fpgas.online-test-designs/issues/17)).
+  ([fpgas.online-test-designs issue 17: verify_hardware.py still uses the old Welland host names and
+  addresses](https://github.com/fpgas-online/fpgas.online-test-designs/issues/17)).
 
 **Direct-SSH hosts** (rpi5-netv2, rpi3-netv2): reachable directly by
 hostname; the login user is part of `target`.
