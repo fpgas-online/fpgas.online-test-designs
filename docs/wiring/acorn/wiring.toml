@@ -182,6 +182,11 @@ source = "our choice, not measured: 3.3 V across 470 Ω is at most 7 mA and 23 m
 
 [[sources]]
 carrier = "blade"
+claim = "That a 1/8 W resistor and its soldered joints fit in 3 mm heat-shrink tube"
+source = "the resistor: Stackpole Electronics' CF/CFM Series carbon film resistor datasheet (rev date 10/09/2014; www.seielect.com/catalog/sei-cf_cfm.pdf, read from the copy at https://datasheet.octopart.com/CF18JT150R-Stackpole-Electronics-datasheet-32780772.pdf, as seielect.com refused the download). Its CF18 is 0.125 W and its Mechanical Specifications give a body diameter of 1.70 ± 0.30 mm (so at most 2.00 mm), a body length of 3.30 ± 0.30 mm and a lead diameter of 0.45 ± 0.08 mm. The tube: TE Connectivity's Raychem RNF-100 datasheet (9-1773447-9, CIS WR 08/2011; https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=RNF-100_9-1773447-9&DocType=Catalog%20Section&DocLang=English&DocFormat=pdf&PartCntxt=CAT-HST-RNF100-1): a 2:1 tube whose 1/8 size has a minimum inside diameter as supplied of 3.2 mm and a maximum after heating of 1.6 mm. A body of at most 2.00 mm and leads of 0.45 mm go into 3.2 mm with 1.2 mm to spare, and the tube then shrinks onto them. The joints (a 0.45 mm lead beside a fine wire) are our reasoning from those sizes, not a figure from a datasheet. The resistor in the cable is no particular make: whoever builds the cable checks their resistor's body against the tube's 3.2 mm. Not tried on a built cable"
+
+[[sources]]
+carrier = "blade"
 claim = "That a Compute Module 4 takes the same wiring as a Compute Module 5"
 source = "Uptime Lab's assembly guide names both as modules for the Compute Blade, and its GPIO guide gives the blade's pins by GPIO number and names no difference between the two; the wiring's JTAG has been run by us on a CM5 only (pi20 at ps1, 7 October 2026). On a CM4: not run by us"
 
