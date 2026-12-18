@@ -22,6 +22,9 @@ flash:
   * When the log no longer has that line, or cannot be read, it binds nothing and the report says so, even if the Pi
     has another board and no Acorn. Restart the Pi: the check at boot always has the line.
   * The report says what was done: as a warning on the board, or in the reason when no board was found.
+  * It also quotes the link line from the kernel's probe after the bind. "link down" means the card was not
+    presenting PCIe then: the FPGA was not configured, or its design was not running. "link up" with the card still
+    not found means the card trained a link but did not answer the kernel.
   * `--test` does it too. `--identify` and `--label` never do.
 * It runs every test it can, in the order below; a fault in one does not stop the others.
 * Nothing is sent to the BARs of a board whose PCI IDs are not ours.

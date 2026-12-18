@@ -10,7 +10,12 @@ log says "link down", and nothing is done or said. With no link line (the log is
 gone after some days) or no readable log, nothing is bound and the report says so. The boot check always has the line.
 
 Tried once per check, never in a loop, and always said in the report: a card that needed it did not come up as it
-should. Only on a Raspberry Pi 5, where it was measured. A Compute Module's bridge is left alone, a CM5's too (so not
+should. The report also quotes what the kernel's probe after the bind said about the link. "link down" means the
+card was not presenting PCIe then (the FPGA not configured, or its design not running). "link up" with the card still
+not found means it trained a link but did not answer the kernel. On 18 December 2026 a bind on acorn-linden's host did
+not bring the card back, and its log was not kept, so that case could not be told apart.
+
+Only on a Raspberry Pi 5, where it was measured. A Compute Module's bridge is left alone, a CM5's too (so not
 core.is_pi5): on a Compute Blade a re-probe did not bring a lost card back, and it restarted for two hours (#213).
 """
 
@@ -23,6 +28,8 @@ MODEL = "Raspberry Pi 5"
 PLATFORM = pathlib.Path("/sys/bus/platform")
 DRIVER = "brcm-pcie"
 LINK_RE = r"brcm-pcie {}: link (up|down)"
+LINE_RE = r"brcm-pcie {}: (link (?:up|down)[^\n]*)"
+SAID_MAX = 60  # of the probe's line quoted, so a sentence stays within an event value (300, checks.fit)
 
 
 def unbound(root=PLATFORM):
@@ -42,8 +49,22 @@ def write_bind(path, name):
     path.write_text(name)
 
 
-def rebind(name, root, bind):
-    """Bind the bridge again, once; what came of it."""
+def probe_said(name, before, run):
+    """What the kernel said about the bridge's link since `before` (the log read before the bind): the probe's
+    own line, or why there is none."""
+    try:
+        after = kernel_log(run)
+    except Problem as p:
+        return f"the kernel log after it cannot be read ({p.reason[:SAID_MAX]})"
+    pattern = LINE_RE.format(re.escape(name))
+    new = re.findall(pattern, after)[len(re.findall(pattern, before)) :]
+    if not new:
+        return "the kernel logged no link line for it after the bind"
+    return f'the kernel\'s probe after it said "{new[-1].strip()[:SAID_MAX]}"'
+
+
+def rebind(name, root, bind, run, log):
+    """Bind the bridge again, once; what came of it, with what the kernel's probe then said about the link."""
     driver = root / "devices" / name / "driver"
     try:
         bind(root / "drivers" / DRIVER / "bind", name)
@@ -51,9 +72,11 @@ def rebind(name, root, bind):
         if driver.exists():  # another check, or a person, was first
             return "something else bound it again while the check ran"
         return f"binding it again failed: {e.strerror or e}"
-    return (
-        "the check bound it again" if driver.exists() else "the check tried to bind it again and it still has no driver"
-    )
+    if driver.exists():
+        got = "the check bound it again"
+    else:
+        got = "the check tried to bind it again and it still has no driver"
+    return f"{got}; {probe_said(name, log, run)}"
 
 
 def recover(model, run=run, root=PLATFORM, bind=write_bind):
@@ -70,7 +93,7 @@ def recover(model, run=run, root=PLATFORM, bind=write_bind):
     for name in names:
         links = re.findall(LINK_RE.format(re.escape(name)), log)
         if links and links[-1] == "up":
-            got = rebind(name, root, bind)
+            got = rebind(name, root, bind, run, log)
             out.append(
                 f"PCIe host bridge {name} had no driver when the check began, although its link was up; {got} (#328)"
             )
