@@ -13,7 +13,9 @@ Tried once per check, never in a loop, and always said in the report: a card tha
 should. The report also quotes what the kernel's probe after the bind said about the link. "link down" means the
 card was not presenting PCIe then (the FPGA not configured, or its design not running). "link up" with the card still
 not found means it trained a link but did not answer the kernel. On 18 December 2026 a bind on acorn-linden's host did
-not bring the card back, and its log was not kept, so that case could not be told apart. Only on a Raspberry Pi 5, where it was measured. A Compute Module's bridge is left alone, a CM5's too (so not
+not bring the card back, and its log was not kept, so that case could not be told apart.
+
+Only on a Raspberry Pi 5, where it was measured. A Compute Module's bridge is left alone, a CM5's too (so not
 core.is_pi5): on a Compute Blade a re-probe did not bring a lost card back, and it restarted for two hours (#213).
 """
 
@@ -70,7 +72,10 @@ def rebind(name, root, bind, run, log):
         if driver.exists():  # another check, or a person, was first
             return "something else bound it again while the check ran"
         return f"binding it again failed: {e.strerror or e}"
-    got = "the check bound it again" if driver.exists() else "the check tried to bind it again and it still has no driver"
+    if driver.exists():
+        got = "the check bound it again"
+    else:
+        got = "the check tried to bind it again and it still has no driver"
     return f"{got}; {probe_said(name, log, run)}"
 
 
