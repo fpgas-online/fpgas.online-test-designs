@@ -1,7 +1,8 @@
 """Tests for the Acorn's re-bind of a PCIe host bridge the kernel gave up at boot (boards/acorn/bridge.py, #328).
 
 The kernel lines are from acorn-linden's host (a Raspberry Pi 5): the boot of 26 November 2026, when the card did
-not answer the first configuration read, and the re-bind of 12 December 2026, which brought it back.
+not answer the first configuration read, and the re-bind of 12 December 2026, which brought it back. AGAIN is the probe
+line of the boot after the power cycle of 18 December 2026, when the card answered.
 """
 
 import json
@@ -17,14 +18,15 @@ NAME = "1000110000.pcie"
 UP = f"[    2.101038] brcm-pcie {NAME}: link up, 2.5 GT/s PCIe x1 (!SSC)\n"
 DOWN = f"[    2.317000] brcm-pcie {NAME}: link down\n"
 OTHER = "[    2.445301] brcm-pcie 1000120000.pcie: link up, 5.0 GT/s PCIe x4 (!SSC)\n"
+AGAIN = f"[   20.701220] brcm-pcie {NAME}: link up, 5.0 GT/s PCIe x1 (!SSC)\n"
 
 
 class Kernel:
     """/sys/bus/platform as the Pi 5 has it (the RP1's bridge bound), and the driver's answer to a bind."""
 
-    def __init__(self, root, log, bound=False, answers=True, error=None, rc=0, beaten=False):
+    def __init__(self, root, log, bound=False, answers=True, error=None, rc=0, beaten=False, after=""):
         self.root, self.log, self.answers, self.error, self.binds = root, log, answers, error, []
-        self.rc, self.beaten = rc, beaten
+        self.rc, self.beaten, self.after = rc, beaten, after
         self.driver = root / "drivers" / "brcm-pcie"
         self.driver.mkdir(parents=True)
         for name, has_driver in (("1000120000.pcie", True), (NAME, bound)):
@@ -46,6 +48,8 @@ class Kernel:
             (self.root / "devices" / name / "driver").symlink_to(self.driver)
         if self.error:
             raise self.error
+        # the driver's probe logs its link line before the write returns
+        self.log = self.after if isinstance(self.after, Problem) else self.log + self.after
         if self.answers:
             (self.root / "devices" / name / "driver").symlink_to(self.driver)
 
@@ -122,6 +126,33 @@ def test_a_card_that_still_does_not_answer_is_said_and_tried_once(tmp_path):
     kernel = Kernel(tmp_path, UP, answers=False)
     said = kernel.recover()
     assert kernel.binds == [NAME] and "still has no driver" in said[0]
+
+
+@pytest.mark.parametrize(
+    ("answers", "after", "said"),
+    [
+        (True, AGAIN, 'the kernel\'s probe after it said "link up, 5.0 GT/s PCIe x1 (!SSC)"'),
+        # a link that trained while the card still did not answer: the FPGA was up (#328 again)
+        (False, UP.replace("2.101038", "20.648704"), 'said "link up, 2.5 GT/s PCIe x1 (!SSC)"'),
+        # no link at all: the card was not presenting PCIe (not configured, or its design not running)
+        (False, DOWN, 'the kernel\'s probe after it said "link down"'),
+        (True, OTHER, "the kernel logged no link line for it after the bind"),
+        (True, "", "the kernel logged no link line for it after the bind"),
+        (True, Problem("error", "dmesg is gone"), "the kernel log after it cannot be read (dmesg is gone)"),
+    ],
+)
+def test_the_report_quotes_what_the_probe_after_the_bind_said_about_the_link(tmp_path, answers, after, said):
+    """On 18 December 2026 a bind did not bring acorn-linden's card back, and no record told a card that was not
+    configured from one that did not answer: the probe's line after the bind tells them apart."""
+    kernel = Kernel(tmp_path, UP + OTHER, answers=answers, after=after)
+    out = kernel.recover()
+    assert kernel.binds == [NAME] and len(out) == 1 and said in out[0] and out[0].endswith("(#328)")
+
+
+def test_only_lines_logged_after_the_bind_are_quoted(tmp_path):
+    """The boot's own "link up" is in the log before the bind; it is not the probe's answer."""
+    kernel = Kernel(tmp_path, UP + UP + OTHER, after="")
+    assert "no link line" in kernel.recover()[0]
 
 
 def test_a_bind_the_kernel_refuses_is_said(tmp_path):
@@ -257,9 +288,18 @@ def test_a_check_that_crashes_after_the_bind_still_says_it(check, monkeypatch, t
 
 
 @pytest.mark.parametrize(
-    "log", [UP, OTHER, Problem("fail", "dmesg did not finish within 10 s: " + "x" * 500), "x" * 5000]
+    ("log", "after"),
+    [
+        (UP, ""),
+        (OTHER, ""),
+        (Problem("fail", "dmesg did not finish within 10 s: " + "x" * 500), ""),
+        ("x" * 5000, ""),
+        (UP, UP.replace("(!SSC)", "x" * 500)),
+        (UP, Problem("fail", "dmesg did not finish within 10 s: " + "x" * 500)),
+    ],
 )
-def test_each_sentence_fits_an_event_value(tmp_path, log):
+def test_each_sentence_fits_an_event_value(tmp_path, log, after):
     """The site keeps 300 characters of a value (checks.py)."""
-    kernel = Kernel(tmp_path, log, rc=1 if log == "x" * 5000 else 0, answers=False)
-    assert all(len(s) <= 300 for s in kernel.recover()) and kernel.recover()
+    kernel = Kernel(tmp_path, log, rc=1 if log == "x" * 5000 else 0, answers=False, after=after)
+    said = kernel.recover()
+    assert said and all(len(s) <= 300 for s in said)
