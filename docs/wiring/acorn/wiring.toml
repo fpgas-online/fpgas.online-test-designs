@@ -67,7 +67,7 @@ VCC = { label = "VCC", what = "3.3 V from the Acorn" }
 [[parts]]
 qty = 1
 part = "SQRL Acorn CLE-215+, CLE-215 or CLE-101 (the same card is sold as LiteFury and NiteFury)"
-note = "M.2 M-key, 2280"
+note = "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury, the same card)"
 
 [[parts]]
 qty = 1
@@ -179,6 +179,11 @@ source = "Uptime Lab's GPIO guide says the Extension Port carries pins 1 to 10 o
 carrier = "blade"
 claim = "The resistor's 470 Ω, 5 % and 1/8 W"
 source = "our choice, not measured: 3.3 V across 470 Ω is at most 7 mA and 23 mW, well under 1/8 W (125 mW). 5 % is the common tolerance, and a meter reading from 440 to 500 Ω is that, rounded outwards to 10 Ω"
+
+[[sources]]
+carrier = "blade"
+claim = "That a 1/8 W resistor and its soldered joints fit in 3 mm heat-shrink tube"
+source = "the resistor: Stackpole Electronics' CF/CFM Series carbon film resistor datasheet (rev date 10/09/2014; www.seielect.com/catalog/sei-cf_cfm.pdf, read from the copy at https://datasheet.octopart.com/CF18JT150R-Stackpole-Electronics-datasheet-32780772.pdf, as seielect.com refused the download). Its CF18 is 0.125 W and its Mechanical Specifications give a body diameter of 1.70 ± 0.30 mm (so at most 2.00 mm), a body length of 3.30 ± 0.30 mm and a lead diameter of 0.45 ± 0.08 mm. The tube: TE Connectivity's Raychem RNF-100 datasheet (9-1773447-9, CIS WR 08/2011; https://www.te.com/commerce/DocumentDelivery/DDEController?Action=srchrtrv&DocNm=RNF-100_9-1773447-9&DocType=Catalog%20Section&DocLang=English&DocFormat=pdf&PartCntxt=CAT-HST-RNF100-1): a 2:1 tube whose 1/8 size has a minimum inside diameter as supplied of 3.2 mm and a maximum after heating of 1.6 mm. A body of at most 2.00 mm and leads of 0.45 mm go into 3.2 mm with 1.2 mm to spare, and the tube then shrinks onto them. The joints (a 0.45 mm lead beside a fine wire) are our reasoning from those sizes, not a figure from a datasheet. The resistor in the cable is no particular make: whoever builds the cable checks their resistor's body against the tube's 3.2 mm. Not tried on a built cable"
 
 [[sources]]
 carrier = "blade"

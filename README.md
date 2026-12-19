@@ -79,7 +79,7 @@ and the current results on the Welland Pis.
 | [DDR Memory](docs/tests/ddr-memory.md) | Yes | Yes | — | — | Yes | — | — |
 | [SPI Flash ID](docs/tests/spi-flash-id.md) | Yes | Yes | Yes | — | Yes | — | — |
 
-¹ A design is built, but the Fomu EVT's PMOD pins reach no pin of the Pi's header it sits on, so the test cannot pass there ([#202](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
+¹ A design is built, but the Fomu EVT's PMOD pins reach no pin of the Pi's header it sits on, so the test cannot pass there ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
 
 See [docs/tests/](docs/tests/) for detailed test specifications.
 

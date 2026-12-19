@@ -43,11 +43,40 @@ def test_every_hardware_page_with_an_install_section_is_a_board():
     }
 
 
-@pytest.mark.parametrize("board", ["acorn", "arty", "fomu", "netv2"])
-def test_a_board_s_install_is_its_one_apt_install_and_stops_before_the_board_is_needed(board):
+@pytest.mark.parametrize("board", ["arty", "fomu"])
+def test_the_arty_and_fomu_pages_add_fpga_tools_on_bookworm_only_with_the_commands_of_installing_md(board):
     page, package = check.boards()[board]
+    bookworm = check.board_plan(page, "bookworm")
+    trixie = check.board_plan(page, "trixie")
+    # on bookworm: installing.md's steps 1 and 2, command for command; then `apt update`, then the install
+    assert [(k, c) for _n, k, c in bookworm[:-1]] == [(k, c) for _n, k, c in check.setup_plan("bookworm")]
+    assert [n for n, _k, _c in bookworm] == [1] * 4 + [2] * 3 + [3, 4]
+    # on trixie Debian's openFPGALoader is enough: step 1, `apt update`, then the install
+    assert [(k, c) for _n, k, c in trixie[:-1]] == [(k, c) for n, k, c in check.setup_plan("trixie") if n != 2]
+    assert [n for n, _k, _c in trixie] == [1] * 4 + [3, 4]
+    for plan in (bookworm, trixie):
+        assert plan[-1][1:] == ("install", f"sudo apt install {package}")
+
+
+def test_the_netv2_page_adds_fpga_tools_on_every_release_with_the_commands_of_installing_md():
+    # The page adds it on a Pi 5 (any release) and on bookworm (any Pi); the check does not model the Pi, so
+    # the step is unlimited and both releases run it.
+    page, package = check.boards()["netv2"]
     for suite in ("bookworm", "trixie"):
-        assert check.board_plan(page, suite) == [(1, "install", f"sudo apt install {package}")]
+        plan = check.board_plan(page, suite)
+        assert [(k, c) for _n, k, c in plan[:-1]] == [(k, c) for _n, k, c in check.setup_plan(suite)]
+        assert [n for n, _k, _c in plan] == [1] * 4 + [2] * 3 + [3, 4]
+        assert plan[-1][1:] == ("install", f"sudo apt install {package}")
+
+
+def test_the_acorn_page_adds_the_repositories_in_place_with_the_commands_of_installing_md():
+    page, package = check.boards()["acorn"]
+    for suite in ("bookworm", "trixie"):
+        plan = check.board_plan(page, suite)
+        # steps 1 and 2 are installing.md's steps 1 and 2, command for command; then `apt update`, then the install
+        assert [(k, c) for _n, k, c in plan[:-1]] == [(k, c) for _n, k, c in check.setup_plan(suite)]
+        assert [n for n, _k, _c in plan] == [1] * 4 + [2] * 3 + [3, 4]
+        assert plan[-1][1:] == ("install", f"sudo apt install {package}")
 
 
 def test_the_tt_backports_step_runs_on_bookworm_only():

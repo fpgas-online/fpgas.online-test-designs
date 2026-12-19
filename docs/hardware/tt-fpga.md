@@ -249,7 +249,8 @@ openFPGALoader -b tt_fpga -d /dev/ttyACM0 bitstream.bin
 checked 2026-10-04) the iCE40's configuration SPI (SPI_SS=pin 16, SPI_SCK=pin 15,
 SPI_SO=pin 14, SPI_SI=pin 17) goes only to the demo board's microcontroller, which
 loads the bitstream at every power-up. So there is no SPI Flash ID test for
-this board ([#52](https://github.com/fpgas-online/fpgas.online-test-designs/issues/52)).
+this board ([fpgas.online-test-designs issue 52: the TT FPGA flash test read JEDEC ID 0x000000 on every
+board](https://github.com/fpgas-online/fpgas.online-test-designs/issues/52)).
 
 ## LiteX Integration
 
@@ -329,7 +330,8 @@ uv run python verify_hardware.py --board tt --host <host>   # a name in verify_h
 ```
 
 `verify_hardware.py`'s `HOSTS` table names these boards by old host names and addresses that the site does not
-use ([#17](https://github.com/fpgas-online/fpgas.online-test-designs/issues/17)). The
+use ([fpgas.online-test-designs issue 17: verify_hardware.py still uses the old Welland host names and
+addresses](https://github.com/fpgas-online/fpgas.online-test-designs/issues/17)). The
 `fpgas-tt` daemon must be stopped before the wrapper can open the serial port
 (see [Deployment](#deployment)).
 
@@ -353,7 +355,8 @@ the SDK), and the public site and the `fpgas-tt` daemon expect the SDK to be the
 **Nothing replaces `main.py`.** Until 2026-10, `tt_test_wrapper.py` overwrote it with a no-op ("TT FPGA board
 ready") after every load, as a workaround for the stock `ttdbv3` firmware hanging in `DemoBoard()`.
 SDK 3.1.0 boots cleanly, and with the no-op the SDK never started, so the boot check could not identify the
-board ([#117](https://github.com/fpgas-online/fpgas.online-test-designs/issues/117)). The wrapper no longer
+board ([fpgas.online-test-designs issue 117: the boot check replaced the Tiny Tapeout demo board's main.py with a
+no-op](https://github.com/fpgas-online/fpgas.online-test-designs/issues/117)). The wrapper no longer
 touches it.
 
 The boot check starts the SDK before it asks who the board is: `tt_sdk_start.py` soft-resets the board from the

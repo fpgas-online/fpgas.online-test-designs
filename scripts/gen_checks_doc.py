@@ -35,6 +35,8 @@ ANY_CHECK = (
     "[common failures](common-failures.md#common-failures)."
 )
 ISSUE = "https://github.com/fpgas-online/fpgas.online-test-designs/issues/{}"
+# What each issue the board modules name is about, for its link's text: the repository, the number and one sentence.
+ISSUE_TEXT = {341: "the NeTV2 boot check does not run its ethernet test"}
 # Acorn's power-cycle test runs only when the check is asked for it (power_cycle_check in fpgas-verify.toml).
 ASKED = {"power_cycle_check": True}
 
@@ -125,7 +127,8 @@ def variants_of(board):
 def runs(board, variant, test, untested, derived, only_when_asked):
     """What the check runs for `test`, in Markdown: its host script, what it is derived from, or why it does not run."""
     if test in untested:
-        issue = f"[#{untested[test]}]({ISSUE.format(untested[test])})"
+        number = untested[test]
+        issue = f"[fpgas.online-test-designs issue {number}: {ISSUE_TEXT[number]}]({ISSUE.format(number)})"
         if checks.UNTESTED_FAILS:
             return f"nothing: it has no boot-check test ({issue}), and the board fails its check for that"
         return f"nothing: it has no boot-check test ({issue}); the board can still pass"

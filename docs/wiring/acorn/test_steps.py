@@ -1121,6 +1121,19 @@ def test_the_molex_cables_length_is_in_the_parts_note_and_its_source_names_both_
         assert "100 mm, as listed by DigiKey and RS Components." in tables.bom(c)
 
 
+def test_the_cards_size_is_in_the_parts_note_and_its_source_gives_the_size_and_the_slot():
+    (part,) = (p for p in wiring.DATA["parts"] if p["part"].startswith("SQRL Acorn CLE-215+"))
+    (source,) = (s for s in wiring.SOURCES if s["claim"] == "The card's form, M.2 2280 with an M key")
+    assert "22 × 80 mm from RHS Research's repository" in source["source"]
+    assert "Compute Blades' M.2 M-key slots" in source["source"]
+    assert part["note"] == (
+        "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it "
+        "for the LiteFury and NiteFury, the same card)"
+    )
+    for c in wiring.CARRIERS.values():
+        assert part["note"] in tables.bom(c)
+
+
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
 def test_the_wire_cut_back_is_found_by_its_place_and_checked_against_every_terminal(key):
     c = wiring.CARRIERS[key]

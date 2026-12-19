@@ -302,7 +302,7 @@ Group on the dashboards: `peripherals`.
 | Board | Variants | What it checks | What the check runs |
 |---|---|---|---|
 | Digilent Arty A7 | `a7-35` | the design answers ARP and ping through the Pi's USB Ethernet adapter cabled to its RJ45 | loads its test design, then runs [`test_ethernet.py`](../../designs/ethernet-test/host/test_ethernet.py) |
-| Kosagi NeTV2 | `a7-35`, `a7-100` | the design answers ARP and ping through a Pi USB Ethernet adapter cabled to the NeTV2's RJ45 | nothing: it has no boot-check test ([#341](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341)), and the board fails its check for that |
+| Kosagi NeTV2 | `a7-35`, `a7-100` | the design answers ARP and ping through a Pi USB Ethernet adapter cabled to the NeTV2's RJ45 | nothing: it has no boot-check test ([fpgas.online-test-designs issue 341: the NeTV2 boot check does not run its ethernet test](https://github.com/fpgas-online/fpgas.online-test-designs/issues/341)), and the board fails its check for that |
 
 Not for:
 
