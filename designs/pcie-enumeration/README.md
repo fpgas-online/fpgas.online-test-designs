@@ -27,11 +27,13 @@ After programming the FPGA (SRAM only, never flash on Acorn boards):
 
 ```sh
 echo 1 > /sys/bus/pci/rescan
-uv run python designs/pcie-enumeration/host/test_pcie_enumeration.py --board acorn
+uv run python designs/pcie-enumeration/host/test_pcie_enumeration.py --board acorn --flow yosys-nextpnr
 ```
 
-The test checks for PCIe device `10ee:7011`, link speed 5 GT/s, width x1,
-and BAR0 allocation.
+The test checks for the PCIe device the bitstream's core gives, link speed 5 GT/s, width x1,
+and BAR0 allocation. The device is `10ee:7011` from the open-source pcie_7x core (the yosys-nextpnr and yosys-vivado flows; CI builds the NeTV2's on yosys-nextpnr), `10ee:7021` from Xilinx's IP (a vivado-vivado build). Name the flow that built the loaded
+bitstream with `--flow`, or give `--bitstream` with its build directory, or `--device-id`; with none of
+them the test stops rather than guess.
 
 ## openXC7 Toolchain Workarounds
 

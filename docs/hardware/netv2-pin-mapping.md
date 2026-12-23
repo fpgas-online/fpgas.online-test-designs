@@ -150,9 +150,9 @@ The NeTV2 supports PCIe x1, x2, and x4. Only rpi5-netv2 has a PCIe connection (R
 | Parameter | Value |
 |-----------|-------|
 | Vendor ID | `10ee` (Xilinx) |
-| Device ID | `7011` |
+| Device ID | `7011` from the open-source pcie_7x core (yosys-nextpnr, yosys-vivado; CI builds yosys-nextpnr); `7021` from Xilinx's IP (vivado-vivado) |
 | Link | Gen2 x1 |
-| Command | `lspci -d 10ee:7011` |
+| Command | `lspci -d 10ee:` |
 
 ## SPI Flash
 
