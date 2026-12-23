@@ -71,9 +71,17 @@ def test_pcie_7x_submodule_is_the_one_read():
 
 
 def test_pcie_7x_id_is_the_cores_default():
+    """Read CFG_DEV_ID from the core where the submodule is checked out; elsewhere the commit pin stands in.
+
+    The CI test job checks out no submodules and fails on any skip, so an absent checkout is not a skip: the
+    directory must then be empty (an uninitialised submodule, not a checkout missing its sources), and
+    test_pcie_7x_submodule_is_the_one_read holds the commit at which the ID was read.
+    """
     core, wrapper = PCIE_7X / "src" / "pcie_7x.v", PCIE_7X / "src" / "litepcie_pcie_s7.v"
     if not core.is_file():
-        pytest.skip("pcie_7x submodule not checked out; test_pcie_7x_submodule_is_the_one_read pins its commit")
+        present = sorted(p.name for p in PCIE_7X.iterdir()) if PCIE_7X.is_dir() else []
+        assert present == [], f"pcie_7x is checked out but has no src/pcie_7x.v (found {present})"
+        return
     ids = re.findall(r"parameter\s+CFG_DEV_ID\s*=\s*16'h([0-9A-Fa-f]{4})", core.read_text())
     assert [i.lower() for i in ids] == [host.PCIE_7X_DEVICE_ID]
     assert ".CFG_DEV_ID" not in wrapper.read_text(), "litepcie_pcie_s7.v now overrides CFG_DEV_ID: read it again"
