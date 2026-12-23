@@ -109,7 +109,7 @@ The NeTV2 is designed to sit on top of a Raspberry Pi, connecting through the 40
 - **Board type**: in one setup, a bare developer NeTV2 (unpackaged)
 - **GPIO connection**: JTAG (4 signals + SRST) and UART (TX/RX)
 - **PCIe connection**: Gen2 x1 via RPi5 PCIe connector
-- **lspci**: a Xilinx device, vendor `10ee`, device `7011`, once a design with a PCIe endpoint is loaded
+- **lspci**: a Xilinx device, vendor `10ee`, once a design with a PCIe endpoint is loaded: device `7011` from the open-source pcie_7x core (the yosys-nextpnr and yosys-vivado flows; CI builds the NeTV2's PCIe design on yosys-nextpnr), `7021` from Xilinx's IP (a vivado-vivado build)
 
 ### On a Raspberry Pi 3
 
@@ -201,7 +201,7 @@ This is tracked in the openFPGALoader fork: [mithro/openFPGALoader (feature/rp1-
 | FPGA TX | E14      | GPIO15 (RXD) | Pin 10         | LVCMOS33     |
 | FPGA RX | E13      | GPIO14 (TXD) | Pin 8          | LVCMOS33     |
 
-The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On the RPi, this serial port is available as `/dev/ttyAMA0` or `/dev/serial0`.
+The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On a site Pi this serial port is `/dev/ttyAMA0`: the PL011, which a Pi 5 gets on GPIO14/15 from `dtoverlay=uart0-pi5` and a Pi 3B+ from `dtoverlay=disable-bt` (both in every site Pi's `config.txt`; see [netv2-pin-mapping.md](netv2-pin-mapping.md#serial-device-by-host)). `/dev/serial0` is not the same port on every model, so name `/dev/ttyAMA0`.
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 
@@ -259,11 +259,14 @@ The NeTV2 supports PCIe x1, x2, and x4 configurations. All share the same clock 
 | x4 lane 2 | D9   | C9   | D7   | C7   |
 | x4 lane 3 | B8   | A8   | B4   | A4   |
 
-When connected to the RPi5 via PCIe Gen2 x1, the FPGA appears as:
-```
-Vendor: 10ee (Xilinx)
-Device: 7011
-```
+When connected to the RPi5 via PCIe Gen2 x1, a pcie-enumeration build appears as vendor `10ee` (Xilinx) and a device ID that depends on its PCIe core:
+
+| Flow | PCIe core | Device |
+|------|-----------|--------|
+| yosys-nextpnr (the one CI builds), yosys-vivado | open-source pcie_7x, `CFG_DEV_ID` default | `7011` |
+| vivado-vivado | Xilinx's pcie_7x IP, LitePCIe's `Device_ID` = 7020 + lanes | `7021` |
+
+Sources: regymm/pcie_7x `src/pcie_7x.v:11` at fbf8111 (the submodule's pin); LitePCIe `litepcie/phy/s7pciephy.py` lines 556 and 577 at aceef74 (the `uv.lock` pin). No NeTV2 has been read on a Pi 5 yet (#246).
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 

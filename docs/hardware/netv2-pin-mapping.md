@@ -72,10 +72,15 @@ The FPGA's UART pins connect to the RPi's GPIO UART via the 40-pin stacking head
 
 ### Serial Device by Host
 
-| Host | RPi GPIO UART Device | Symlink | Reason |
-|------|---------------------|---------|--------|
-| rpi5-netv2 | `/dev/ttyAMA0` | — | RP1 PL011 UART on GPIO14/15 |
-| rpi3-netv2 | `/dev/ttyS0` | `/dev/serial0` | Mini UART (Bluetooth claims PL011) |
+On every fpgas.online site Pi the NeTV2's UART on GPIO14/15 is **`/dev/ttyAMA0`**, the PL011, whatever the model. Which device it is depends on the model and on `config.txt`:
+
+| Pi | `config.txt` | GPIO14/15 device | Why |
+|----|--------------|------------------|-----|
+| Pi 5 | `dtoverlay=uart0-pi5` (every site Pi 5) | `/dev/ttyAMA0` | the RP1's UART0, a PL011 ("Enable uart 0 on GPIOs 14-15. Pi 5 only") |
+| Pi 3B+ | `dtoverlay=disable-bt` (every site Pi 3B+) | `/dev/ttyAMA0`, with `/dev/serial0` pointing to it | disable-bt, "On Pis prior to Pi 5 this restores UART0/ttyAMA0 over GPIOs 14 & 15" |
+| Pi 3B+ | neither (not a site Pi) | `/dev/ttyS0`, with `/dev/serial0` pointing to it | Bluetooth holds the PL011, so GPIO14/15 get the mini UART |
+
+The quotes are from Raspberry Pi's overlays README (raspberrypi/linux, `arch/arm/boot/dts/overlays/README`, branch rpi-6.12.y). A site Pi gets both overlays from fpgas-online/fpgas.online-infra `ansible/roles/fixpi/tasks/tweeks.yml` (`dtoverlay=disable-bt` at line 109, `dtoverlay=uart0-pi5` under `[pi5]` at line 174, at infra aaaf32f). `verify` uses `/dev/ttyAMA0` on every Pi for this reason (`verify/src/fpgas_online_verify/boards/netv2.py`, `port`). On a Pi 5, `/dev/serial0` is not the GPIO14/15 UART, so name `/dev/ttyAMA0`.
 
 ### rpi5-netv2 Specifics
 
@@ -85,7 +90,7 @@ The FPGA's UART pins connect to the RPi's GPIO UART via the 40-pin stacking head
 
 - `netv2-status.js` (a pm2-managed Node.js monitoring app) continuously sends `json on` commands to the FPGA via the serial port. Must be stopped with `pm2 stop all` (binary at `/home/pi/n/bin/node /home/pi/n/lib/node_modules/pm2/bin/pm2`).
 - `serial-getty` must also be stopped.
-- Bluetooth (`hciattach`) uses `/dev/ttyAMA0` (PL011), so the GPIO UART is the mini UART at `/dev/ttyS0`.
+- A site Pi 3B+ has `dtoverlay=disable-bt`, so Bluetooth does not take the PL011 and the GPIO UART is `/dev/ttyAMA0`. Only a Pi 3B+ without that overlay has Bluetooth (`hciattach`) on the PL011 and the mini UART, `/dev/ttyS0`, on GPIO14/15.
 
 ### UART Test Parameters
 
@@ -145,9 +150,9 @@ The NeTV2 supports PCIe x1, x2, and x4. Only rpi5-netv2 has a PCIe connection (R
 | Parameter | Value |
 |-----------|-------|
 | Vendor ID | `10ee` (Xilinx) |
-| Device ID | `7011` |
+| Device ID | `7011` from the open-source pcie_7x core (yosys-nextpnr, yosys-vivado; CI builds yosys-nextpnr); `7021` from Xilinx's IP (vivado-vivado) |
 | Link | Gen2 x1 |
-| Command | `lspci -d 10ee:7011` |
+| Command | `lspci -d 10ee:` |
 
 ## SPI Flash
 
@@ -263,6 +268,6 @@ Full-size SD slot supporting SPI and 4-bit modes.
 
 - LiteX platform file: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 - NeTV2 schematic: `artifacts/netv2-schematic.pdf`
-- OpenOCD config: `tmp/alphamax-rpi3.cfg`
+- OpenOCD config: `alphamax-rpi.cfg` in [alphamaxmedia/netv2mvp-scripts](https://github.com/alphamaxmedia/netv2mvp-scripts/blob/c823b6df15a5a9641c516965254b370cc05f3702/alphamax-rpi.cfg) at c823b6d (`bcm2835gpio_jtag_nums 4 17 27 22`); this repository's adapted copy, which drives the same pins through `linuxgpiod`, is [`designs/pcie-enumeration/openocd/alphamax-rpi.cfg`](../../designs/pcie-enumeration/openocd/alphamax-rpi.cfg)
 - NeTV2 MVP scripts: [github.com/alphamaxmedia/netv2mvp-scripts](https://github.com/alphamaxmedia/netv2mvp-scripts)
 - bunnie's blog: [bunniestudios.com](https://www.bunniestudios.com/blog/?p=4842)

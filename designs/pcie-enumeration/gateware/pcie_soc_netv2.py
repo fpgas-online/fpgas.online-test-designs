@@ -5,7 +5,8 @@ Builds a LiteX SoC targeting the NeTV2 board (Xilinx 7-Series) with:
   - VexRiscv CPU + BIOS + UART (115200 baud)
   - DDR3 SDRAM (512 MB) via Xilinx A7DDRPHY
   - LitePCIe endpoint (PCIe Gen2 x1, BAR0 for Wishbone bridge access)
-    Vendor ID 0x10EE (Xilinx), Device ID 0x7011.
+    Vendor ID 0x10EE (Xilinx). Device ID 0x7011 from the open-source pcie_7x core
+    (the two Yosys flows), 0x7021 (7020 + lanes) from Xilinx's IP (pure Vivado).
 
 Three toolchain flows are supported (Phase 3 of the plan):
 

@@ -131,7 +131,7 @@ The CLE-215+ is the RHSResearchLLC NiteFury (CLE-215) in the faster -3 speed gra
 | Connector       | M.2 M-key                                |
 | Reference clock | Differential (FPGA pins F6/E6)           |
 | Reset           | LVCMOS33 (FPGA pin J1, internal pull-up) |
-| Vendor:Device   | `1e24:021f` Squirrels Research Labs "Acorn CLE-215+" with the factory (mining) firmware in flash; `1e24:0101` for a CLE-101; `10ee:7011` (Xilinx) once a LiteX/Vivado design is in flash |
+| Vendor:Device   | `1e24:021f` Squirrels Research Labs "Acorn CLE-215+" with the factory (mining) firmware in flash; `1e24:0101` for a CLE-101; `10ee:7021` (Xilinx), subsystem `1e24:021f` or `1e24:0101`, once the fpgas.online SoC is in flash; `10ee:7011` on the vendor XDMA sample, or on a pcie-enumeration build with the open-source pcie_7x core ([verify/acorn.md](../verify/acorn.md)) |
 
 On RPi 5, the Acorn connects via an mPCIe HAT and appears on PCIe bus `0001:01:00.0` (the RP1 south bridge is `0002:01:00.0`). Reconfiguring the FPGA over JTAG while that endpoint is enumerated crashes a Pi 5 host — detach it first, see [acorn-pcie-programming.md](acorn-pcie-programming.md#detach-the-pcie-endpoint-before-any-jtag-reconfiguration).
 

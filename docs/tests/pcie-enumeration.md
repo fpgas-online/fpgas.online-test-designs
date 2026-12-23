@@ -34,7 +34,7 @@ Source: [Raspberry Pi 5 PCIe documentation](https://www.raspberrypi.com/document
 The FPGA is loaded with a LiteX SoC that includes a LitePCIe endpoint:
 
 - Uses the Xilinx 7-Series integrated hard PCIe block (no soft logic required for the PHY)
-- Configured as a PCIe endpoint with vendor/device ID `10ee:7011` (Xilinx 7-Series default)
+- Configured as a PCIe endpoint with vendor ID `10ee`, and a device ID that depends on the PCIe core the flow builds in: `7011` from the open-source pcie_7x core (the yosys-nextpnr and yosys-vivado flows; CI builds the NeTV2's on yosys-nextpnr), `7021` from Xilinx's IP (vivado-vivado). See [Expected Vendor/Device ID](#expected-vendordevice-id). The commands below use `7011`, the ID of the bitstream CI builds.
 - Includes BARs (Base Address Registers) for host access to FPGA resources
 
 Source: [LitePCIe library](https://github.com/enjoy-digital/litepcie)
@@ -125,7 +125,10 @@ cat /sys/bus/pci/devices/0000:<BDF>/current_link_width
 | Field | Value | Meaning |
 |-------|-------|---------|
 | Vendor ID | `10ee` | Xilinx Corporation |
-| Device ID | `7011` | 7-Series PCIe endpoint (LitePCIe default) |
+| Device ID | `7011` | the open-source pcie_7x core's `CFG_DEV_ID` default (regymm/pcie_7x `src/pcie_7x.v:11` at fbf8111): the yosys-nextpnr and yosys-vivado flows |
+| Device ID | `7021` | LitePCIe's `Device_ID` for Xilinx's IP, 7020 + lanes (`litepcie/phy/s7pciephy.py` lines 556 and 577 at aceef74): the vivado-vivado flow |
+
+`host/test_pcie_enumeration.py` picks the one to expect from `--flow`, or from the build directory in `--bitstream`'s path, or takes `--device-id`; given none of them it stops rather than guess. No NeTV2 has been read on a Pi 5 yet (#246).
 
 ## LiteX PCIe Details
 

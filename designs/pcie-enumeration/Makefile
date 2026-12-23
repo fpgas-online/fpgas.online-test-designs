@@ -31,7 +31,7 @@ program:
 	openocd -f $(OPENOCD_CFG) -c "init; pld load 0 $(BITSTREAM); exit"
 
 test:
-	sudo $(VENV_DIR)/bin/python host/test_pcie_enumeration.py
+	sudo $(VENV_DIR)/bin/python host/test_pcie_enumeration.py --flow $(PROGRAM_FLOW)
 
 clean:
 	rm -rf build/

@@ -325,7 +325,7 @@ Used for: **Acorn CLE-215+** (the RPi 5 hosts), **NeTV2** (RPi5 only)
 
 The Acorn enumerates at `0001:01:00.0`: as `10ee:7021` with subsystem `1e24:021f` when it runs the fpgas.online SoC, `1e24:021f` on Sqrl's factory firmware, `10ee:7011` on the vendor XDMA sample. Reconfiguring the FPGA over JTAG while the endpoint is enumerated is a surprise removal that crashes the Pi 5 — remove the device from the bus first and rescan afterwards ([acorn-pcie-programming.md](acorn-pcie-programming.md#detach-the-pcie-endpoint-before-any-jtag-reconfiguration)).
 
-The NeTV2 supports PCIe x1/x2/x4. On RPi5, it connects as PCIe Gen2 x1. The FPGA appears with vendor ID `10ee` (Xilinx) and device ID `7011`.
+The NeTV2 supports PCIe x1/x2/x4. On RPi5, it connects as PCIe Gen2 x1. The FPGA appears with vendor ID `10ee` (Xilinx); the device ID is `7011` for the open-source pcie_7x core (the Yosys flows, which CI builds) and `7021` for Xilinx's IP (a vivado-vivado build), see [netv2.md](netv2.md#pcie).
 
 ### USB (Native)
 
