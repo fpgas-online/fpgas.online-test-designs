@@ -17,7 +17,8 @@ flows are supported (see Phase 3 of the plan for the rationale):
 
 The host (RPi5 via mPCIe HAT) provides a single PCIe Gen2 x1 lane.
 After programming the FPGA (SRAM only!) and triggering a bus rescan,
-the host should see the FPGA as a PCIe device (10ee:7022).
+the host should see the FPGA as a PCIe device: 10ee:7011 from the open-source
+pcie_7x core (the two Yosys flows), 10ee:7021 (7020 + lanes) from Xilinx's IP (pure Vivado).
 
 SAFETY: The Acorn has NO JTAG or UART directly connected.  The flash
 contains a factory bitstream that enables PCIe programming.  NEVER use
