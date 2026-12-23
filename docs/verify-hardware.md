@@ -72,7 +72,7 @@ The `HOSTS` dict maps host names to their properties:
 
 - **`board`**: Which FPGA board is attached (arty, fomu, tt, netv2).
 - **`variant`** (NeTV2 only): The FPGA variant (a7-35 or a7-100). The NeTV2 comes in two variants with different FPGAs, requiring different bitstreams.
-- **`serial_port`** (NeTV2 only): Host-specific serial device override. On RPi 5, the GPIO UART is `/dev/ttyAMA0` (RP1 PL011). On RPi 3, it's `/dev/serial0` -> `/dev/ttyS0` (mini UART, because Bluetooth claims the PL011).
+- **`serial_port`** (NeTV2 only): Host-specific serial device override. On a site Pi it is `/dev/ttyAMA0` on every model: the RP1's PL011 on a Pi 5 (`dtoverlay=uart0-pi5`), and on a Pi 3B+ the PL011 that `dtoverlay=disable-bt` gives back to GPIO14/15. Only a Pi 3B+ without disable-bt has the mini UART, `/dev/ttyS0`, there ([netv2-pin-mapping.md](hardware/netv2-pin-mapping.md#serial-device-by-host)).
 
 ## Test Generation
 
