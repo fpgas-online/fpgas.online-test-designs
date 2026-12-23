@@ -206,7 +206,7 @@ Source: `_io["ddram"]` in [LiteX sqrl_acorn.py](https://github.com/litex-hub/lit
 ### Via GPIO JTAG (openFPGALoader) — what the fleet uses
 
 P1 is wired to the Pi's SPI0 pins; openFPGALoader bit-bangs JTAG through libgpiod
-(about 16 s for a full XC7A200T bitstream). The load goes to SRAM only and is
+(22.6 s for the 2,281,457-byte release bitstream on a Pi 5 at welland, 21 December 2026, [docs issue 254](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201)). The load goes to SRAM only and is
 lost at power cycle, which is what makes it safe to experiment with.
 
 On a Raspberry Pi 5 with the M.2 HAT (the card is at `0001:01:00.0`; P1's TDI, TDO, TCK, TMS are GPIO 10, 9,
@@ -216,7 +216,10 @@ On a Raspberry Pi 5 with the M.2 HAT (the card is at `0001:01:00.0`; P1's TDI, T
 echo 1 | sudo tee /sys/bus/pci/devices/0001:01:00.0/remove   # MUST detach the endpoint first on a Pi 5
 sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0                   # Pi 5 only: the libgpiod cable opens gpiochip0
 openFPGALoader --cable libgpiod --pins 10:9:11:8 <bitstream.bit>
+for p in 8 9 10 11; do sudo pinctrl set $p ip pd; done          # the JTAG pins back to inputs
 ```
+
+openFPGALoader leaves the JTAG pins claimed: on 23 December 2026 the `libgpiod` cable left GPIO 8, 10 and 11 as driven outputs ([test-designs issue 120](https://github.com/fpgas-online/fpgas.online-test-designs/issues/120#issuecomment-7973609757)). That day the card did not come back on a PCIe rescan while they were driven, and did once they were inputs. That is consistent with the pins being the cause, not proof of it.
 
 On a Compute Blade the address is the one `lspci -D` shows (`0000:01:00.0` on a CM4, `0001:01:00.0` on a
 CM5) and the pins are `--pins 2:3:4:14`. Detach the endpoint first there too (the CM5 has the Pi 5's BCM2712

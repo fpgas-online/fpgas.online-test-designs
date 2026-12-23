@@ -6,7 +6,7 @@ Pin mapping for the Kosagi NeTV2 as connected in the fpgas.online test infrastru
 
 | Host | FPGA Variant | JTAG IDCODE | Tool |
 |------|-------------|-------------|------|
-| rpi5-netv2 | XC7A100T-FGG484-2 | `0x03631093` | openFPGALoader (rp1pio) |
+| rpi5-netv2 | XC7A100T-FGG484-2 | `0x03631093` | openFPGALoader (`libgpiod` by hand; the boot check uses `rp1pio`) |
 | rpi3-netv2 | XC7A35T-FGG484-2 | `0x0362D093` | OpenOCD (bcm2835gpio) |
 
 Both variants share the same FGG484 package and identical pin assignments.
@@ -42,10 +42,14 @@ The NeTV2 is programmed via JTAG through RPi GPIO pins on the 40-pin header. The
 ### rpi5-netv2 (RPi 5)
 
 ```
-sudo openFPGALoader -c rp1pio --pins 27:22:4:17 <bitstream>
+sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0
+sudo openFPGALoader --cable libgpiod --pins 27:22:4:17 <bitstream>
+for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
 ```
 
-Pin argument order: `TDI:TDO:TCK:TMS`. Uses the RPi 5's RP1 GPIO peripheral for JTAG bitbang.
+Pin argument order: `TDI:TDO:TCK:TMS`. The `libgpiod` cable opens `/dev/gpiochip0`, and on a Pi 5 under kernel 6.12 the header's chip is `/dev/gpiochip15`. The last line puts the JTAG pins back to inputs.
+
+The fpgas.online `rp1pio` cable drives JTAG through the RP1's PIO block instead. It was measured once on a NeTV2, on 22 September 2026, and on 23 December 2026 it loaded 5 % of an Acorn's bitstream in 3 minutes: see [netv2.md](netv2.md#rpi-5-rp1-pio-jtag).
 
 ### rpi3-netv2 (RPi 3)
 

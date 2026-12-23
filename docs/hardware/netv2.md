@@ -133,7 +133,7 @@ The NeTV2 JTAG interface is directly wired to specific Raspberry Pi GPIO pins. T
 
 openFPGALoader is the primary tool for programming the NeTV2. It supports multiple JTAG transports over the same GPIO wiring.
 
-The boot check itself loads with OpenOCD on a Raspberry Pi 3 or 4, and with openFPGALoader's `rp1pio` cable on a Raspberry Pi 5 ([what the NeTV2 check does](../verify/tests.md#the-netv2-check-at-boot)). The openFPGALoader commands below are for loading by hand.
+The boot check itself loads with OpenOCD on a Raspberry Pi 3 or 4, and with openFPGALoader's `rp1pio` cable on a Raspberry Pi 5 ([what the NeTV2 check does](../verify/tests.md#the-netv2-check-at-boot)). That load on a NeTV2 on a Pi 5 was measured once, on 22 September 2026: about 39 s for a 3.8 MB bitstream ([rp1-jtag README](https://github.com/mithro/rp1-jtag#performance)). On 23 December 2026 the same cable loaded 5 % of an Acorn's bitstream in 3 minutes on a Pi 5 ([rp1-jtag issue 34](https://github.com/mithro/rp1-jtag/issues/34)). What the check does when a load does not finish is in [test-designs issue 436](https://github.com/fpgas-online/fpgas.online-test-designs/issues/436). The openFPGALoader commands below are for loading by hand.
 
 #### RPi 3B+ (GPIO bitbang)
 
@@ -145,32 +145,42 @@ openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
 
 # Persistent SPI flash
 openFPGALoader --cable libgpiod --pins 27:22:4:17 --write-flash design.bit
+
+# Afterwards: the JTAG pins back to inputs (openFPGALoader leaves them claimed)
+for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
 ```
 
 Pin order: `TDI:TDO:TCK:TMS`.
 
-This works but is slow (~5 MHz effective JTAG clock) due to GPIO bitbang overhead.
+This works, but bit-banging is slow. `pinctrl` is in Raspberry Pi OS's `raspi-utils-core` package.
 
-#### RPi 5 (GPIO bitbang — works today, slow)
+#### RPi 5 (GPIO bitbang)
 
-On RPi 5 hosts, the same `libgpiod` cable works but is even slower because the RPi 5's RP1 I/O controller adds latency to sysfs GPIO access:
+On a Raspberry Pi 5 the same `libgpiod` cable works, but is slower: each pin change crosses PCIe to the RP1 I/O controller. On a NeTV2 on a Pi 5 it took about 75 s for a 3.8 MB bitstream, measured once on 22 September 2026 ([rp1-jtag README](https://github.com/mithro/rp1-jtag#performance)).
+
+The cable opens `/dev/gpiochip0`. On a Pi 5 under kernel 6.12 the header's chip, the one `gpiodetect` lists as `pinctrl-rp1`, is `/dev/gpiochip15`, so link it first, as on the [Acorn](acorn.md):
 
 ```bash
-# Same command as RPi 3B+, works but slow
+sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0   # the libgpiod cable opens gpiochip0
 openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
+for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done   # the JTAG pins back to inputs
 ```
 
-#### RPi 5 (RP1 PIO JTAG — future, fast)
+#### RPi 5 (RP1 PIO JTAG)
 
-Once the RP1 PIO JTAG support is upstreamed, openFPGALoader can drive JTAG through the RP1's PIO peripheral, which is significantly faster than GPIO bitbang:
+The fpgas.online build of openFPGALoader (the `openfpgaloader-fpgasonline` and `openfpgaloader-fpgasonline-git` packages of [fpgas.online-fpga-tools](https://github.com/fpgas-online/fpgas.online-fpga-tools)) has an `rp1pio` cable. It drives JTAG through the RP1's PIO block:
 
 ```bash
 openFPGALoader -c rp1pio --pins 27:22:4:17 design.bit
 ```
 
-This requires:
-- openFPGALoader with RP1 PIO JTAG support (pending upstream): [mithro/openFPGALoader (feature/rp1-jtag-netv2)](https://github.com/mithro/openFPGALoader/tree/feature/rp1-jtag-netv2)
-- RP1 JTAG shared library: [mithro/rp1-jtag](https://github.com/mithro/rp1-jtag)
+On a NeTV2 on a Pi 5 a load with it was measured once, on 22 September 2026: about 39 s for a 3.8 MB bitstream, against about 75 s with `libgpiod` ([rp1-jtag README](https://github.com/mithro/rp1-jtag#performance)).
+
+On 23 December 2026, with fpga-tools post160, it loaded 5 % of an Acorn's 2,281,457-byte bitstream in 3 minutes on a Pi 5, and was stopped ([rp1-jtag issue 34](https://github.com/mithro/rp1-jtag/issues/34)). An earlier load had not finished after 10 minutes. The same file loaded with `libgpiod` in 22.6 s on that board on 21 December 2026 ([docs issue 254](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201)).
+
+Load a NeTV2 by hand with `libgpiod` (above) until a load with today's build is measured on a NeTV2.
+
+The cable comes from [mithro/openFPGALoader (`feature/rp1pio-cable`)](https://github.com/mithro/openFPGALoader/tree/feature/rp1pio-cable) and the RP1 JTAG library [mithro/rp1-jtag](https://github.com/mithro/rp1-jtag).
 
 #### Future: NeTV2 board definition in openFPGALoader
 
@@ -349,11 +359,17 @@ See the [JTAG via RPi GPIO](#jtag-via-rpi-gpio) section above for the full openF
 ### Quick Reference
 
 ```bash
+# On a Pi 5 only, first: the libgpiod cable opens gpiochip0
+sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0
+
 # Volatile load (RPi 3B+ or RPi 5, GPIO bitbang)
 openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
 
 # Persistent SPI flash (RPi 3B+ or RPi 5, GPIO bitbang)
 openFPGALoader --cable libgpiod --pins 27:22:4:17 --write-flash design.bit
+
+# Afterwards: the JTAG pins back to inputs
+for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
 
 # Future: with NeTV2 board definition upstream
 openFPGALoader -b netv2 design.bit

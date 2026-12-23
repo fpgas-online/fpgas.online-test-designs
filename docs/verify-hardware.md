@@ -117,7 +117,7 @@ Programming varies by board:
 
 **Fomu**: `openFPGALoader -b fomu <bitstream>` — USB DFU protocol. The Fomu EVT boots into a DFU bootloader from SPI flash. The bootloader has a ~3 minute timeout; after that it loads the user bitstream from SPI flash (which typically has no USB, making the Fomu disappear from USB). If DFU has timed out, the script triggers a **PoE power cycle** (see below) to reset the Fomu back into the bootloader.
 
-**NeTV2 (rpi5)**: `sudo openFPGALoader -c rp1pio --pins 27:22:4:17 <bitstream>` — JTAG via RPi 5's RP1 GPIO bitbang. The pin numbers are TCK:TDO:TDI:TMS mapped to specific GPIO pins on the 40-pin header.
+**NeTV2 (rpi5)**: `sudo openFPGALoader -c rp1pio --pins 27:22:4:17 <bitstream>` — JTAG via the RPi 5's RP1 PIO block. The pin numbers are TDI:TDO:TCK:TMS mapped to specific GPIO pins on the 40-pin header.
 
 **NeTV2 (rpi3)**: `sudo openocd -f alphamax-rpi.cfg -c 'init; pld load 0 <bitstream>; exit'` — JTAG via OpenOCD with BCM2835 GPIO bitbang. Uses `pld load 0` (device index 0, OpenOCD 0.10.x syntax).
 
