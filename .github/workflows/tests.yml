@@ -29,7 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # With submodules: tests/test_pcie_enumeration_ids.py reads the pcie_7x core's CFG_DEV_ID from its source (#446).
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Install uv
         uses: astral-sh/setup-uv@v4
@@ -55,3 +58,7 @@ jobs:
             echo "::error::a test skipped or was expected to fail: install what it needs here, or fix it"
             exit 1
           fi
+
+      # The line the full run above does not show: where the open-source PCIe core's device ID was read from (#446).
+      - name: The pcie_7x core's device ID, as the test read it
+        run: uv run --no-sync pytest -s -q -p no:cacheprovider tests/test_pcie_enumeration_ids.py -k cores_default
