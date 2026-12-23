@@ -117,7 +117,7 @@ Programming varies by board:
 
 **Fomu**: `openFPGALoader -b fomu <bitstream>` — USB DFU protocol. The Fomu EVT boots into a DFU bootloader from SPI flash. The bootloader has a ~3 minute timeout; after that it loads the user bitstream from SPI flash (which typically has no USB, making the Fomu disappear from USB). If DFU has timed out, the script triggers a **PoE power cycle** (see below) to reset the Fomu back into the bootloader.
 
-**NeTV2 (rpi5)**: `sudo openFPGALoader -c rp1pio --pins 27:22:4:17 <bitstream>` — JTAG via RPi 5's RP1 GPIO bitbang. The pin numbers are TCK:TDO:TDI:TMS mapped to specific GPIO pins on the 40-pin header.
+**NeTV2 (rpi5)**: `sudo openFPGALoader -c rp1pio --pins 27:22:4:17 <bitstream>` — JTAG via the RPi 5's RP1 PIO block. The pin numbers are TDI:TDO:TCK:TMS mapped to specific GPIO pins on the 40-pin header.
 
 **NeTV2 (rpi3)**: `sudo openocd -f alphamax-rpi.cfg -c 'init; pld load 0 <bitstream>; exit'` — JTAG via OpenOCD with BCM2835 GPIO bitbang. Uses `pld load 0` (device index 0, OpenOCD 0.10.x syntax).
 
@@ -131,7 +131,8 @@ finding recorded in [acorn-pinmap.md](hardware/acorn-pinmap.md):
    cable opens `gpiochip0`, but on a Pi 5 the 40-pin header is the RP1's
    chip. devtmpfs, so it is redone every time.
 3. `openFPGALoader --cable libgpiod --pins 10:9:11:8 <bitstream>` — bit-banged
-   JTAG on the SPI0 pins, TDI:TDO:TCK:TMS, about 16 s for an XC7A200T.
+   JTAG on the SPI0 pins, TDI:TDO:TCK:TMS; 22.6 s for the 2,281,457-byte
+   release bitstream on 21 December 2026 (docs issue 254, comment 7894104201).
 4. `echo 1 > /sys/bus/pci/rescan` — brings the endpoint back (the flash
    design's, or the newly loaded design's if it has PCIe).
 

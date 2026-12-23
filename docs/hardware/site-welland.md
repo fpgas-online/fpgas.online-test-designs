@@ -261,7 +261,8 @@ openFPGALoader can drive JTAG signals through the Raspberry Pi GPIO header. The 
 ```bash
 echo 1 | sudo tee /sys/bus/pci/devices/0001:01:00.0/remove   # detach the endpoint or the Pi 5 crashes
 sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0                   # the libgpiod cable opens gpiochip0
-openFPGALoader --cable libgpiod --pins 10:9:11:8 design.bit   # TDI:TDO:TCK:TMS, ~16 s, SRAM only
+openFPGALoader --cable libgpiod --pins 10:9:11:8 design.bit   # TDI:TDO:TCK:TMS, SRAM only
+for p in 8 9 10 11; do sudo pinctrl set $p ip pd; done          # the JTAG pins back to inputs
 ```
 
 PCIe-based flash programming needs the fpgas.online SoC already running; see
