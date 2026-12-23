@@ -27,9 +27,9 @@ _spec = importlib.util.spec_from_file_location("test_pcie_enumeration", DESIGN /
 host = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(host)
 
-# The pcie_7x submodule commit at which CFG_DEV_ID was read as 16'h7011 (src/pcie_7x.v:11). The CI test job does
-# not check out submodules, so where the sources are absent the pin stands in for them: moving the submodule
-# fails test_pcie_7x_submodule_is_the_one_read until its CFG_DEV_ID has been read again and this is updated.
+# The pcie_7x submodule commit at which CFG_DEV_ID was read as 16'h7011 (src/pcie_7x.v:11). The test reads it from
+# the checked-out source as well (test_pcie_7x_id_is_the_cores_default; the CI job that runs every test checks
+# out submodules, #446); the pin makes moving the submodule a test failure until this has been updated with it.
 PCIE_7X_READ_AT = "fbf811181cb081dfc8196fd1c24890f13c99deef"
 
 
@@ -71,19 +71,19 @@ def test_pcie_7x_submodule_is_the_one_read():
 
 
 def test_pcie_7x_id_is_the_cores_default():
-    """Read CFG_DEV_ID from the core where the submodule is checked out; elsewhere the commit pin stands in.
-
-    The CI test job checks out no submodules and fails on any skip, so an absent checkout is not a skip: the
-    directory must then be empty (an uninitialised submodule, not a checkout missing its sources), and
-    test_pcie_7x_submodule_is_the_one_read holds the commit at which the ID was read.
-    """
+    """Read CFG_DEV_ID from the pinned core's source: the submodule must be checked out (#446)."""
     core, wrapper = PCIE_7X / "src" / "pcie_7x.v", PCIE_7X / "src" / "litepcie_pcie_s7.v"
-    if not core.is_file():
-        present = sorted(p.name for p in PCIE_7X.iterdir()) if PCIE_7X.is_dir() else []
-        assert present == [], f"pcie_7x is checked out but has no src/pcie_7x.v (found {present})"
-        return
-    ids = re.findall(r"parameter\s+CFG_DEV_ID\s*=\s*16'h([0-9A-Fa-f]{4})", core.read_text())
-    assert [i.lower() for i in ids] == [host.PCIE_7X_DEVICE_ID]
+    assert core.is_file(), (
+        f"{core.relative_to(REPO)} is missing: the pcie_7x submodule is not checked out, and this test reads the "
+        "core's CFG_DEV_ID from it. Run: git submodule update --init designs/pcie-enumeration/gateware/pcie_7x"
+    )
+    lines = core.read_text().splitlines()
+    found = [(n, m.group(1)) for n, line in enumerate(lines, 1)
+             if (m := re.search(r"parameter\s+CFG_DEV_ID\s*=\s*16'h([0-9A-Fa-f]{4})", line))]  # fmt: skip
+    assert len(found) == 1, f"{core.relative_to(REPO)}: expected one CFG_DEV_ID parameter, found {found}"
+    line_no, dev_id = found[0]
+    print(f"read CFG_DEV_ID = 16'h{dev_id} from {core.relative_to(REPO)}:{line_no}")  # shown by the CI job's -s run
+    assert dev_id.lower() == host.PCIE_7X_DEVICE_ID
     assert ".CFG_DEV_ID" not in wrapper.read_text(), "litepcie_pcie_s7.v now overrides CFG_DEV_ID: read it again"
 
 
