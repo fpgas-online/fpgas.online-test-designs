@@ -52,7 +52,7 @@ and iCE40), `yosys-vivado` or `vivado-vivado`: see [docs/toolchains/vivado.md](.
 |-------|------|---------|-----------|
 | Digilent Arty A7 | XC7A35T | CSG324 | openXC7 |
 | Kosagi NeTV2 | XC7A35T / XC7A100T | FGG484 | openXC7 |
-| SQRL Acorn CLE-215+ | XC7A200T | SBG484 | openXC7 |
+| SQRL Acorn CLE-215+ | XC7A200T | FBG484 | openXC7 |
 | SQRL Acorn CLE-215 (NiteFury) | XC7A200T | FBG484 | openXC7 |
 | SQRL Acorn CLE-101 (LiteFury) | XC7A100T | FGG484 | openXC7 |
 | Fomu EVT | iCE40UP5K | UWG30 | Yosys+nextpnr-ice40 |
