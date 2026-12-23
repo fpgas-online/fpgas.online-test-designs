@@ -131,7 +131,8 @@ finding recorded in [acorn-pinmap.md](hardware/acorn-pinmap.md):
    cable opens `gpiochip0`, but on a Pi 5 the 40-pin header is the RP1's
    chip. devtmpfs, so it is redone every time.
 3. `openFPGALoader --cable libgpiod --pins 10:9:11:8 <bitstream>` — bit-banged
-   JTAG on the SPI0 pins, TDI:TDO:TCK:TMS, about 16 s for an XC7A200T.
+   JTAG on the SPI0 pins, TDI:TDO:TCK:TMS; 22.6 s for the 2,281,457-byte
+   release bitstream on 21 December 2026 (docs issue 254, comment 7894104201).
 4. `echo 1 > /sys/bus/pci/rescan` — brings the endpoint back (the flash
    design's, or the newly loaded design's if it has PCIe).
 

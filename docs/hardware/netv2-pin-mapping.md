@@ -47,7 +47,7 @@ sudo openFPGALoader --cable libgpiod --pins 27:22:4:17 <bitstream>
 for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
 ```
 
-Pin argument order: `TDI:TDO:TCK:TMS`. The `libgpiod` cable opens `/dev/gpiochip0`, and on a Pi 5 under kernel 6.12 the header's chip is `/dev/gpiochip15`. The last line puts the JTAG pins back to inputs.
+Pin argument order: `TDI:TDO:TCK:TMS`. The `libgpiod` cable opens `/dev/gpiochip0`, and on a Pi 5 under kernel 6.12 the header's chip is `/dev/gpiochip15`. The last line puts the JTAG pins back to inputs: a precaution, since what openFPGALoader leaves on a NeTV2 is not measured (on an Acorn it left them claimed).
 
 The fpgas.online `rp1pio` cable drives JTAG through the RP1's PIO block instead. It was measured once on a NeTV2, on 22 September 2026, and on 23 December 2026 it loaded 5 % of an Acorn's bitstream in 3 minutes: see [netv2.md](netv2.md#rpi-5-rp1-pio-jtag).
 

@@ -146,13 +146,13 @@ openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
 # Persistent SPI flash
 openFPGALoader --cable libgpiod --pins 27:22:4:17 --write-flash design.bit
 
-# Afterwards: the JTAG pins back to inputs (openFPGALoader leaves them claimed)
+# Afterwards: the JTAG pins back to inputs, a precaution (see below)
 for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
 ```
 
 Pin order: `TDI:TDO:TCK:TMS`.
 
-This works, but bit-banging is slow. `pinctrl` is in Raspberry Pi OS's `raspi-utils-core` package.
+This works, but bit-banging is slow. The `pinctrl` line puts the JTAG pins back to inputs. On an Acorn on a Pi 5 openFPGALoader left them claimed ([test-designs issue 120](https://github.com/fpgas-online/fpgas.online-test-designs/issues/120#issuecomment-7973609757)); on a NeTV2 that is not measured, so the line is a precaution. `pinctrl` is in Raspberry Pi OS's `raspi-utils-core` package.
 
 #### RPi 5 (GPIO bitbang)
 
@@ -163,7 +163,7 @@ The cable opens `/dev/gpiochip0`. On a Pi 5 under kernel 6.12 the header's chip,
 ```bash
 sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0   # the libgpiod cable opens gpiochip0
 openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
-for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done   # the JTAG pins back to inputs
+for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done   # the JTAG pins back to inputs, a precaution
 ```
 
 #### RPi 5 (RP1 PIO JTAG)
@@ -178,7 +178,7 @@ On a NeTV2 on a Pi 5 a load with it was measured once, on 22 September 2026: abo
 
 On 23 December 2026, with fpga-tools post160, it loaded 5 % of an Acorn's 2,281,457-byte bitstream in 3 minutes on a Pi 5, and was stopped ([rp1-jtag issue 34](https://github.com/mithro/rp1-jtag/issues/34)). An earlier load had not finished after 10 minutes. The same file loaded with `libgpiod` in 22.6 s on that board on 21 December 2026 ([docs issue 254](https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201)).
 
-Load a NeTV2 by hand with `libgpiod` (above) until a load with today's build is measured on a NeTV2.
+Load a NeTV2 by hand with `libgpiod` (above) until a NeTV2 load is measured with fpga-tools post160 or later.
 
 The cable comes from [mithro/openFPGALoader (`feature/rp1pio-cable`)](https://github.com/mithro/openFPGALoader/tree/feature/rp1pio-cable) and the RP1 JTAG library [mithro/rp1-jtag](https://github.com/mithro/rp1-jtag).
 
@@ -368,7 +368,7 @@ openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
 # Persistent SPI flash (RPi 3B+ or RPi 5, GPIO bitbang)
 openFPGALoader --cable libgpiod --pins 27:22:4:17 --write-flash design.bit
 
-# Afterwards: the JTAG pins back to inputs
+# Afterwards: the JTAG pins back to inputs, a precaution
 for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
 
 # Future: with NeTV2 board definition upstream

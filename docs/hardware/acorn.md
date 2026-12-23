@@ -219,7 +219,7 @@ openFPGALoader --cable libgpiod --pins 10:9:11:8 <bitstream.bit>
 for p in 8 9 10 11; do sudo pinctrl set $p ip pd; done          # the JTAG pins back to inputs
 ```
 
-openFPGALoader leaves the JTAG pins claimed: on 23 December 2026 the `libgpiod` cable left GPIO 8, 10 and 11 as driven outputs ([test-designs issue 120](https://github.com/fpgas-online/fpgas.online-test-designs/issues/120#issuecomment-7973609757)). That day the card did not come back on a PCIe rescan while they were driven, and did once they were inputs. That is consistent with the pins being the cause, not proof of it.
+openFPGALoader leaves the JTAG pins claimed: on 23 December 2026 the `libgpiod` cable left GPIO 8, 10 and 11 as driven outputs ([test-designs issue 120](https://github.com/fpgas-online/fpgas.online-test-designs/issues/120#issuecomment-7973609757)). That day, after a stopped `rp1pio` load and a `libgpiod --reset`, a rescan 0.2 s later found no card while the pins were driven. A rescan 21 s later, after they were set to inputs, found it. Either the pins or the delay may have made the difference.
 
 On a Compute Blade the address is the one `lspci -D` shows (`0000:01:00.0` on a CM4, `0001:01:00.0` on a
 CM5) and the pins are `--pins 2:3:4:14`. Detach the endpoint first there too (the CM5 has the Pi 5's BCM2712
