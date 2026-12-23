@@ -7,7 +7,7 @@ detected by the Linux kernel after JTAG programming.
 Steps:
   1. Optionally program the FPGA via OpenOCD
   2. Trigger PCIe bus rescan
-  3. Check lspci for device 10ee:7011
+  3. Check lspci for the device ID the bitstream's flow gives (see expected_device_id)
   4. Verify link speed and width from sysfs
   5. Verify BAR allocation
 
@@ -17,9 +17,13 @@ Requirements:
   - FPGA must be programmed BEFORE running this test (or use --program flag)
 
 Usage:
-    sudo uv run python host/test_pcie_enumeration.py
+    sudo uv run python host/test_pcie_enumeration.py --flow yosys-nextpnr
     sudo uv run python host/test_pcie_enumeration.py --program \
         --bitstream build/netv2-a7-35-yosys-nextpnr/gateware/kosagi_netv2.bit
+
+The expected device ID depends on which PCIe core the bitstream was built with, so the test needs to know
+the flow: from --flow, from the build directory in --bitstream's path, or as --device-id. Given none of
+these it stops rather than guess.
 """
 
 import argparse
@@ -32,7 +36,17 @@ import time
 # -- Constants -----------------------------------------------------------------
 
 VENDOR_ID = "10ee"  # Xilinx Corporation
-DEVICE_ID = "7011"  # 7-Series PCIe endpoint (LitePCIe default)
+
+# The device ID comes from whichever PCIe core the flow builds in (#440):
+# - The two Yosys flows set the PHY's external_hard_ip and use the open-source core from the pcie_7x submodule,
+#   whose pcie_7x module has `parameter CFG_DEV_ID = 16'h7011` (src/pcie_7x.v:11 at the pinned fbf8111);
+#   litepcie_pcie_s7.v instantiates it without overriding that parameter.
+# - The pure Vivado flow generates Xilinx's pcie_7x IP, and LitePCIe's S7PCIEPHY.add_sources() gives it
+#   `"Device_ID": 7020 + nlanes` (litepcie/phy/s7pciephy.py at the pinned aceef74), hex digits in the Tcl.
+# tests/test_pcie_enumeration_ids.py checks both against those sources and the designs' lane counts.
+PCIE_7X_DEVICE_ID = "7011"
+LANES = {"netv2": 1, "acorn": 1}  # both designs request "pcie_x1"
+FLOW_CORES = {"yosys-nextpnr": "pcie_7x", "yosys-vivado": "pcie_7x", "vivado-vivado": "xilinx-ip"}
 EXPECTED_LINK_WIDTH = "x1"  # RPi 5 / CM4 / CM5 all provide x1 PCIe
 OPENOCD_CFG = os.path.join(
     os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
@@ -43,6 +57,49 @@ BOARD_NAMES = {
     "netv2": "NeTV2",
     "acorn": "Acorn CLE-215+",
 }
+
+
+# -- Expected device ID ----------------------------------------------------------
+
+
+def xilinx_ip_device_id(nlanes):
+    """LitePCIe's Device_ID for the Xilinx IP: 7020 + nlanes, written as hex digits."""
+    return str(7020 + nlanes)
+
+
+def expected_device_id(flow, board="netv2"):
+    """The device ID a bitstream of `flow` (a build directory's suffix, e.g. "yosys-nextpnr") enumerates as."""
+    if flow not in FLOW_CORES:
+        raise ValueError(f"unknown flow {flow!r}: expected one of {', '.join(FLOW_CORES)}")
+    if board not in LANES:
+        raise ValueError(f"unknown board {board!r}: expected one of {', '.join(LANES)}")
+    return PCIE_7X_DEVICE_ID if FLOW_CORES[flow] == "pcie_7x" else xilinx_ip_device_id(LANES[board])
+
+
+def flow_from_bitstream(bitstream):
+    """The flow named by the build directory in a bitstream's path (build/<board>-<variant>-<flow>/...), or None."""
+    parts = os.path.normpath(bitstream).split(os.sep)
+    found = {flow for part in parts for flow in FLOW_CORES if part.endswith("-" + flow)}
+    return found.pop() if len(found) == 1 else None
+
+
+def resolve_device_id(board="netv2", flow=None, bitstream=None, device_id=None):
+    """The device ID to look for, from --device-id, --flow or the bitstream's path; ValueError if none says."""
+    if device_id:
+        if not re.fullmatch(r"[0-9a-f]{4}", device_id.lower()):
+            raise ValueError(f"--device-id {device_id!r} is not four hex digits")
+        return device_id.lower()
+    if flow:
+        return expected_device_id(flow, board)
+    if bitstream:
+        found = flow_from_bitstream(bitstream)
+        if found:
+            return expected_device_id(found, board)
+    raise ValueError(
+        "cannot tell which flow built the loaded bitstream, and the device ID depends on it "
+        f"({PCIE_7X_DEVICE_ID} from the open-source pcie_7x core, {xilinx_ip_device_id(LANES.get(board, 1))} "
+        "from the Xilinx IP): pass --flow (" + ", ".join(FLOW_CORES) + ") or --device-id"
+    )
 
 
 # -- FPGA programming ----------------------------------------------------------
@@ -206,14 +263,14 @@ def check_config_space(bdf):
 # -- Main test runner -----------------------------------------------------------
 
 
-def run_test(program=False, bitstream=None, openocd_cfg=OPENOCD_CFG, skip_rescan=False, board="netv2"):
-    """Run the full PCIe enumeration test."""
+def run_test(device_id, program=False, bitstream=None, openocd_cfg=OPENOCD_CFG, skip_rescan=False, board="netv2"):
+    """Run the full PCIe enumeration test, looking for VENDOR_ID:device_id."""
     total_tests = 0
     failures = []
 
     board_name = BOARD_NAMES.get(board, board)
     print(f"=== PCIe Enumeration Test ({board_name}) ===")
-    print(f"Expected device: {VENDOR_ID}:{DEVICE_ID}")
+    print(f"Expected device: {VENDOR_ID}:{device_id}")
     print()
 
     # Step 0: Optionally program the FPGA
@@ -239,11 +296,11 @@ def run_test(program=False, bitstream=None, openocd_cfg=OPENOCD_CFG, skip_rescan
 
     # Step 2: Device detection
     total_tests += 1
-    print(f"Looking for device {VENDOR_ID}:{DEVICE_ID}...")
+    print(f"Looking for device {VENDOR_ID}:{device_id}...")
     # Poll for device to appear (enumeration may take a moment after rescan)
     bdf = None
     for _ in range(20):
-        bdf = find_pcie_device(VENDOR_ID, DEVICE_ID)
+        bdf = find_pcie_device(VENDOR_ID, device_id)
         if bdf:
             break
         time.sleep(0.2)
@@ -251,7 +308,7 @@ def run_test(program=False, bitstream=None, openocd_cfg=OPENOCD_CFG, skip_rescan
         print(f"  FOUND at {bdf}")
     else:
         print("  NOT FOUND")
-        failures.append(f"Device {VENDOR_ID}:{DEVICE_ID} not found in lspci")
+        failures.append(f"Device {VENDOR_ID}:{device_id} not found in lspci")
         # Can't continue without device
         print(f"\n=== Results: {total_tests - len(failures)}/{total_tests} passed ===")
         print("Failures:")
@@ -265,7 +322,7 @@ def run_test(program=False, bitstream=None, openocd_cfg=OPENOCD_CFG, skip_rescan
         return False
 
     # Step 3: Get detailed device info
-    device_info = get_device_info(VENDOR_ID, DEVICE_ID)
+    device_info = get_device_info(VENDOR_ID, device_id)
     print()
     print("Device details:")
     # Print first few lines
@@ -278,9 +335,9 @@ def run_test(program=False, bitstream=None, openocd_cfg=OPENOCD_CFG, skip_rescan
     print()
     print("Config space check...")
     config = check_config_space(bdf)
-    if config.get("vendor_id") == VENDOR_ID and config.get("device_id") == DEVICE_ID:
+    if config.get("vendor_id") == VENDOR_ID and config.get("device_id") == device_id:
         print(f"  Vendor ID: {config['vendor_id']} (expected {VENDOR_ID}) - OK")
-        print(f"  Device ID: {config['device_id']} (expected {DEVICE_ID}) - OK")
+        print(f"  Device ID: {config['device_id']} (expected {device_id}) - OK")
     else:
         print(f"  Config space mismatch: {config}")
         failures.append(f"Config space vendor/device mismatch: {config}")
@@ -353,9 +410,23 @@ def main():
     parser.add_argument("--bitstream", default=None, help="Path to bitstream file")
     parser.add_argument("--openocd-cfg", default=OPENOCD_CFG, help="OpenOCD config file")
     parser.add_argument("--skip-rescan", action="store_true", help="Skip PCIe bus rescan")
+    parser.add_argument(
+        "--flow",
+        choices=sorted(FLOW_CORES),
+        default=None,
+        help="Flow that built the loaded bitstream; read from --bitstream's build directory if not given",
+    )
+    parser.add_argument(
+        "--device-id", default=None, help="Expected PCIe device ID (four hex digits), overriding the flow's"
+    )
     args = parser.parse_args()
+    try:
+        device_id = resolve_device_id(args.board, args.flow, args.bitstream, args.device_id)
+    except ValueError as e:
+        parser.error(str(e))
 
     success = run_test(
+        device_id,
         program=args.program,
         bitstream=args.bitstream,
         openocd_cfg=args.openocd_cfg,
