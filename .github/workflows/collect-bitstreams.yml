@@ -232,7 +232,7 @@ jobs:
     runs-on: ubuntu-latest
     # Timeouts (#449): this job 30 min and publish 10 min, each at least three times the longest seen on ten main runs
     # (debs 8.6 min, publish 3.0 min). Its download steps by what they fetch, as in the build workflows: uv (17 MB)
-    # 5 min and nfpm (6.6 MB) 2 min, which pass about 170 kB/s and fail about 30 kB/s; the install-rules step 15 min.
+    # 5 min and nfpm (6.6 MB) 2 min, which pass about 150 kB/s and fail about 30 kB/s; the install-rules step 15 min.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
