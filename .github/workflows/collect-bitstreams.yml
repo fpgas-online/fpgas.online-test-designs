@@ -230,12 +230,16 @@ jobs:
     name: "fpgas-online-verify debs: tests, build, install rules"
     needs: collect
     runs-on: ubuntu-latest
+    # Timeouts (#449): this job 30 min and publish 10 min, its install steps 15 min, each at least three times the
+    # longest seen on ten main runs (debs 8.6 min, publish 3.0 min), as for the build workflows.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0 # the version is git describe against the vX.Y series tag
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Lint
@@ -278,6 +282,7 @@ jobs:
           path: bitstreams
 
       - name: Install nfpm ${{ env.NFPM_VERSION }}
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           f="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
@@ -304,6 +309,7 @@ jobs:
           venv/bin/fpgas-arty-debug --help > /dev/null
 
       - name: Install rules in Debian bookworm and trixie
+        timeout-minutes: 15
         run: |
           set -euo pipefail
           for suite in bookworm trixie; do
@@ -323,6 +329,7 @@ jobs:
     needs: debs
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write # create the build's release and its build-<version> tag, upload the debs
     steps:
