@@ -27,14 +27,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+# Timeouts (#449): every job 45 min, every step that installs a toolchain or packages 15 min, each at least
+# three times the longest one seen on ten main runs, so a slow mirror fails the job in minutes, red and named,
+# instead of holding the publish (Collect Bitstreams waits for every build job) for GitHub's six-hour default.
 jobs:
   build-arty:
     name: "Arty A7-35T"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys
@@ -46,9 +51,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build Arty PMOD Pin ID
@@ -72,10 +79,12 @@ jobs:
   build-acorn-cle-215plus:
     name: "Acorn CLE-215+"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys
@@ -87,9 +96,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build Acorn CLE-215+ bitstream
@@ -113,10 +124,12 @@ jobs:
   build-acorn-cle-215:
     name: "NiteFury (CLE-215)"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys
@@ -128,9 +141,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build NiteFury (CLE-215) bitstream
@@ -154,10 +169,12 @@ jobs:
   build-acorn-cle-101:
     name: "LiteFury (CLE-101)"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys
@@ -169,9 +186,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build LiteFury (CLE-101) bitstream
@@ -195,18 +214,22 @@ jobs:
   build-fomu:
     name: "Fomu EVT"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install iCE40 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build Fomu PMOD Pin ID
@@ -225,18 +248,22 @@ jobs:
   build-tt:
     name: "TT FPGA Demo Board"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install iCE40 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       # The senders that take turns on the wires two Pmods share (#142), and the host scan that hears both.
@@ -262,10 +289,12 @@ jobs:
   build-netv2-a7-35:
     name: "NeTV2 A7-35T"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys
@@ -277,9 +306,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build NeTV2 A7-35T Pin ID
@@ -303,10 +334,12 @@ jobs:
   build-netv2-a7-100:
     name: "NeTV2 A7-100T"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys
@@ -318,9 +351,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build NeTV2 A7-100T Pin ID

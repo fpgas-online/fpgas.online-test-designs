@@ -26,23 +26,30 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+# Timeouts (#449): every job 45 min, every step that installs a toolchain or packages 15 min, each at least
+# three times the longest one seen on ten main runs, so a slow mirror fails the job in minutes, red and named,
+# instead of holding the publish (Collect Bitstreams waits for every build job) for GitHub's six-hour default.
 jobs:
   build-tt:
     # The name begins "TT FPGA": collect-bitstreams.yml waits for the jobs whose names match its check-regexp.
     name: "TT FPGA Demo Board (display)"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install iCE40 toolchain
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Simulate the pattern

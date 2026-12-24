@@ -25,14 +25,19 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
+# Timeouts (#449): every job 45 min, every step that installs a toolchain or packages 15 min, each at least
+# three times the longest one seen on ten main runs, so a slow mirror fails the job in minutes, red and named,
+# instead of holding the publish (Collect Bitstreams waits for every build job) for GitHub's six-hour default.
 jobs:
   build-arty:
     name: "Arty A7-35T"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
@@ -44,9 +49,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build Arty SPI Flash test bitstream
@@ -70,10 +77,12 @@ jobs:
   build-netv2-a7-35:
     name: "NeTV2 A7-35T"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
@@ -85,9 +94,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build NeTV2 A7-35T SPI Flash test bitstream
@@ -111,10 +122,12 @@ jobs:
   build-netv2-a7-100:
     name: "NeTV2 A7-100T"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
@@ -126,9 +139,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build NeTV2 A7-100T SPI Flash test bitstream
@@ -152,18 +167,22 @@ jobs:
   build-fomu:
     name: "Fomu EVT"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install iCE40 toolchain and cross compiler
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build Fomu SPI Flash test bitstream
@@ -182,10 +201,12 @@ jobs:
   lint:
     name: "Lint Python"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Lint
@@ -194,10 +215,12 @@ jobs:
   build-acorn-cle-215plus:
     name: "Acorn CLE-215+"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
@@ -209,9 +232,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build Acorn CLE-215+ bitstream
@@ -235,10 +260,12 @@ jobs:
   build-acorn-cle-215:
     name: "NiteFury (CLE-215)"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
@@ -250,9 +277,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build NiteFury (CLE-215) bitstream
@@ -276,10 +305,12 @@ jobs:
   build-acorn-cle-101:
     name: "LiteFury (CLE-101)"
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
       - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 15
         run: |
           sudo apt-get update
           sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
@@ -291,9 +322,11 @@ jobs:
           sudo snap alias openxc7.bbasm bbasm
 
       - name: Install uv
+        timeout-minutes: 15
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies
+        timeout-minutes: 15
         run: uv sync --extra build
 
       - name: Build LiteFury (CLE-101) bitstream
