@@ -29,9 +29,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# Timeouts (#449): every job 45 min, every step that installs a toolchain or packages 15 min, each at least
-# three times the longest one seen on ten main runs, so a slow mirror fails the job in minutes, red and named,
-# instead of holding the publish (Collect Bitstreams waits for every build job) for GitHub's six-hour default.
+# Timeouts (#449): each step that downloads a toolchain or packages, and each job, has a limit, so a slow mirror
+# fails the job, red and named, instead of holding the publish (Collect Bitstreams waits for every build job) for
+# GitHub's six-hour default. A step's limit is set by what it downloads: openXC7 and cross compiler (about 332 MB)
+# 40 min, iCE40 and cross compiler (220 MB) or openXC7 alone (188 MB) 30 min, uv (17 MB) 5 min, the rest
+# (90 MB or less) 15 min. A job's limit is 45 min, or 60 with the 40-minute install. Every limit must:
+# - be at least three times the longest normal time seen on ten main runs;
+# - pass a download at the slowest speed seen working (about 170 kB/s, 24 Dec 2026) and fail one at the speed
+#   that stalled us (about 30 kB/s, 23 Dec 2026).
 jobs:
   build-tt:
     # The name begins "TT FPGA": collect-bitstreams.yml waits for the jobs whose names match its check-regexp.
@@ -48,7 +53,7 @@ jobs:
           sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
 
       - name: Install uv
-        timeout-minutes: 15
+        timeout-minutes: 5
         uses: astral-sh/setup-uv@v4
 
       - name: Install Python dependencies

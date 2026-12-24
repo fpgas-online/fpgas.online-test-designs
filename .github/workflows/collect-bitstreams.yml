@@ -230,8 +230,9 @@ jobs:
     name: "fpgas-online-verify debs: tests, build, install rules"
     needs: collect
     runs-on: ubuntu-latest
-    # Timeouts (#449): this job 30 min and publish 10 min, its install steps 15 min, each at least three times the
-    # longest seen on ten main runs (debs 8.6 min, publish 3.0 min), as for the build workflows.
+    # Timeouts (#449): this job 30 min and publish 10 min, each at least three times the longest seen on ten main runs
+    # (debs 8.6 min, publish 3.0 min). Its download steps by what they fetch, as in the build workflows: uv (17 MB)
+    # 5 min and nfpm (6.6 MB) 2 min, which pass about 170 kB/s and fail about 30 kB/s; the install-rules step 15 min.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -239,7 +240,7 @@ jobs:
           fetch-depth: 0 # the version is git describe against the vX.Y series tag
 
       - name: Install uv
-        timeout-minutes: 15
+        timeout-minutes: 5
         uses: astral-sh/setup-uv@v4
 
       - name: Lint
@@ -282,7 +283,7 @@ jobs:
           path: bitstreams
 
       - name: Install nfpm ${{ env.NFPM_VERSION }}
-        timeout-minutes: 15
+        timeout-minutes: 2
         run: |
           set -euo pipefail
           f="nfpm_${NFPM_VERSION}_Linux_x86_64.tar.gz"
