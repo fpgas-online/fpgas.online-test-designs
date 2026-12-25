@@ -1,10 +1,10 @@
-\[[top](./README.md)\] \[[pinmap](./acorn-pinmap.md)\] \[[wiring](./acorn-pinmap.md)\] \[[pcie programming](./acorn-pcie-programming.md)\] \[[litex](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/sqrl_acorn.py)\]
+\[[top](./README.md)\] \[[wiring](../wiring/acorn/README.md)\] \[[pcie programming](./acorn-pcie-programming.md)\] \[[litex](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/sqrl_acorn.py)\]
 
 # Sqrl Acorn CLE-215+ / LiteFury
 
 The Sqrl Acorn CLE-215+ is an M.2 form factor PCIe FPGA accelerator card, pin-compatible with the [NiteFury and LiteFury](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury) boards. In the fpgas.online infrastructure it has two setups: on a Raspberry Pi 5 through a Waveshare HAT (Welland), and on a Compute Blade with a CM4 or CM5 (PS1). Either way JTAG (P1) and the UART and spare GPIOs (P2) reach the host's GPIO pins through adapted Pico-EZmate cables. How each setup is wired is in [`docs/wiring/acorn/wiring.toml`](../wiring/acorn/wiring.toml), which fpgas-verify reads.
 
-See [acorn-pinmap.md](acorn-pinmap.md) for the full RPi GPIO pinmap.
+The pin tables and wiring sheets are in [`docs/wiring/acorn/`](../wiring/acorn/README.md), generated from `wiring.toml`.
 
 ## Installing the Acorn Packages
 
@@ -50,7 +50,8 @@ ls -l /etc/apt/keyrings/fpgas.online-fpga-tools.gpg
 sudo apt update
 ```
 
-**4.** Install the Acorn's packages. This also turns the check at boot on (`fpgas-verify.service`).
+**4.** Install the Acorn's packages. This also turns the check at boot on (`fpgas-verify.service`). Apt lists the
+packages it will install and asks `Do you want to continue? [Y/n]`: answer `Y`.
 
 ```bash
 sudo apt install fpgas-online-acorn
@@ -105,17 +106,29 @@ sudo fpgas-acorn-debug identify     # the running build and the flash's part, JE
 | Power            | Via M.2 / mPCIe slot (3.3V)      |
 | Process          | 28 nm HPL                        |
 
-Source: [LiteX sqrl_acorn.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/sqrl_acorn.py)
+Sources: the device, the package and the PCIe x4 lanes (`pcie_x4`) from LiteX's [sqrl_acorn.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/sqrl_acorn.py)
+(`xc7a200t-fbg484-3` for the CLE-215+), and Gen2 (5.0 GT/s) from litepcie's `S7PCIEPHY`, which LiteX's target
+uses; the DDR3 parts from
+[`acorn_pcie_soc.py`](../../designs/acorn-pcie/gateware/acorn_pcie_soc.py); the flash part from the Acorn's
+SPI flash design ([`spiflash_soc_acorn.py`](../../designs/spi-flash-id/gateware/spiflash_soc_acorn.py)) and the JEDEC
+ID the check reads from it (`0102194d0180`, `tests/test_identity.py`); the M.2 form factor from
+[`wiring.toml`](../wiring/acorn/wiring.toml). The logic cell, flip-flop, DSP, block RAM, transceiver and process
+figures are Xilinx's for the XC7A200T (the 7 Series overview, DS180), and the power row has no source here: these
+have not been checked.
 
 ## Compatible Boards
 
-All boards share the same PCB layout and pin assignments. The LiteX platform file `sqrl_acorn.py` works for all variants — change only the device string.
+All boards share the same PCB layout and pin assignments. LiteX's `sqrl_acorn.py` platform has a variant for each
+Acorn (`cle-101`, `cle-215`, `cle-215+`), but LiteX's target builds the 1 GiB DDR3 part (MT41K512M16) for every
+variant: a 512 MiB card (a CLE-101 or a LiteFury) also needs the DDR3 module changed to MT41K256M16, as
+[`acorn_pcie_soc.py`](../../designs/acorn-pcie/gateware/acorn_pcie_soc.py) does. A LiteFury's part (-L2) is not
+one of the platform's variants either.
 
 | Board          | FPGA            | Speed Grade | DDR3                  | PCIe    |
 | -------------- | --------------- | ----------- | --------------------- | ------- |
-| LiteFury       | XC7A100T-FBG484 | -2          | 512 MiB (MT41K256M16) | Gen2 x4 |
+| LiteFury       | XC7A100T-FGG484 | -L2         | 512 MiB (MT41K256M16) | Gen2 x4 |
 | NiteFury       | XC7A200T-FBG484 | -2          | 1 GiB (MT41K512M16)   | Gen2 x4 |
-| Acorn CLE-101  | XC7A100T-FBG484 | -2          | 512 MiB (MT41K256M16) | Gen2 x4 |
+| Acorn CLE-101  | XC7A100T-FGG484 | -2          | 512 MiB (MT41K256M16) | Gen2 x4 |
 | Acorn CLE-215  | XC7A200T-FBG484 | -2          | 1 GiB (MT41K512M16)   | Gen2 x4 |
 | Acorn CLE-215+ | XC7A200T-FBG484 | -3          | 1 GiB (MT41K512M16)   | Gen2 x4 |
 
@@ -133,7 +146,7 @@ The CLE-215+ is the RHSResearchLLC NiteFury (CLE-215) in the faster -3 speed gra
 | Reset           | LVCMOS33 (FPGA pin J1, internal pull-up) |
 | Vendor:Device   | `1e24:021f` Squirrels Research Labs "Acorn CLE-215+" with the factory (mining) firmware in flash; `1e24:0101` for a CLE-101; `10ee:7021` (Xilinx), subsystem `1e24:021f` or `1e24:0101`, once the fpgas.online SoC is in flash; `10ee:7011` on the vendor XDMA sample, or on a pcie-enumeration build with the open-source pcie_7x core ([verify/acorn.md](../verify/acorn.md)) |
 
-On RPi 5, the Acorn connects via an mPCIe HAT and appears on PCIe bus `0001:01:00.0` (the RP1 south bridge is `0002:01:00.0`). Reconfiguring the FPGA over JTAG while that endpoint is enumerated crashes a Pi 5 host — detach it first, see [acorn-pcie-programming.md](acorn-pcie-programming.md#detach-the-pcie-endpoint-before-any-jtag-reconfiguration).
+On RPi 5, the Acorn connects via an M.2 HAT (Waveshare PoE M.2 HAT+ (B)) and appears on PCIe bus `0001:01:00.0` (the RP1 south bridge is `0002:01:00.0`). Reconfiguring the FPGA over JTAG while that endpoint is enumerated crashes a Pi 5 host — detach it first, see [acorn-pcie-programming.md](acorn-pcie-programming.md#detach-the-pcie-endpoint-before-any-jtag-reconfiguration).
 
 ## Clock
 
@@ -229,15 +242,17 @@ Pi 5 under 6.12 had `gpiochip15`), so the `ln` line above may not apply. The dif
 [acorn-pcie-programming.md](acorn-pcie-programming.md#on-a-compute-blade). **Do not convert a card on a Compute
 Blade.**
 
-Pin order, the Pi 5 `gpiochip15` trap, the PCIe detach rule and the
-`overlayroot=tmpfs` gotcha are all in [acorn-pinmap.md](acorn-pinmap.md).
-Prebuilt Vivado bitstreams for every test design and Acorn variant are on the
-`vivado-bitstreams-v0.0-496-gf162f60` release — see
-[acorn-pcie-programming.md](acorn-pcie-programming.md#prebuilt-vivado-bitstreams).
+The pin order is in [`docs/wiring/acorn/`](../wiring/acorn/README.md); the PCIe detach rule is in
+[acorn-pcie-programming.md](acorn-pcie-programming.md#detach-the-pcie-endpoint-before-any-jtag-reconfiguration).
+Prebuilt Vivado bitstreams of the test designs, for each Acorn variant, are on the release that
+[acorn-pcie-programming.md](acorn-pcie-programming.md#prebuilt-vivado-bitstreams) names. The fpgas.online SoC the
+fleet runs is not on it: it is the release [`packaging/acorn-pcie/release.toml`](../../packaging/acorn-pcie/release.toml)
+pins, which `fpgas-online-acorn-bitstreams` installs.
 
 ### Via JTAG (OpenOCD + FT232H)
 
-Alternative for a bench setup — uses an FT232H USB adapter with a BSCAN_SPI proxy bitstream:
+Alternative for a bench setup, with an FT232H USB adapter. A load into the FPGA, as below, needs no proxy bitstream;
+writing the flash this way does (a BSCAN_SPI proxy, as LiteX's OpenOCD `flash()` uses).
 
 ```bash
 openocd -f openocd_xc7_ft232.cfg -c "init; pld load 0 <bitstream>; exit"
@@ -281,7 +296,7 @@ through the same code as the boot check's `ddr`, `p2-serial` and `p2-gpio` tests
 | +0x04 | `start` | any write starts a pass |
 | +0x08 | `done` | 1 when the pass has finished |
 | +0x0c | `base` | first byte address |
-| +0x10 | `end` | end of the range, used only to wrap random addresses (`end - base` a power of two) |
+| +0x10 | `end` | end of the range: every address, counted or random, is masked with `end - base - 1`, so `end - base` must be a power of two |
 | +0x14 | `length` | bytes to write or check |
 | +0x18 | `random` | bit 0: PRBS data (else a counter); bit 1: random addresses |
 | +0x1c | `ticks` | sys clock cycles the pass took |
@@ -340,21 +355,21 @@ Which hosts carry an Acorn is in the site records [site-welland.md](site-welland
 | Variant                  | FPGA          | DDR3   |
 | ------------------------ | ------------- | ------ |
 | Acorn CLE-215+           | XC7A200T (-3) | 1 GB   |
-| LiteFury / Acorn CLE-101 | XC7A100T (-2) | 512 MB |
+| LiteFury / Acorn CLE-101 | XC7A100T (-2; the LiteFury -L2) | 512 MB |
 
 A card on the factory image with the PCI ID `1e24:0101` is a Sqrl Acorn CLE-101: the LiteFury's PCB family, an XC7A100T, 512 MB.
 
-A host has no USB serial device for the Acorn. JTAG and the UART come over the two cables to the Raspberry Pi's GPIO header ([acorn-pinmap.md](acorn-pinmap.md)), and PCIe over the M.2 slot.
+A host has no USB serial device for the Acorn. JTAG and the UART come over the two cables to the Raspberry Pi's GPIO header ([`docs/wiring/acorn/`](../wiring/acorn/README.md)), and PCIe over the M.2 slot.
 
 ## LiteX Support
 
 The LiteX target (`litex_boards/targets/sqrl_acorn.py`) provides:
 
-- PCIe Gen2 x4 endpoint with DMA
 - DDR3 SDRAM controller (LiteDRAM)
-- SPI Flash access (LiteSPI)
-- ICAP for warm-boot / multiboot
-- Optional Ethernet via PCIe bridge
+- with `--with-pcie`: a PCIe Gen2 x4 endpoint with DMA, SPI flash access (LiteX's `S7SPIFlash`) and ICAP for
+  warm-boot / multiboot
+- with `--with-sata` (instead of `--with-pcie`): SATA
+- with `--with-spi-sdcard`: an SPI-mode SD card on P2
 
 Build example:
 
