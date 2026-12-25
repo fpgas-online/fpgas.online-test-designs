@@ -97,14 +97,14 @@ Source: [kosagi_fomu_evt.py](https://github.com/litex-hub/litex-boards/blob/mast
 
 ## USB Interface
 
-The EVT's USB connector is cabled to a USB port (at welland, the Raspberry Pi's, through an inline OpenVizsla; see below), and the board implements a full USB 1.1 Full Speed device using the ValentyUSB soft core on the iCE40UP5K. No external USB PHY is needed: the core drives USB D+ and D- from two ordinary FPGA pins, 34 and 37 (`usb` in litex-boards' `kosagi_fomu_evt` platform, with the pull-up control on pin 35).
+The EVT's USB connector is cabled to a USB port (at welland, the Raspberry Pi's, through an inline OpenVizsla; see below), and the board implements a full USB 1.1 Full Speed device using the ValentyUSB soft core on the iCE40UP5K. No external USB PHY is needed: the core drives USB D+ and D- from two ordinary FPGA pins, 34 and 37 (`usb` in litex-boards' `kosagi_fomu_evt` platform). Two more pins each drive a 1.5K pull-up resistor: pin 35 on D+ and pin 36 on D- (R9 and R8 in the EVT schematic, [`tomu-fpga.sch`](https://github.com/im-tomu/fomu-hardware/blob/9fdebede731c1d963335d65d25c7663cb934f925/archive/evt/pcb/tomu-fpga.sch)).
 
 | Signal | FPGA Pin | Description |
 |--------|----------|-------------|
 | D+ | 34 | USB data positive |
 | D- | 37 | USB data negative |
-| Pullup | 35 | 1.5K pullup for Full Speed identification |
-| Pulldown | 36 | Pulldown resistor control |
+| Pull-up on D+ | 35 | drives the 1.5K pull-up on D+ (`PU_CTRL_USBP`) |
+| Pull-up on D- | 36 | drives the 1.5K pull-up on D- (`PU_CTRL_USBN`; the schematic: "Activate this PU to enable LS mode"). litex-boards calls it `pulldown` |
 
 All USB pins use LVCMOS33 I/O standard.
 
