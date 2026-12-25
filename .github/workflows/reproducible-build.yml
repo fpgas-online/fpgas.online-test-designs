@@ -1,0 +1,129 @@
+# .github/workflows/reproducible-build.yml
+#
+# Builds of commits that change nothing a design is built from must make the same design (#471): otherwise a
+# merge of a docs page can turn a build that met timing into one that does not. This job builds one design
+# three times in the same directory, twice at this commit and once after an empty commit, and
+# scripts/compare_builds.py compares build 1 with each of the others: exit status, BIOS image, Yosys netlist and
+# cell counts, the routed design, every nextpnr "Max frequency" line seed by seed, and the bitstream's
+# configuration data when timing was met. A new source of variation in the flow then fails here, named, and
+# not at a failed publish.
+#
+# The design is the LiteFury (CLE-101) DDR Memory Test: the build whose run-to-run variation stopped the
+# publish of 2b029ae (#471), and the largest openXC7 SoC with a BIOS that is built here.
+#
+# Its name does not start with "Build: " and it uploads nothing, so Collect Bitstreams neither waits for it nor
+# takes anything from it (tests/test_collect_bitstreams.py).
+name: "Reproducibility: DDR Memory Test, LiteFury (CLE-101)"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "designs/ddr-memory/**"
+      - "designs/_shared/**"
+      # designs/_shared/build_helpers.py checks it exists at import
+      - "scripts/fix_yosys_edif_libref.py"
+      - "scripts/compare_builds.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/reproducible-build.yml"
+  workflow_dispatch:
+
+# As the build workflows: a new push to a pull request cancels its older run; anything else is grouped by commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+# Timeouts as the build workflows' (#449): the install steps keep their limits; the three builds take about
+# 8 minutes together (two builds took 5 minutes in this job on 25 Dec 2026), so 30 is more than three times that.
+# The job's 90 is the 45-minute install, the 30 minutes of builds and 15 for the rest.
+jobs:
+
+  three-builds:
+    name: "Build three times and compare"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 45
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
+          wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
+          sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
+          sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
+          sudo snap alias openxc7.fasm2frames fasm2frames
+          sudo snap alias openxc7.xc7frames2bit xc7frames2bit
+          sudo snap alias openxc7.bbasm bbasm
+
+      - name: Install uv
+        timeout-minutes: 5
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install Python dependencies
+        timeout-minutes: 15
+        run: uv sync --extra build
+
+      # The same command as the LiteFury (CLE-101) job of build-ddr-test.yml, three times: builds 1 and 2 at this
+      # commit, build 3 after an empty commit made here, which changes nothing the design is built from. A build
+      # that fails timing still counts: what is compared is whether it fails the same way.
+      - name: Build the LiteFury (CLE-101) DDR test three times
+        timeout-minutes: 30
+        env:
+          CHIPDB: ${{ github.workspace }}/chipdb
+          OUT: designs/ddr-memory/build/acorn-cle-101-yosys-nextpnr
+        run: |
+          mkdir -p "$CHIPDB"
+          for n in 1 2 3; do
+            if [ "$n" = 3 ]; then
+              git -c user.name=ci -c user.email=ci@invalid -c commit.gpgsign=false \
+                commit --allow-empty -q -m "an empty commit: build 3 comes from a different commit"
+            fi
+            echo "build $n at commit $(git rev-parse --short HEAD)"
+            rm -rf "$OUT"
+            mkdir -p "repro/$n"
+            rc=0
+            GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+              --no-ident-version \
+              --variant cle-101 \
+              --toolchain openxc7 \
+              --build > "repro/$n/build.log" 2>&1 || rc=$?
+            echo "$rc" > "repro/$n/rc"
+            echo "build $n: exit status $rc"
+            mv "$OUT" "repro/$n/out"
+          done
+
+      # LiteX's "LiteX git sha1" must not be this repository's commit: with GIT_CEILING_DIRECTORIES it is "--------".
+      - name: The BIOS names no commit of ours
+        run: |
+          grep -H LITEX_GIT_SHA1 repro/*/out/software/include/generated/git.h
+          # An if, not `! cmd`: bash -e does not stop on a negated command that is not the step's last.
+          if grep -L -F '"--------"' repro/*/out/software/include/generated/git.h | grep .; then
+            echo "a BIOS above names a commit"
+            exit 1
+          fi
+
+      - name: Compare the builds of one commit, and of two commits
+        run: |
+          rc=0
+          for n in 2 3; do
+            echo "## build 1 against build $n" >> repro/compare.md
+            uv run python scripts/compare_builds.py repro/1 "repro/$n" >> repro/compare.md || rc=1
+            echo >> repro/compare.md
+          done
+          cat repro/compare.md
+          cat repro/compare.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      - name: Show the end of each build's log
+        if: failure()
+        run: |
+          for n in 1 2 3; do
+            echo "::group::build $n"
+            tail -n 80 "repro/$n/build.log"
+            echo "::endgroup::"
+          done
