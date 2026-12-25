@@ -22,7 +22,7 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO / ".github" / "workflows"
 BUILD = re.compile(r"^\s+(?:\S.*?)?uv run python (?P<script>designs/\S+\.py)")
-EPOCH = 'SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"'
+EPOCH = 'SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)"'
 
 # Their source sets ident_version=True itself (or through designs/_shared/build_helpers.default_soc_kwargs), so
 # the identifier keeps the build's time whatever the command line says.

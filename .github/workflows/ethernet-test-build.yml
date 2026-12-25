@@ -38,6 +38,8 @@ concurrency:
 # commit (SOURCE_DATE_EPOCH, which GCC uses for the BIOS's build date), and each script that takes ident_version
 # from LiteX's arguments gets --no-ident-version, so its identifier carries no build time. Scripts that set
 # ident_version in their own code still put the build time in it. tests/test_reproducible_builds.py checks this.
+# git gets -c safe.directory because some jobs build in a container, where git refuses the checkout's owner
+# and prints nothing; GCC then stops on the empty SOURCE_DATE_EPOCH.
 jobs:
   build-arty:
     name: "Arty A7-35T (MII Ethernet)"
@@ -71,7 +73,7 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ethernet-test/gateware/ethernet_soc_arty.py \
+          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/ethernet-test/gateware/ethernet_soc_arty.py \
             --variant a7-35 \
             --toolchain openxc7 \
             --build
@@ -114,7 +116,7 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ethernet-test/gateware/ethernet_soc_netv2.py \
+          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/ethernet-test/gateware/ethernet_soc_netv2.py \
             --variant a7-35 \
             --toolchain openxc7 \
             --build
@@ -157,7 +159,7 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ethernet-test/gateware/ethernet_soc_netv2.py \
+          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/ethernet-test/gateware/ethernet_soc_netv2.py \
             --variant a7-100 \
             --toolchain openxc7 \
             --build

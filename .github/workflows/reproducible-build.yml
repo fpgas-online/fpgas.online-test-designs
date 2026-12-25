@@ -78,7 +78,7 @@ jobs:
             rm -rf "$OUT"
             mkdir -p "repro/$n"
             rc=0
-            SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+            SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
               --no-ident-version \
               --variant cle-101 \
               --toolchain openxc7 \
