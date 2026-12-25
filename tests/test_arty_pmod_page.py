@@ -67,6 +67,10 @@ def test_the_table_agrees_with_the_wiring_the_pin_id_test_checks():
     one difference identify_pmod_pins.py records: on every Arty its JC pins 1 and 2 read V12 and U12, the reverse of
     Digilent's order, which the table keeps."""
     balls, _ = table()
+    # every cell, all four connectors, against the copy the pin-ID test names wires by
+    assert balls == {
+        (conn[5:], pin): ball for conn, row in pinid.ARTY_PMODS.items() for pin, ball in zip(SIGNALS, row, strict=True)
+    }
     seen = 0
     for _gpio, ball, label in pinid.BOARDS["arty"]["pins"]:
         conn, pin = re.fullmatch(r"HAT \S+ <- Arty (J[ABCD])\.(\d+)", label).groups()

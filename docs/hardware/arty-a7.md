@@ -185,8 +185,8 @@ Bottom row:│ VCC12 GND11 Pin10 Pin9  Pin8  Pin7  │
 
 **Correction, 25 Dec 2026:** until then this diagram showed pins 5 to 8 as the bottom row's signals, with GND and VCC
 beside them. That was wrong: pins 5 and 6 are GND and VCC, and the bottom row's signals are pins 7 to 10, as the
-table below has always said. `tests/test_arty_pmod_page.py` now holds the diagram to the table and to the wiring
-the pin-ID test checks.
+table below has always said. `tests/test_arty_pmod_page.py` now holds the diagram to the table, and the table to the
+pins the pin-ID test uses.
 
 ### PMOD FPGA Pin Assignments
 
@@ -277,8 +277,8 @@ sudo openFPGALoader -c digilent --read-dna      # the die's Device DNA
 
 The Digilent serial (`210319…`, from the FT2232's iSerialNumber and on the
 sticker) identifies the *board*; the DNA identifies the *die*; the idcode
-says which die it is. The three commands above, with the flash read, are the whole reading: run them one after
-the other and keep their output with the board's serial.
+says which die it is. Read the serial from the sticker, or with `lsusb -v -d 0403:6010 | grep iSerial`; the three
+commands above and the flash read give the rest. Keep their output with the serial.
 
 ## LiteX Integration
 
