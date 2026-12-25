@@ -16,6 +16,7 @@ on:
       - "uv.lock"
       - ".python-version"
       - ".github/workflows/build-spiflash-test.yml"
+      - "scripts/uv_sync_retry.sh"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -68,7 +69,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Arty SPI Flash test bitstream
         env:
@@ -114,7 +115,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-35T SPI Flash test bitstream
         env:
@@ -160,7 +161,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-100T SPI Flash test bitstream
         env:
@@ -200,7 +201,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Fomu SPI Flash test bitstream
         run: |
@@ -254,7 +255,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Acorn CLE-215+ bitstream
         env:
@@ -300,7 +301,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NiteFury (CLE-215) bitstream
         env:
@@ -346,7 +347,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build LiteFury (CLE-101) bitstream
         env:

@@ -17,6 +17,7 @@ on:
       - "uv.lock"
       - ".python-version"
       - ".github/workflows/tt-display-build.yml"
+      - "scripts/uv_sync_retry.sh"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -55,7 +56,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Simulate the pattern
         run: uv run --extra build --with pytest pytest -v -rs tests/test_tt_display.py

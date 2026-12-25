@@ -29,6 +29,7 @@ on:
       - "uv.lock"
       - ".python-version"
       - ".github/workflows/reproducible-build.yml"
+      - "scripts/uv_sync_retry.sh"
   workflow_dispatch:
 
 # As the build workflows: a new push to a pull request cancels its older run; anything else is grouped by commit.
@@ -66,7 +67,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       # The same command as the LiteFury (CLE-101) job of build-ddr-test.yml, three times: builds 1 and 2 at this
       # commit, build 3 after an empty commit made here, which changes nothing the design is built from. A build

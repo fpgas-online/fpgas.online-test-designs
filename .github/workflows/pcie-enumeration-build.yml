@@ -18,6 +18,7 @@ on:
       - "uv.lock"
       - ".python-version"
       - ".github/workflows/pcie-enumeration-build.yml"
+      - "scripts/uv_sync_retry.sh"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -72,7 +73,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Patch GTP site types for bracket-form port names
         run: |
@@ -128,7 +129,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Patch GTP site types for bracket-form port names
         run: |
@@ -198,7 +199,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Install FASM GTP fixup wrapper
         run: |
@@ -247,7 +248,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Install FASM GTP fixup wrapper
         run: |
@@ -296,7 +297,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Install FASM GTP fixup wrapper
         run: |
