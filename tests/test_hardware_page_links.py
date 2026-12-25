@@ -18,14 +18,7 @@ PAGES = sorted((REPO / "docs/hardware").glob("*.md"))
 LINK = re.compile(r"\]\(([^)\s]+)\)")
 # Links known not to resolve, each until the change named beside it removes it. The last test fails when one
 # resolves again, so the list cannot outlive its entries.
-KNOWN = {
-    # build output, which is not in the repository: the Tiny Tapeout page's fix (test-designs issue 455)
-    "tt-fpga.md": {
-        "../../designs/uart/build/tt-fpga-yosys-nextpnr/gateware/",
-        "../../designs/pmod-loopback/build/tt-fpga-yosys-nextpnr/gateware/",
-        "../../designs/pmod-pin-id/build/tt-fpga-yosys-nextpnr/gateware/",
-    },
-}
+KNOWN: dict[str, set[str]] = {}
 
 
 def anchors(page):
