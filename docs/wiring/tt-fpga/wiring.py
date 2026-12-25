@@ -10,11 +10,16 @@ and pin, Raspberry Pi GPIO. WIRES has every one of them, in the order of the HAT
 """
 
 import pathlib
+import sys
 from dataclasses import dataclass
 
 import tomllib
 
 HERE = pathlib.Path(__file__).parent
+sys.path.insert(0, str(HERE.resolve().parents[1]))  # docs, for diagrams
+
+from diagrams import review  # noqa: E402
+
 FACT_GROUPS = ("demo", "hat", "cables", "finding", "sources")  # where a maker's fact is printed
 DRIVES = {"pi": "the Raspberry Pi", "fpga": "the FPGA", "both": "either end"}
 
@@ -42,12 +47,14 @@ class Wire:
 @dataclass(frozen=True)
 class Measurement:
     wires: frozenset  # the signals it covers
-    dates: tuple  # the days it was made, as printed
+    dates: tuple  # the days it was made, as printed ("29 September 2026")
     how: str
     when: str  # who or what measured on each of those days, with the days in it
     where: str
     also: str
     record: str
+    days: tuple = ()  # the same days, as dates
+    links: tuple = ()  # the records, each a file of this repository or a GitHub page of ours
 
 
 @dataclass(frozen=True)
@@ -88,6 +95,22 @@ class Wiring:
 
     def header_of(self, group):
         return self.headers[self.groups[group]["header"]]
+
+
+def spoken_day(day):
+    """A date as the pages print it: 2 October 2026."""
+    return f"{day.day} {day:%B} {day.year}"
+
+
+def _dated(table, what, errors):
+    """Check the dates and links of a measurement or of [uart] checked; their errors go to `errors`."""
+    days = table.get("dates", [table.get("date")])
+    for day in days:
+        if e := review.date_error(day):
+            errors.append(f"{what}: {e}")
+    for link in table.get("links", []):
+        if e := review.record_error(link):
+            errors.append(f"{what}: {e}")
 
 
 def _need(table, keys, what, errors):
@@ -193,7 +216,8 @@ def build(data):
             errors.append(f"[uart] {end}: {u['group']}[{u['bit']}] is not a signal")
         elif groups[u["group"]]["drive"] != drive:
             errors.append(f"[uart] {end} is on {u['group']}, which {DRIVES[groups[u['group']]['drive']]} drives")
-    _need(uart.get("checked", {}), ("date", "where"), "[uart] checked", errors)
+    if _need(uart.get("checked", {}), ("date", "links", "where"), "[uart] checked", errors):
+        _dated(uart["checked"], "[uart] checked", errors)
     display = data["display"]
     if display["group"] not in groups or len(display["segments"]) != 8:
         errors.append("[display] needs a group and the eight segments its bits light")
@@ -202,16 +226,31 @@ def build(data):
     own = frozenset(w.signal for w in wires if [x.gpio for x in wires].count(w.gpio) == 1)
     measurements = []
     for m in data.get("measurements", []):
-        if not _need(m, ("wires", "dates", "how", "when", "where", "record"), "a measurement", errors):
+        if not _need(m, ("wires", "dates", "links", "how", "when", "where", "record"), "a measurement", errors):
             continue
-        when = m["when"].format(*m["dates"])
-        if not all(date in when for date in m["dates"]):
+        errors_before = len(errors)
+        _dated(m, "a measurement", errors)
+        if len(errors) > errors_before:
+            continue
+        printed = [spoken_day(day) for day in m["dates"]]
+        when = m["when"].format(*printed)
+        if not all(date in when for date in printed):
             errors.append("a measurement's `when` must name each of its `dates`, as {0}, {1}, ...")
         covered = own if m["wires"] == "own" else frozenset(m["wires"])
         if not covered <= signals:
             errors.append(f"a measurement names wires that do not exist: {', '.join(sorted(covered - signals))}")
         measurements.append(
-            Measurement(covered, tuple(m["dates"]), m["how"], when, m["where"], m.get("also", ""), m["record"])
+            Measurement(
+                covered,
+                tuple(printed),
+                m["how"],
+                when,
+                m["where"],
+                m.get("also", ""),
+                m["record"],
+                tuple(m["dates"]),
+                tuple(m["links"]),
+            )
         )
     _need(data.get("unmeasured", {}), ("why",), "[unmeasured]", errors)
     facts = {}
