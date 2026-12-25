@@ -1,0 +1,106 @@
+# .github/workflows/reproducible-build.yml
+#
+# Two builds of one commit must make the same bitstream (#471). This job builds one design twice, in the same
+# directory, and scripts/compare_builds.py compares the two: exit status, BIOS image, Yosys netlist and cell
+# counts, every nextpnr "Max frequency" line seed by seed, and the bitstream when timing was met. A new source
+# of variation in the flow then fails here, named, and not at a failed publish.
+#
+# The design is the LiteFury (CLE-101) DDR Memory Test: the build whose run-to-run variation stopped the
+# publish of 2b029ae (#471), and the largest openXC7 SoC with a BIOS that is built here.
+#
+# Its name does not start with "Build: " and it uploads nothing, so Collect Bitstreams neither waits for it nor
+# takes anything from it (tests/test_collect_bitstreams.py).
+name: "Reproducibility: DDR Memory Test, LiteFury (CLE-101)"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "designs/ddr-memory/**"
+      - "designs/_shared/**"
+      # designs/_shared/build_helpers.py checks it exists at import
+      - "scripts/fix_yosys_edif_libref.py"
+      - "scripts/compare_builds.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/reproducible-build.yml"
+  workflow_dispatch:
+
+# As the build workflows: a new push to a pull request cancels its older run; anything else is grouped by commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+# Timeouts as the build workflows' (#449): the install steps keep their limits; the two builds take about
+# 9 minutes together (one LiteFury DDR build took 4 to 5 minutes on 25 Dec 2026), so 30 is three times that.
+# The job's 90 is the 45-minute install, the 30 minutes of builds and 15 for the rest.
+jobs:
+
+  twice:
+    name: "Build twice and compare"
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 45
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y yosys gcc-riscv64-unknown-elf picolibc-riscv64-unknown-elf
+          wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
+          sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
+          sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
+          sudo snap alias openxc7.fasm2frames fasm2frames
+          sudo snap alias openxc7.xc7frames2bit xc7frames2bit
+          sudo snap alias openxc7.bbasm bbasm
+
+      - name: Install uv
+        timeout-minutes: 5
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install Python dependencies
+        timeout-minutes: 15
+        run: uv sync --extra build
+
+      # The same command as the LiteFury (CLE-101) job of build-ddr-test.yml. A build that fails timing still
+      # counts: what is compared is whether it fails the same way twice.
+      - name: Build the LiteFury (CLE-101) DDR test twice
+        timeout-minutes: 30
+        env:
+          CHIPDB: ${{ github.workspace }}/chipdb
+          OUT: designs/ddr-memory/build/acorn-cle-101-yosys-nextpnr
+        run: |
+          mkdir -p "$CHIPDB"
+          for n in 1 2; do
+            rm -rf "$OUT"
+            mkdir -p "repro/$n"
+            rc=0
+            SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+              --no-ident-version \
+              --variant cle-101 \
+              --toolchain openxc7 \
+              --build > "repro/$n/build.log" 2>&1 || rc=$?
+            echo "$rc" > "repro/$n/rc"
+            echo "build $n: exit status $rc"
+            mv "$OUT" "repro/$n/out"
+          done
+
+      - name: Compare the two builds
+        run: |
+          rc=0
+          uv run python scripts/compare_builds.py repro/1 repro/2 > repro/compare.md || rc=$?
+          cat repro/compare.md
+          cat repro/compare.md >> "$GITHUB_STEP_SUMMARY"
+          exit "$rc"
+
+      - name: Show the end of each build's log
+        if: failure()
+        run: |
+          for n in 1 2; do
+            echo "::group::build $n"
+            tail -n 80 "repro/$n/build.log"
+            echo "::endgroup::"
+          done
