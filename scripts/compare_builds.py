@@ -11,9 +11,12 @@ The builds are the same when all of these match:
 
 * the exit status (a build that fails timing the same way twice is reproducible too);
 * the BIOS image, ``out/software/bios/bios.bin``, when the design has a BIOS;
-* the Yosys netlist, ``out/gateware/*.json``, and the cell counts Yosys printed;
+* the Yosys netlist, ``out/gateware/<top>.json``, and the cell counts Yosys printed;
+* nextpnr's routed design, ``out/gateware/<top>_routed.json``, when timing was met;
 * every ``Max frequency for clock`` line nextpnr printed, seed by seed, and each seed retry;
-* the bitstream, ``out/gateware/*.bit``, when both builds made one.
+* the bitstream's configuration data, ``out/gateware/*.bit`` from its sync word on, when both builds made one.
+  The header before it is not compared: prjxray's xc7frames2bit writes the time of the build into it (fields
+  'c' and 'd', ``absl::Now()``), so no two builds' .bit files are the same byte for byte.
 
 The Verilog and FASM are listed too, for information: the Verilog carries LiteX's "generated on" comment,
 which no tool reads.
@@ -38,6 +41,18 @@ class Incomplete(Exception):
 
 def _sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+SYNC = bytes.fromhex("AA995566")
+
+
+def _bitstream_data_sha256(path):
+    """The hash of a Xilinx .bit file from its sync word on: the configuration data, without the dated header."""
+    data = path.read_bytes()
+    at = data.find(SYNC)
+    if at < 0:
+        raise Incomplete(f"{path}: no sync word AA995566: not a 7-series bitstream?")
+    return hashlib.sha256(data[at:]).hexdigest()
 
 
 def _one(out, pattern, required):
@@ -72,12 +87,22 @@ def read_build(directory):
         "seed retries": [int(m[1]) for line in log if (m := RETRY.search(line))],
         "max frequency lines": fmax,
     }
-    netlist = _one(out, "gateware/*.json", required=True)
-    build["netlist sha256"] = _sha256(netlist)
+    jsons = sorted(out.glob("gateware/*.json"))
+    netlists = [p for p in jsons if not p.name.endswith("_routed.json")]
+    routed = [p for p in jsons if p.name.endswith("_routed.json")]
+    if len(netlists) != 1 or len(routed) > 1:
+        raise Incomplete(
+            f"{out}: expected one netlist and at most one routed design: {', '.join(p.name for p in jsons)}"
+        )
+    if rc == 0 and not routed:
+        raise Incomplete(f"{out}: the build succeeded but left no gateware/*_routed.json")
+    build["netlist sha256"] = _sha256(netlists[0])
+    build["routed design sha256"] = _sha256(routed[0]) if routed else None
     bios = out / "software" / "bios" / "bios.bin"
     build["bios.bin sha256"] = _sha256(bios) if bios.exists() else None
     bit = _one(out, "gateware/*.bit", required=(rc == 0))
-    build["bitstream sha256"] = _sha256(bit) if bit else None
+    build["bitstream data sha256"] = _bitstream_data_sha256(bit) if bit else None
+    build["bit file sha256 (information)"] = _sha256(bit) if bit else None
     for suffix in ("v", "fasm"):
         f = _one(out, f"gateware/*.{suffix}", required=False)
         build[f"{suffix} sha256 (information)"] = _sha256(f) if f else None
