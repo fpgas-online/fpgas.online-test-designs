@@ -212,7 +212,7 @@ Verified using the `pmod-pin-id` design which transmits each FPGA pin's ball nam
 | 9       | GPIO5    | T13              | T13                | yes   |
 | 10      | GPIO6    | U13              | U13                | yes   |
 
-HAT JC pins 1 and 2 read V12 and U12, the reverse of Arty JC's documented pin 1/pin 2. This follows the Arty's JC connector, not the cable: all four Welland Artys, whose JC is cabled to HAT JA, read V12 on HAT JA pin 1 as well. The boot check's expected map (`identify_pmod_pins.BOARDS["arty"]`) therefore expects V12/U12 on HAT JC pins 1/2. All other pins match 1:1.
+HAT JC pins 1 and 2 read V12 and U12, the reverse of Arty JC's documented pin 1/pin 2. The pin 1 reading follows the Arty's JC connector, not the cable: on 2026-09-29 the four Welland Artys, whose JC was then cabled to HAT JA, read V12 on HAT JA pin 1 as well ([issue #58](https://github.com/fpgas-online/fpgas.online-test-designs/issues/58)). Pin 2 was not seen alone there: HAT JA pin 2 is GPIO10, shared with HAT JB pin 2, and it read U12 on two of the four boards and other balls on the other two. The boot check's expected map (`identify_pmod_pins.BOARDS["arty"]`) expects V12/U12 on HAT JC pins 1/2, as this scan read them. All other pins match 1:1.
 
 ## GPIO Loopback Test
 

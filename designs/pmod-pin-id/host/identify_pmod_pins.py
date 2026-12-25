@@ -91,13 +91,18 @@ BOARDS = {
     # Cable Routing"). Arty JD is not connected.
     #
     # Left out: GPIO10/9/11. They are HAT JA pins 2-4 *and* JB pins 2-4, so two
-    # cables drive them at once and whichever wins is read (JB's balls at PS1,
-    # JC's at Welland): they cannot tell a good cable from a bad one.
+    # cables drive them at once and whichever wins is read: they cannot tell a
+    # good cable from a bad one. (PS1's pi9 read Arty JB's balls there on
+    # 2026-03-17; the four Welland Artys read Arty JC's on two boards and balls
+    # of no Pmod (U16, V15, W15, W12) on the other two on 2026-09-29, issue #58.)
     #
-    # Arty JC pins 1 and 2 read V12 and U12, the reverse of Digilent's order,
-    # wherever that connector is cabled: on PS1's pi9 (HAT JC) and on all four
-    # Welland Artys (HAT JA), 2026-03-17 and 2026-09-29. That follows the
-    # connector, not the cable, so it is expected here.
+    # Arty JC pin 1 read V12, the ball Digilent gives for JC pin 2, on every
+    # Arty scanned: PS1's pi9 on HAT JC (2026-03-17), and the four Welland Artys,
+    # whose Arty JC was then cabled to HAT JA (2026-09-29, issue #58). Pin 2 read
+    # U12 on pi9's HAT JC pin 2; at Welland pin 2 was HAT JA pin 2, one of the
+    # shared GPIOs above, so it read U12 on only two boards. The pin 1 reading
+    # follows the connector, not the cable, so V12/U12 on HAT JC pins 1/2 is
+    # expected here.
     "arty": {
         "description": "Arty A7 Pmod JA/JB/JC -> Digilent Pmod HAT JA/JB/JC",
         "wires": 24,
