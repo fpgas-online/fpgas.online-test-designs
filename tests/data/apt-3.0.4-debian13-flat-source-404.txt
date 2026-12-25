@@ -1,0 +1,69 @@
+Ign:1 http://127.0.0.1:45015/nothing stable InRelease
+Get:2 file:/srv/apt-proof/mirrors.txt Mirrorlist [41 B]
+Ign:3 http://127.0.0.1:45015/nothing stable Release
+Ign:5 http://127.0.0.1:45015/nothing stable/main i386 Packages
+Ign:6 http://127.0.0.1:45015/nothing stable/main all Packages
+Ign:7 http://127.0.0.1:45015/nothing stable/main arm64 Packages
+Ign:8 http://127.0.0.1:45015/nothing stable/main amd64 Packages
+Ign:9 http://127.0.0.1:45015/nothing stable/main Translation-en_AU
+Ign:10 http://127.0.0.1:45015/nothing stable/main Translation-en
+Ign:11 http://127.0.0.1:45015/nothing stable/main all Components
+Ign:12 http://127.0.0.1:45015/nothing stable/main amd64 Components
+Ign:5 http://127.0.0.1:45015/nothing stable/main i386 Packages
+Ign:6 http://127.0.0.1:45015/nothing stable/main all Packages
+Ign:7 http://127.0.0.1:45015/nothing stable/main arm64 Packages
+Ign:8 http://127.0.0.1:45015/nothing stable/main amd64 Packages
+Ign:9 http://127.0.0.1:45015/nothing stable/main Translation-en_AU
+Ign:10 http://127.0.0.1:45015/nothing stable/main Translation-en
+Ign:11 http://127.0.0.1:45015/nothing stable/main all Components
+Ign:12 http://127.0.0.1:45015/nothing stable/main amd64 Components
+Ign:5 http://127.0.0.1:45015/nothing stable/main i386 Packages
+Ign:6 http://127.0.0.1:45015/nothing stable/main all Packages
+Ign:7 http://127.0.0.1:45015/nothing stable/main arm64 Packages
+Ign:8 http://127.0.0.1:45015/nothing stable/main amd64 Packages
+Ign:9 http://127.0.0.1:45015/nothing stable/main Translation-en_AU
+Ign:10 http://127.0.0.1:45015/nothing stable/main Translation-en
+Ign:11 http://127.0.0.1:45015/nothing stable/main all Components
+Ign:12 http://127.0.0.1:45015/nothing stable/main amd64 Components
+Ign:5 http://127.0.0.1:45015/nothing stable/main i386 Packages
+Ign:6 http://127.0.0.1:45015/nothing stable/main all Packages
+Ign:7 http://127.0.0.1:45015/nothing stable/main arm64 Packages
+Ign:8 http://127.0.0.1:45015/nothing stable/main amd64 Packages
+Ign:9 http://127.0.0.1:45015/nothing stable/main Translation-en_AU
+Ign:10 http://127.0.0.1:45015/nothing stable/main Translation-en
+Ign:11 http://127.0.0.1:45015/nothing stable/main all Components
+Ign:12 http://127.0.0.1:45015/nothing stable/main amd64 Components
+Get:4 http://deb.debian.org/debian trixie-updates InRelease [47.3 kB]
+Ign:5 http://127.0.0.1:45015/nothing stable/main i386 Packages
+Ign:6 http://127.0.0.1:45015/nothing stable/main all Packages
+Ign:7 http://127.0.0.1:45015/nothing stable/main arm64 Packages
+Ign:8 http://127.0.0.1:45015/nothing stable/main amd64 Packages
+Ign:9 http://127.0.0.1:45015/nothing stable/main Translation-en_AU
+Ign:10 http://127.0.0.1:45015/nothing stable/main Translation-en
+Ign:11 http://127.0.0.1:45015/nothing stable/main all Components
+Ign:12 http://127.0.0.1:45015/nothing stable/main amd64 Components
+Ign:5 http://127.0.0.1:45015/nothing stable/main i386 Packages
+Ign:6 http://127.0.0.1:45015/nothing stable/main all Packages
+Ign:7 http://127.0.0.1:45015/nothing stable/main arm64 Packages
+Ign:8 http://127.0.0.1:45015/nothing stable/main amd64 Packages
+Ign:9 http://127.0.0.1:45015/nothing stable/main Translation-en_AU
+Ign:10 http://127.0.0.1:45015/nothing stable/main Translation-en
+Ign:11 http://127.0.0.1:45015/nothing stable/main all Components
+Ign:12 http://127.0.0.1:45015/nothing stable/main amd64 Components
+Err:5 http://127.0.0.1:45015/nothing stable/main i386 Packages
+  404  File not found [IP: 127.0.0.1 45015]
+Ign:6 http://127.0.0.1:45015/nothing stable/main all Packages
+Ign:7 http://127.0.0.1:45015/nothing stable/main arm64 Packages
+Ign:8 http://127.0.0.1:45015/nothing stable/main amd64 Packages
+Ign:9 http://127.0.0.1:45015/nothing stable/main Translation-en_AU
+Ign:10 http://127.0.0.1:45015/nothing stable/main Translation-en
+Ign:11 http://127.0.0.1:45015/nothing stable/main all Components
+Ign:12 http://127.0.0.1:45015/nothing stable/main amd64 Components
+Get:13 http://deb.debian.org/debian trixie-updates/main arm64 Packages [1,108 B]
+Get:14 http://deb.debian.org/debian trixie-updates/main amd64 Packages [1,108 B]
+Get:15 http://deb.debian.org/debian trixie-updates/main i386 Packages [1,108 B]
+Get:16 http://deb.debian.org/debian trixie-updates/main Translation-en [1,032 B]
+Fetched 51.7 kB in 0s (523 kB/s)
+Reading package lists...
+E: Failed to fetch http://127.0.0.1:45015/nothing/dists/stable/main/binary-i386/Packages  404  File not found [IP: 127.0.0.1 45015]
+E: Some index files failed to download. They have been ignored, or old ones used instead.

@@ -19,6 +19,7 @@ on:
       - ".python-version"
       - ".github/workflows/pmod-pin-id-build.yml"
       - "scripts/uv_sync_retry.sh"
+      - "scripts/apt_install.py"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -47,8 +48,7 @@ jobs:
       - name: Install openXC7 toolchain
         timeout-minutes: 30
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
           sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
@@ -92,8 +92,7 @@ jobs:
       - name: Install openXC7 toolchain
         timeout-minutes: 30
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
           sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
@@ -137,8 +136,7 @@ jobs:
       - name: Install openXC7 toolchain
         timeout-minutes: 30
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
           sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
@@ -182,8 +180,7 @@ jobs:
       - name: Install openXC7 toolchain
         timeout-minutes: 30
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
           sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
@@ -227,8 +224,7 @@ jobs:
       - name: Install iCE40 toolchain
         timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys nextpnr-ice40 fpga-icestorm
 
       - name: Install uv
         timeout-minutes: 5
@@ -261,8 +257,7 @@ jobs:
       - name: Install iCE40 toolchain
         timeout-minutes: 15
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys nextpnr-ice40 fpga-icestorm
 
       - name: Install uv
         timeout-minutes: 5
@@ -302,8 +297,7 @@ jobs:
       - name: Install openXC7 toolchain
         timeout-minutes: 30
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
           sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
@@ -347,8 +341,7 @@ jobs:
       - name: Install openXC7 toolchain
         timeout-minutes: 30
         run: |
-          sudo apt-get update
-          sudo apt-get install -y yosys
+          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys
           wget -q https://github.com/openXC7/openXC7-snap/releases/download/0.8.2/openxc7_0.8.2_amd64.snap
           sudo snap install --classic --dangerous ./openxc7_0.8.2_amd64.snap
           sudo snap alias openxc7.nextpnr-xilinx nextpnr-xilinx
