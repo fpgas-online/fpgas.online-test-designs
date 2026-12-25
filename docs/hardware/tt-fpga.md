@@ -171,8 +171,11 @@ The TT FPGA board supports UART communication through the TinyTapeout I/O pins. 
 
 | Signal | TT Pin | Direction (FPGA perspective) |
 |--------|--------|------------------------------|
-| RX | ui_in[7] | Input |
+| RX | ui_in[1] | Input |
 | TX | uo_out[0] | Output |
+
+Both options are Tiny Tapeout's ([pinouts](https://tinytapeout.com/specs/pinouts/), "UART to USB"). The
+fpgas.online designs use option 1 (`docs/wiring/tt-fpga/wiring.toml`).
 
 The RP2350 on the demo PCB can act as a USB-to-UART bridge between the USB-C port and the FPGA's UART pins. For option 1
 it sends on its GPIO20 (`ui_in[3]`) and receives on its GPIO37 (`uo_out[4]`), at 115200 baud
@@ -272,16 +275,18 @@ each site. Each board's `status.json` (e.g.
 `https://tinytapeout.fpgas.online/board/fpga-1/status.json`) reports the Pi
 daemon's `/health` plus `reachable`, and is the quickest liveness check.
 
-**Board firmware:** all four run TT SDK **3.1.0** (the stock `ttdbv3` build
-stalls at boot). With 3.1.0 the SDK's `tt` object comes up as `Shuttle FPGA`
-and the Commander connects.
+**Board firmware:** a Tiny Tapeout SDK release (the stock `ttdbv3` build stalls at boot). Which release a board
+runs is not written here, because it changes: the boot check's `sdk` test reads it from the board and fails a
+release the SDK does not support for that board (`SDK_SUPPORTED` in
+[`boards/tt_fpga.py`](../../verify/src/fpgas_online_verify/boards/tt_fpga.py)). With a supported release the
+SDK's `tt` object comes up as `Shuttle FPGA` and the Commander connects.
 
 **USB device:** `/dev/ttyACM0` (VID:PID `2e8a:0005` — MicroPython Board in FS
 mode), with a udev symlink **`/dev/ttboard`** that the Pi daemon opens.
 
 **The serial port has a permanent owner.** Every TT host runs the
 [`fpgas-tt`](https://github.com/fpgas-online/fpgas.online-tt) daemon
-(`fpgas-online-tt` 0.0.post52, reports version 0.1.0), which holds
+(package `fpgas-online-tt`: `dpkg-query -W fpgas-online-tt` on the host gives the version it runs), which holds
 `/dev/ttboard` open at 115200 baud and fans it out as a WebSocket on port 8765
 (`WS /serial`, `GET /health`, reachable only from the gateway thanks to the
 per-port VLANs). Verified 2026-09-03: `fuser /dev/ttyACM0` shows the daemon's
@@ -305,20 +310,23 @@ to bring up the PS1 boards.
 ## Test Infrastructure
 
 The RP2350 provides bitstream loading, clock generation, and USB-to-UART
-bridging. `openFPGALoader -b tt_fpga` loads every design, and two host-side wrapper scripts handle the rest of the RP2350 interaction:
-
-| Script                                                              | Purpose                                          |
-|---------------------------------------------------------------------|--------------------------------------------------|
-| [`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py)      | Program + UART bridge (PTY) + run test            |
-| [`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py)      | Program + release GPIOs + hand off to RPi GPIO test |
+bridging. `openFPGALoader -b tt_fpga` loads every design. One host-side wrapper,
+[`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py), loads the design and runs the UART test through
+the RP2350's bridge (a PTY); the check runs it for every test whose `runner` is `tt-bridge`
+([`testbench.py`](../../verify/src/fpgas_online_verify/testbench.py)). The Pmod tests are run by the Pi itself,
+through the Pmod HAT, after the check loads the design with `openFPGALoader -b tt_fpga`.
+[`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py) is still in the repository, but nothing runs it.
 
 ### Available Tests
 
-| Test           | Bitstream                                                                            | Wrapper                                                            | What it verifies                     |
-|----------------|--------------------------------------------------------------------------------------|--------------------------------------------------------------------|--------------------------------------|
-| UART echo      | [`uart/.../tt_fpga_platform.bin`](../../designs/uart/build/tt-fpga-yosys-nextpnr/gateware/)              | [`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py)     | Serial TX/RX via RP2350 bridge       |
-| PMOD loopback  | [`pmod-loopback/.../tt_fpga_platform.bin`](../../designs/pmod-loopback/build/tt-fpga-yosys-nextpnr/gateware/) | [`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py)     | GPIO inversion across wired pin pairs |
-| PMOD pin ID    | [`pmod-pin-id/.../tt_fpga_platform.bin`](../../designs/pmod-pin-id/build/tt-fpga-yosys-nextpnr/gateware/) | [`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py)     | UART TX on each GPIO pin             |
+| Test           | Design                                         | Run by                                                          | What it verifies                     |
+|----------------|------------------------------------------------|-----------------------------------------------------------------|--------------------------------------|
+| UART echo      | [`designs/uart/`](../../designs/uart/)                   | [`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py)  | Serial TX/RX via RP2350 bridge       |
+| PMOD loopback  | [`designs/pmod-loopback/`](../../designs/pmod-loopback/) | the Pi, after `openFPGALoader -b tt_fpga`                       | GPIO inversion across wired pin pairs |
+| PMOD pin ID    | [`designs/pmod-pin-id/`](../../designs/pmod-pin-id/)     | the Pi, after `openFPGALoader -b tt_fpga`                       | UART TX on each GPIO pin             |
+
+Each design's `tt_fpga_platform.bin` is a build output, not in the repository: CI builds it, and
+`fpgas-online-tt-fpga-bitstreams` installs it.
 
 ### Test Execution
 
@@ -341,9 +349,11 @@ addresses](https://github.com/fpgas-online/fpgas.online-test-designs/issues/17))
 
 The stock `ttdbv3` firmware loads `GPIOMapTT04`, but the TTDBv3 hardware uses
 different GPIO assignments, so `pin_indices()` returns wrong pin numbers.
-**Workaround:** all host scripts hardcode the correct GPIO pins (SPI: SCK=6,
-MOSI=3, SS=5, CRESET=1; UART: TX=GPIO20, RX=GPIO37). SDK 3.1.0's map has not
-been checked; the hardcoded pins are correct either way.
+**Workaround:** nothing of ours takes pins from the SDK's map. The configuration pins (SPI: SCK=6, MOSI=3,
+SS=5, CRESET=1) are in openFPGALoader's `tt_fpga` loader, as the fpgas.online build has it
+(`src/ttMicropython.cpp`, branch `fpgas-online/v1.2.0` of mithro/openFPGALoader, the commit
+fpgas.online-fpga-tools' `upstreams.toml` pins). The UART pins (TX=GPIO20, RX=GPIO37) are in
+[`tt_test_wrapper.py`](../../designs/_host/tt_test_wrapper.py).
 
 ### The SDK's main.py
 
@@ -384,7 +394,9 @@ the SDK's own `main.py` (`src/main.py` of the SDK release the board runs) has be
 is a deliberate one-off per board, not something the tooling does.
 
 Boards the old loader ran on still hold a `/bitstreams/custom.bin`: the last test bitstream it copied there.
-Nothing reads it, nothing removes it, and it is not the design that is loaded.
+The SDK lists any `*.bin` in `/bitstreams` as a project
+([Tiny Tapeout's FPGA breakout guide](https://tinytapeout.com/guides/fpga-breakout/)), so it shows as one.
+Nothing of ours reads it or removes it, and it is not the design the check loads.
 
 After a check the board is at the raw-REPL's state again (the loads soft-reset it from the raw REPL), so the
 `tt` object is gone until the next friendly-REPL soft reset: the Commander makes one when it connects.
