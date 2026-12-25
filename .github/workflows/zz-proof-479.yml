@@ -1,0 +1,26 @@
+# Throwaway proof for PR #481 (issue #479), reverted before merge: on a real runner, an apt source that cannot be
+# reached is excused with a warning and the install goes on.
+name: "zz proof: apt_install.py excuses an unreachable outside source (#479)"
+on:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  proof:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Add a source nothing answers, then install through the script
+        run: |
+          set -euo pipefail
+          echo "ImageOS=${ImageOS:-} ImageVersion=${ImageVersion:-}"
+          echo "deb [trusted=yes] http://127.0.0.1:9/nothing stable main" | sudo tee /etc/apt/sources.list.d/zz-unreachable.list
+          rc=0
+          python3 scripts/apt_install.py hello > "$RUNNER_TEMP/apt.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/apt.log"
+          echo "apt_install.py exit status $rc"
+          test "$rc" -eq 0
+          grep -q '^::warning title=apt source we install nothing from failed (issue #479)::apt-get update failed only on http://127.0.0.1:9/nothing;' "$RUNNER_TEMP/apt.log"
+          grep -q '^Err:[0-9]* http://127.0.0.1:9/nothing' "$RUNNER_TEMP/apt.log"
+          hello
