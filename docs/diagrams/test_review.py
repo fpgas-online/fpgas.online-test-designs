@@ -24,7 +24,15 @@ def test_a_dated_line_and_a_none_line_read_back():
 
 @pytest.mark.parametrize(
     "kwargs",
-    [{}, {"date": D}, {"date": D, "covers": ["a"], "why": "b"}, {"why": 'a "quoted" word'}, {"why": "ends -->"}],
+    [
+        {},
+        {"date": D},
+        {"date": D, "covers": ["a"], "why": "b"},
+        {"why": 'a "quoted" word'},
+        {"why": "ends -->"},
+        {"why": "ends --!>"},
+        {"why": "two\nlines"},
+    ],
 )
 def test_a_line_the_docs_could_not_read_is_refused(kwargs):
     with pytest.raises(ValueError):

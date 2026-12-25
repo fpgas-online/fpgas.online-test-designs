@@ -494,7 +494,7 @@ K2 = ["uart", 4]
 connector = "P1"
 scope = "wires"
 date = 2026-12-21
-check = "openFPGALoader --detect read the XC7A200T's IDCODE 0x3636093 and a load of the SoC bitstream ended done 1, through the GPIOs of jtag_pins; the check's jtag test passed"
+check = "a JTAG detect and a load ran through the GPIOs of jtag_pins, and the check passed with every listed wire answering, as GPIOs (the record: JTAG detect and load, p2-uart, p2-serial, p2-gpio, wiring all pass)"
 board = "acorn-willow 0x0054b48664b04854 (CLE-215+) on Pi 5 2 GB 0cd35697db04a4ab, at welland"
 record = "https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201"
 
@@ -502,7 +502,7 @@ record = "https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomm
 connector = "P2"
 scope = "wires"
 date = 2026-12-21
-check = "the pin-ID scan read each of K2, J2, J5 and H5 on the GPIO this file names (4/4, RESULT: PASS), and the check's p2-uart, p2-serial and p2-gpio tests passed"
+check = "the pin-ID scan passed (4/4, RESULT: PASS), and the check's p2-uart, p2-serial and p2-gpio tests passed"
 board = "acorn-willow 0x0054b48664b04854 (CLE-215+) on Pi 5 2 GB 0cd35697db04a4ab, at welland"
 record = "https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201"
 

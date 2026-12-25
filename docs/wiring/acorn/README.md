@@ -60,8 +60,11 @@ dated when every connector it prints has a `wires` review; anything a review doe
 cut-back VCC, a statement `[[sources]]` says nobody has verified, a procedure) gives `none` and its why.
 
 To renew a date, add or change a `reviewed` entry for a new run, with its record, and run `gen.py`. Nothing
-renews a date on a schedule: a date nobody ran again stays old. A new kind of fragment stops `gen.py` until
-`review_marks.py` classifies it.
+renews a date on a schedule: a date nobody ran again stays old. A fragment whose name `review_marks.py` does not
+know stops `gen.py` until it is classified; a new page under a known name (a new `acorn-check-pi5-*`, say) takes
+that name's mark, which is never a date for a procedure. A date covers the signal wires only: the GND rows, the
+cut-back VCC and a header's empty pins printed beside them are not checked by it, and a reader of the line
+applies that rule.
 
 ## The SVGs load nothing
 

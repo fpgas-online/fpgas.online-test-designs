@@ -9,8 +9,8 @@ run on hardware stands behind the pin data the fragment prints:
 
 `reviewed` is a date (YYYY-MM-DD), the oldest of the reviews of what the fragment prints, or `none`. A dated line
 has `covers` (what the date covers, space-separated) and no `why`; a `none` line has `why` (what no review covers)
-and no `covers`. Neither value holds a double quote. LINE is that grammar; the fpgas.online docs read the line with
-it. gen.py --check holds the line to wiring.toml as it holds the rest of the fragment.
+and no `covers`. Neither value holds a double quote or a line break. LINE is that grammar; the fpgas.online docs
+read the line with it. gen.py --check holds the line to wiring.toml as it holds the rest of the fragment.
 
 A review is a recorded run on hardware of a check that carried every signal wire it names, through the GPIOs
 wiring.toml gives, and passed. It does not cover ground wires, a cut-back wire, a statement wiring.toml's sources
@@ -20,12 +20,13 @@ say nobody has verified, or a procedure (building, fitting or checking the cable
 import datetime
 import pathlib
 import re
+import zoneinfo
 
 REPO = pathlib.Path(__file__).resolve().parents[2]
 PREFIX = "<!-- fpgas-review: "
 LINE = re.compile(
-    r'<!-- fpgas-review: reviewed=(?:(?P<date>\d{4}-\d{2}-\d{2}) covers="(?P<covers>[^"]+)"'
-    r'|none why="(?P<why>[^"]+)") -->'
+    r'<!-- fpgas-review: reviewed=(?:(?P<date>\d{4}-\d{2}-\d{2}) covers="(?P<covers>[^"\n]+)"'
+    r'|none why="(?P<why>[^"\n]+)") -->'
 )
 # A record may be a file of this repository, or a page of ours on GitHub: an issue, a comment, a pull request, a
 # file at a commit. Nothing else: a review stands on a record anyone can open, not on someone's word.
@@ -48,7 +49,8 @@ def date_error(date, today=None):
     """Why `date` is not the day of a run already made, or "" if it is."""
     if not isinstance(date, datetime.date) or isinstance(date, datetime.datetime):
         return f"{date!r} is not a date (write it unquoted, as 2026-12-21)"
-    if date > (today or datetime.date.today()):
+    # today where the runs are made: a run dated in the Adelaide morning is still yesterday in UTC, where CI runs
+    if date > (today or datetime.datetime.now(zoneinfo.ZoneInfo("Australia/Adelaide")).date()):
         return f"{date} is in the future"
     return ""
 
@@ -63,7 +65,7 @@ def line(date=None, covers=(), why=None):
         text = f'{PREFIX}reviewed={date.isoformat()} covers="{" ".join(covers)}" -->'
     else:
         text = f'{PREFIX}reviewed=none why="{why}" -->'
-    if not LINE.fullmatch(text) or text.count("-->") != 1:
+    if not LINE.fullmatch(text) or text.count("-->") != 1 or "--!>" in text:
         raise ValueError(f"not a review line the docs can read: {text}")
     return text
 

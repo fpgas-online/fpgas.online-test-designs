@@ -55,8 +55,14 @@ def check(carriers):
             if set(n) != NOT_REVIEWED_KEYS or not n["why"]:
                 errors.append(f"{key}: a not_reviewed entry needs exactly a connector and a why: {n}")
                 continue
-            if '"' in n["why"] or "-->" in n["why"]:
-                errors.append(f"{key}: the why of {n['connector']} may not hold a double quote or -->")
+            if n["connector"] not in wired:
+                errors.append(
+                    f"{key}: not_reviewed {n['connector']} is not a connector {key} wires ({', '.join(wired)})"
+                )
+            if n["connector"] in why:
+                errors.append(f"{key}: two not_reviewed entries for {n['connector']}")
+            if any(bad in n["why"] for bad in ('"', "-->", "--!>", "\n")):
+                errors.append(f"{key}: the why of {n['connector']} may not hold a double quote, a line break or -->")
             why.add(n["connector"])
         for conn in wired:
             if conn in full and conn in why:

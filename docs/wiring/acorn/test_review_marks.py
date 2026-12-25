@@ -102,6 +102,9 @@ def test_the_reviews_as_they_are_check():
         (lambda d: d["pi5"]["reviewed"].pop(0), "neither reviewed nor"),
         (lambda d: d["pi5"].setdefault("not_reviewed", []).append({"connector": "P1", "why": "x"}), "both"),
         (lambda d: d["blade"]["not_reviewed"][0].__setitem__("why", 'a "word"'), "double quote"),
+        (lambda d: d["blade"]["not_reviewed"][0].__setitem__("why", "two\nlines"), "line break"),
+        (lambda d: d["blade"]["not_reviewed"].append(dict(d["blade"]["not_reviewed"][0])), "two not_reviewed"),
+        (lambda d: d["blade"]["not_reviewed"][1].__setitem__("connector", "P9"), "P9 is not a connector"),
     ],
 )
 def test_a_review_that_cannot_be_stood_on_is_refused(change, words):
