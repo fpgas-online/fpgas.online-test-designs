@@ -111,12 +111,20 @@ Can use either the top row (uio[0:3]) or bottom row (uio[4:7]); top row is prefe
 
 ### UART via RP2040/RP2350 (built-in USB bridge, no PMOD needed)
 
-Two options for UART-to-USB through the on-board microcontroller:
+Tiny Tapeout's [pinouts](https://tinytapeout.com/specs/pinouts/) ("UART to USB") give two pairs for every demo
+board: `ui_in[3]`/`uo_out[4]` and `ui_in[1]`/`uo_out[0]`. Which of the chip's hardware UARTs a pair reaches differs
+between the RP2350 (demo board v3, which the TT FPGA demo board is) and the RP2040 (v2):
 
-| Variant | RX (to chip) | TX (from chip) |
-| ------- | ------------ | -------------- |
-| UART0   | ui_in[3]     | uo_out[4]      |
-| UART1   | ui_in[7]     | uo_out[0]      |
+| RX (to chip) | TX (from chip) | RP2350 | RP2040 |
+| ------------ | -------------- | ------ | ------ |
+| ui_in[3]     | uo_out[4]      | UART1  | UART0  |
+| ui_in[1]     | uo_out[0]      | UART0  | none: GPIO10 has no UART RX or TX |
+| ui_in[7]     | uo_out[0]      | none: GPIO24 is UART1 TX, but uo_out[0] is UART0 RX | UART1 |
+
+So on an RP2040 board the second pair needs more than a hardware UART (its GPIO10 has only UART1 CTS); the pair an
+RP2040's hardware UART1 can reach is `ui_in[7]`/`uo_out[0]`, which is not in Tiny Tapeout's pinouts. Source: pico-sdk
+079c6f3, `io_bank0.h` for each chip. The GPIO tables below list a selection of each pin's functions; their UART cells
+for these pins are checked against the same headers.
 
 ### I2C (Type 6) — Bidirectional PMOD
 
@@ -183,13 +191,13 @@ Control signals: reset = GPIO14, clock = GPIO16.
 | TT Signal | PMOD Pin | RP2350 GPIO | I2C | SPI      | UART      |
 | --------- | -------- | ----------- | --- | -------- | --------- |
 | ui_in[0]  | 1        | GPIO17      |     | SPI0.cs  |           |
-| ui_in[1]  | 2        | GPIO18      |     | SPI0.sck |           |
+| ui_in[1]  | 2        | GPIO18      |     | SPI0.sck | UART0.tx  |
 | ui_in[2]  | 3        | GPIO19      |     | SPI0.tx  |           |
 | ui_in[3]  | 4        | GPIO20      |     |          | UART1.tx  |
 | ui_in[4]  | 7        | GPIO21      |     | SPI0.cs  |           |
 | ui_in[5]  | 8        | GPIO22      |     | SPI0.sck |           |
 | ui_in[6]  | 9        | GPIO23      |     | SPI0.tx  | UART1.rts |
-| ui_in[7]  | 10       | GPIO24      |     |          |           |
+| ui_in[7]  | 10       | GPIO24      |     |          | UART1.tx  |
 
 ### Bidirectional PMOD (uio)
 
@@ -197,7 +205,7 @@ Control signals: reset = GPIO14, clock = GPIO16.
 | --------- | -------- | ----------- | -------- | -------- | --------- |
 | uio[0]    | 1        | GPIO25      | I2C0.scl | SPI1.cs  | UART1.rx  |
 | uio[1]    | 2        | GPIO26      | I2C1.sda | SPI1.sck | UART1.cts |
-| uio[2]    | 3        | GPIO27      | I2C1.scl | SPI1.tx  | UART0.rts |
+| uio[2]    | 3        | GPIO27      | I2C1.scl | SPI1.tx  | UART1.rts |
 | uio[3]    | 4        | GPIO28      | I2C0.sda | SPI1.rx  | UART0.tx  |
 | uio[4]    | 7        | GPIO29      | I2C0.scl | SPI1.cs  | UART0.rx  |
 | uio[5]    | 8        | GPIO30      | I2C1.sda | SPI1.sck | UART0.cts |
@@ -215,7 +223,7 @@ Control signals: reset = GPIO14, clock = GPIO16.
 | uo_out[4] | 7        | GPIO37      |     |         | UART1.rx  |
 | uo_out[5] | 8        | GPIO38      |     |         | UART1.cts |
 | uo_out[6] | 9        | GPIO39      |     |         |           |
-| uo_out[7] | 10       | GPIO40      |     | SPI0.rx |           |
+| uo_out[7] | 10       | GPIO40      |     | SPI1.rx |           |
 
 ## RP2040 GPIO Mapping (Demo Board v2, TT06-TT08)
 
@@ -251,14 +259,14 @@ Control signals: clock = GPIO0, reset = GPIO1. TT04/TT05 had a discrete MUX shar
 
 | TT Signal | PMOD Pin | RP2040 GPIO | I2C | SPI      | UART     |
 | --------- | -------- | ----------- | --- | -------- | -------- |
-| uo_out[0] | 1        | GPIO5       |     |          |          |
+| uo_out[0] | 1        | GPIO5       |     |          | UART1.rx |
 | uo_out[1] | 2        | GPIO6       |     |          |          |
 | uo_out[2] | 3        | GPIO7       |     | SPI0.tx  |          |
-| uo_out[3] | 4        | GPIO8       |     | SPI0.rx  | UART1.tx |
-| uo_out[4] | 7        | GPIO13      |     | SPI1.cs  |          |
+| uo_out[3] | 4        | GPIO8       |     | SPI1.rx  | UART1.tx |
+| uo_out[4] | 7        | GPIO13      |     | SPI1.cs  | UART0.rx |
 | uo_out[5] | 8        | GPIO14      |     | SPI1.sck |          |
 | uo_out[6] | 9        | GPIO15      |     | SPI1.tx  |          |
-| uo_out[7] | 10       | GPIO16      |     | SPI1.rx  | UART0.tx |
+| uo_out[7] | 10       | GPIO16      |     | SPI0.rx  | UART0.tx |
 
 ## Community PMOD Boards
 

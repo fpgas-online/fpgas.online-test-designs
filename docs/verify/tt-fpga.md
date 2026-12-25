@@ -143,7 +143,7 @@ reads it.
   leaves running, could not be loaded (…): the board is left as its last test left it`), a `WARNING:` line in
   the summary, and `board0_warnings` in `fpga-verified`.
 * **How long it lasts**: until the board's own SDK next starts, which happens when a visitor's Commander
-  connects or a design is run from the site. SDK 3.1.0 then loads its own default project
+  connects or a design is run from the site. The SDK then loads its own default project
   (`tt_um_factory_test`), which on an FPGA board shows a still pattern. What the display shows after that is
   the SDK's and the site bridge's, not the check's.
 * A board with a Tiny Tapeout chip is not given it: the design is an FPGA bitstream, and goes only to a board

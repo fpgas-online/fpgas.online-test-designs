@@ -131,7 +131,7 @@ The NeTV2 JTAG interface is directly wired to specific Raspberry Pi GPIO pins. T
 
 ### Programming with openFPGALoader
 
-openFPGALoader is the primary tool for programming the NeTV2. It supports multiple JTAG transports over the same GPIO wiring.
+openFPGALoader reads the NeTV2's device DNA and flash on every Pi, and is the boot check's loader on a Raspberry Pi 5; on a Raspberry Pi 3 or 4 the check loads with OpenOCD (next paragraph). openFPGALoader supports more than one JTAG transport over the same GPIO wiring.
 
 The boot check itself loads with OpenOCD on a Raspberry Pi 3 or 4, and with openFPGALoader's `rp1pio` cable on a Raspberry Pi 5 ([what the NeTV2 check does](../verify/tests.md#the-netv2-check-at-boot)). That load on a NeTV2 on a Pi 5 was measured once, on 22 September 2026: about 39 s for a 3.8 MB bitstream ([rp1-jtag README](https://github.com/mithro/rp1-jtag#performance)). On 23 December 2026 the same cable loaded 5 % of an Acorn's bitstream in 3 minutes on a Pi 5 ([rp1-jtag issue 34](https://github.com/mithro/rp1-jtag/issues/34)). What the check does when a load does not finish is in [test-designs issue 436](https://github.com/fpgas-online/fpgas.online-test-designs/issues/436). The openFPGALoader commands below are for loading by hand.
 
@@ -331,7 +331,7 @@ Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/
 | DATA1_P / DATA1_N | C22 / B22 | Inverted |
 | DATA2_P / DATA2_N | B21 / A21 | Inverted |
 
-All HDMI signals use TMDS_33 I/O standard.
+The HDMI clock and data pairs use the TMDS_33 I/O standard; the DDC pins (SCL, SDA) are LVCMOS33.
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 
@@ -385,7 +385,7 @@ openFPGALoader -b netv2 design.bit
 | Platform module | `litex_boards.platforms.kosagi_netv2`                  |
 | Target module   | `litex_boards.targets.kosagi_netv2`                    |
 | Default clock   | `clk50` (50 MHz, pin J19)                              |
-| Programmer      | openFPGALoader (`libgpiod`, pins 27:22:4:17) |
+| Programmer      | OpenOCD by default (`openocd_netv2_rpi.cfg`); the openFPGALoader option uses the `digilent_hs2` cable. The fleet does not use LiteX's programmer: see [Programming with openFPGALoader](#programming-with-openfpgaloader) |
 | Toolchain       | Vivado (proprietary) or openXC7 (open source)          |
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)

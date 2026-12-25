@@ -183,9 +183,9 @@ The TT FPGA Demo Board v3 has an RP2350 microcontroller that **programs** the iC
 
 The RPi connects to the FPGA through the same PMOD HAT used for all other boards — PMOD cables run from the RPi's PMOD HAT to the PMOD headers on the TT Demo Board, which connect directly to iCE40 pins. This means **UART and PMOD tests work identically to Arty and Fomu** once the FPGA is programmed. The only TT-specific step is programming.
 
-### Programming Flow (`openFPGALoader -b tt_fpga` / tt_pmod_wrapper.py)
+### Programming Flow (`openFPGALoader -b tt_fpga`)
 
-1. **Stream the bitstream** to the RP2350's raw REPL over USB CDC (`/dev/ttyACM0`); nothing is written to the RP2350's filesystem. The wrappers first call `reset_rp2350()` (Ctrl-C to break any stuck MicroPython script); `tt_test_wrapper.py` retries once after a USB power cycle.
+1. **Stream the bitstream** to the RP2350's raw REPL over USB CDC (`/dev/ttyACM0`); nothing is written to the RP2350's filesystem. `tt_test_wrapper.py` first calls `reset_rp2350()` (Ctrl-C to break any stuck MicroPython script), and retries once after a USB power cycle.
 2. **Program FPGA** via MicroPython raw REPL: SPI to the iCE40, then start the 50 MHz PWM clock on GPIO16.
 3. **Release RP2350 GPIOs to high-Z** — all ui_in, uo_out, and uio pins (GPIO17-40) are set to inputs with no pull. This is critical: the RP2350 shares the same physical traces as the PMOD headers. Without releasing, the RP2350's output drivers would contend with the RPi's GPIO signals coming through the PMOD HAT.
 
