@@ -266,8 +266,8 @@ ship them needs them fetched from
 by hand.
 
 **What to read from a board.** Read through the board's own FT2232: `--detect` names the FPGA (an XC7A35T prints
-`idcode 0x362d093`, the IDCODE without its version), and the flash read above names its part. The other three
-signals worth reading at the same time, since neither the serial nor the model badge gives them:
+`idcode 0x362d093`, the IDCODE without its version), and the flash read above names its part. Two more identities are worth reading at the same time, since neither the serial nor the model badge gives
+them: the whole IDCODE, its version included, and the die's Device DNA:
 
 ```bash
 sudo openFPGALoader -c digilent --detect        # idcode -> 35T or 100T
