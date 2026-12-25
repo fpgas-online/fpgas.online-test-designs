@@ -2,7 +2,7 @@
 
 # Fomu EVT (Engineering Validation Test)
 
-The Fomu is a tiny FPGA board that fits inside a USB port, designed by Sean Cross (xobs) and Tim Ansell. The EVT (Engineering Validation Test) revision is used in the fpgas.online test infrastructure. It uses a Lattice iCE40UP5K FPGA with native USB connectivity.
+The Fomu is a tiny FPGA board, designed by Sean Cross (xobs) and Tim Ansell. The EVT (Engineering Validation Test) revision, which is used in the fpgas.online test infrastructure, does not fit in a USB port: it is a prototype board made to fit on top of a Raspberry Pi ([fomu-hardware](https://github.com/im-tomu/fomu-hardware), EVT). It uses a Lattice iCE40UP5K FPGA with native USB connectivity.
 
 ## Installing the Fomu Packages
 
@@ -91,7 +91,7 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | Touch pads | 4 (pins 48, 47, 46, 45) |
 | PMOD connectors | 2 half-PMOD (4 signal pins each) |
 | External SDRAM | None (SPRAM only) |
-| Form factor | Fits inside a USB Type-A port |
+| Form factor | A board that sits on top of a Raspberry Pi; it does not fit in a USB port |
 
 Source: [kosagi_fomu_evt.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_fomu_evt.py), [Fomu Hardware repo](https://github.com/im-tomu/fomu-hardware)
 
@@ -114,7 +114,7 @@ Source: [kosagi_fomu_evt.py](https://github.com/litex-hub/litex-boards/blob/mast
 
 ## Serial (UART)
 
-The EVT board has a serial port that can be used for debugging. In practice, the USB interface (CDC-ACM or DFU) is the primary communication channel.
+The EVT board has a serial port on the Raspberry Pi's header. The fleet talks to every Fomu test design over it (`/dev/serial0`, [`boards/fomu.py`](../../verify/src/fpgas_online_verify/boards/fomu.py)); USB carries only the DFU load.
 
 | Signal | FPGA Pin | I/O Standard | Notes |
 |--------|----------|-------------|-------|
@@ -237,7 +237,7 @@ dfu-util -D design.dfu
 dfu-util -d 1209:5bf0 -D design.dfu
 ```
 
-The DFU bootloader resides in the SPI flash and provides a USB DFU interface when no valid application is present or when the user triggers DFU mode.
+The DFU bootloader (foboot) resides in the SPI flash. It starts at every power-up and every reset, also with a design in the flash's user image, and provides a USB DFU interface (`1209:5bf0`); the check resets the board into it once, before its tests, and waits for it on USB ([`boards/fomu.py`](../../verify/src/fpgas_online_verify/boards/fomu.py)).
 
 ### IceStorm Programmer (iceprog)
 
