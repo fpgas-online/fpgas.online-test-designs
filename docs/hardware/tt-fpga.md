@@ -292,7 +292,7 @@ mode), with a udev symlink **`/dev/ttboard`** that the Pi daemon opens.
 python3 process on all ten TT hosts. Consequences for this repo's tooling:
 
 - The daemon opens the port without a lock, so `mpremote` or `openFPGALoader`
-  can open `/dev/ttyACM0` while it runs, and the two then share the bytes.
+  can open `/dev/ttyACM0` while it runs, and the two then split the incoming bytes between them.
   So stop it first (`sudo systemctl stop fpgas-tt`) and start it again
   afterwards, or drive the board through the daemon's `/serial` socket.
 - The bitstream-loading and design-listing features live in the daemon
@@ -350,7 +350,7 @@ addresses](https://github.com/fpgas-online/fpgas.online-test-designs/issues/17))
 The SDK on the RP2350 demo board (3.x) uses the TTDBv3 pin map (`GPIOMap = GPIOMapTTDBv3` in
 `src/ttboard/pins/gpio_map.py` of TinyTapeout/tt-micropython-firmware v3.1.1), and its `pin_indices()`
 (`src/ttboard/fpga/fabricfoxv2.py`) gives the right configuration pins, the ones below. `GPIOMapTT04` was the
-default only in the RP2040 SDK, up to v2.0.4. Nothing of ours takes pins from the SDK's map in any case. The configuration pins (SPI: SCK=6, MOSI=3,
+default only in the RP2040 SDK, up to v2.0.4. The `fpgas-tt` daemon loads bitstreams through the SDK's `fabricfoxv2.spi_transferPIO`, which takes its pins from that map. Our other tools keep pin tables of their own: The configuration pins (SPI: SCK=6, MOSI=3,
 SS=5, CRESET=1) are in openFPGALoader's `tt_fpga` loader, as the fpgas.online build has it
 (`src/ttMicropython.cpp`, branch `fpgas-online/v1.2.0` of mithro/openFPGALoader, the commit
 fpgas.online-fpga-tools' `upstreams.toml` pins). The UART pins (TX=GPIO20, RX=GPIO37) are in
