@@ -46,6 +46,34 @@ ports 3–8 and 33–36 (`pi-sw2-p<port>`); see [site-welland.md](site-welland.m
 - [acorn-pinmap.md](acorn-pinmap.md) — Step-by-step Acorn CLE-215+ setup: M.2 HAT, Pico-EZmate cable prep, JTAG/UART/GPIO wiring (serial crossover!), Pi 5 traps, measured per-board wiring, PCIe verification
 - [acorn-pcie-programming.md](acorn-pcie-programming.md) — PCIe-detach rule for JTAG loads, prebuilt Vivado bitstreams, PCIe-based bitstream programming, Xilinx 7-series multiboot, flash layout, recovery procedures
 
+## Review dates of sections
+
+The fpgas.online docs copy some sections of these pages (the install sections, today) and show each with the date
+it was last reviewed. A page gives a section its date in its front matter, at the very top of the file:
+
+```yaml
+---
+review_sections:
+  Installing the Acorn Packages:
+    date: 2026-12-25
+    record: https://github.com/fpgas-online/fpgas.online-test-designs/issues/455
+---
+```
+
+- A key is one of the page's `## ` headings, exactly as written. A key that names no heading stops
+  `tests/test_review_sections.py` here, and the docs' sync there, so renaming a heading means renaming its key.
+- `date` is the day of a recorded walk of the section on hardware, or of a recorded claim-by-claim check of it,
+  that covered **all** of the section, every sub-section included. A walk that covered part of it gives the
+  section no date. The date is written unquoted (2026-12-25), and is never in the future.
+- `record` is where that walk or check is recorded: a file of this repository, or an issue, comment, pull
+  request or file of ours on GitHub. A date stands on a record anyone can open.
+- In the docs a section's own date wins over a date for its whole page. Pages here give no page date (`review:`
+  is refused): no walk covers a whole page, so only sections are dated.
+- A section changed after its date keeps the old date until it is walked again. Nobody renews a date on a
+  schedule.
+
+`docs/diagrams/review.py` (`sections()`) reads the key; the docs read the same form.
+
 ## Processes
 
 - [deployment-checklist.md](deployment-checklist.md) — Files to update when deploying a new device of an existing type

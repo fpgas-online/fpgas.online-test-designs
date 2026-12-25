@@ -94,3 +94,81 @@ def read(text):
     if len(lines) < 2 or not (m := LINE.fullmatch(lines[1])):
         return None
     return m.groupdict()
+
+
+# A page's review dates for its sections, in the page's front matter (the fpgas.online docs copy some sections and
+# show each with its date; a section's own date wins over the page's):
+#
+#     ---
+#     review_sections:
+#       Installing the Acorn Packages:
+#         date: 2026-12-25
+#         record: https://github.com/fpgas-online/fpgas.online-test-designs/issues/455#issuecomment-…
+#     ---
+#
+# A key is a `## ` heading of the page, exactly as written. A section is dated only when a recorded walk or claim
+# check covered all of it, every sub-section included; one that covered part of it gives the section no date.
+SECTION_KEYS = {"date", "record"}
+
+
+def _headings(body):
+    """The page's `## ` headings, outside code fences."""
+    out, fence = [], None
+    for text in body.split("\n"):
+        m = re.match(r"^ {0,3}(`{3,}|~{3,})", text)
+        if m and (fence is None or text.strip().startswith(fence)):
+            fence = m[1][0] * 3 if fence is None else None
+            continue
+        if fence is None and text.startswith("## "):
+            out.append(text[3:].strip())
+    return out
+
+
+def sections(text, src):
+    """{heading: {date, record}} from the page's `review_sections`; {} if it has none. Raises ValueError, naming
+    src, on anything the docs' sync would refuse or a reader could not open."""
+    import yaml  # the project's own dependency; the wiring jobs that import this module never call sections()
+
+    if not text.startswith("---\n"):
+        return {}
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        raise ValueError(f"{src}: front matter with no closing ---")
+    front, body = text[4 : end + 1], text[end + 5 :]
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node):
+        keys = [loader.construct_object(k) for k, _ in node.value]
+        twice = sorted({k for k in keys if keys.count(k) > 1}, key=str)
+        if twice:
+            raise ValueError(f"{src}: {', '.join(map(str, twice))} given twice")
+        return loader.construct_mapping(node)
+
+    Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    try:
+        data = yaml.load(front, Loader=Loader) or {}  # a SafeLoader subclass
+    except yaml.YAMLError as e:
+        raise ValueError(f"{src}: front matter is not YAML: {e}") from None
+    if not isinstance(data, dict) or set(data) - {"review_sections"}:
+        raise ValueError(f"{src}: the front matter holds only review_sections, not {sorted(data, key=str)}")
+    given = data.get("review_sections", {})
+    if not isinstance(given, dict):
+        raise ValueError(f"{src}: review_sections is a mapping of `## ` headings, not {given!r}")
+    headings = _headings(body)
+    errors = []
+    for heading, entry in given.items():
+        if heading not in headings:
+            errors.append(f"no `## {heading}` heading on the page")
+            continue
+        if not isinstance(entry, dict) or set(entry) != SECTION_KEYS:
+            errors.append(f"{heading}: give exactly a date and a record, not {entry!r}")
+            continue
+        if e := date_error(entry["date"]):
+            errors.append(f"{heading}: date {e}")
+        if e := record_error(entry["record"]):
+            errors.append(f"{heading}: record {e}")
+    if errors:
+        raise ValueError(f"{src}: review_sections: " + "; ".join(errors))
+    return given
