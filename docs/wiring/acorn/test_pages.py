@@ -11,8 +11,10 @@ from pathlib import Path
 import pytest
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # docs, for diagrams
 import pages
 import wiring
+from diagrams import review
 
 GENERATED = wiring.HERE / "generated"
 # The names the pages had before docs.fpgas.online's re-nest: none may be left in what the generator writes or
@@ -210,7 +212,10 @@ def _build_texts(key):
 def _words(f):
     """A page's text, or the words drawn in a picture."""
     text = f.read_text()
-    return "\n".join(re.findall(r'aria-label="([^"]*)"', text)) if f.suffix == ".svg" else text
+    if f.suffix == ".svg":
+        return "\n".join(re.findall(r'aria-label="([^"]*)"', text))
+    # The review line (docs/diagrams/review.py) is a comment for the docs' review tool, which no reader sees.
+    return "\n".join(line for line in text.split("\n") if not review.LINE.fullmatch(line))
 
 
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))

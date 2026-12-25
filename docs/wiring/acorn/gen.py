@@ -24,7 +24,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # docs, fo
 
 import tables
 import wiring
-from diagrams import generated
+from diagrams import generated, review
 from palette import role
 from PIL import Image
 from sheetlib import (
@@ -884,7 +884,9 @@ def build(search=False):
     import check  # the same: it shows steps' cavity pictures again and draws with their pieces
 
     out.update(check.build())
-    return generated.themed(out)
+    import review_marks  # the review line after each fragment's banner, from wiring.toml's reviews
+
+    return review.mark(generated.themed(out), review_marks.marks(out))
 
 
 def main(argv):

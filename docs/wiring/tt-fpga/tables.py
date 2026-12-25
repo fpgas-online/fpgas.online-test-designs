@@ -310,7 +310,8 @@ def uart_section(shared_said=False):
         f"The demo board's microcontroller (an {mcu} on a version 3 demo board) is on the same two signals: its "
         f"GPIO{rx.mcu_gpio} sends to {code(rx.signal)} and its GPIO{tx.mcu_gpio} receives from "
         f"{code(tx.signal)}. Our {code('uart')} test talks to the design through the microcontroller and the "
-        f"USB-C cable, not through the Pmod HAT. That test passed on {u['checked']['date']}; for where, see "
+        f"USB-C cable, not through the Pmod HAT. That test passed on {wiring.spoken_day(u['checked']['date'])}; "
+        f"for where, see "
         f"[Sources]({SOURCES_PAGE}). Nobody has used these two signals as a serial "
         f"port from the Raspberry Pi's own GPIOs, which would mean sending on GPIO{rx.gpio} and receiving on "
         f"GPIO{tx.gpio}.",
@@ -452,7 +453,9 @@ def sources():
         out[fact["says"]] = fact["source"]
     for claim, source in W.sources.items():
         checked = W.uart["checked"]
-        out[claim] = source.replace("{uart.date}", checked["date"]).replace("{uart.where}", checked["where"])
+        out[claim] = source.replace("{uart.date}", wiring.spoken_day(checked["date"])).replace(
+            "{uart.where}", checked["where"]
+        )
     return out
 
 

@@ -472,3 +472,52 @@ TMS = ["ext", 9]
 GND2 = ["uart", 2]
 J2 = ["uart", 3]
 K2 = ["uart", 4]
+
+# ---------------------------------------------------------------------------------------------------
+# What a recorded run on hardware stands behind, per carrier and connector. gen.py writes it into the
+# second line of each generated fragment (docs/diagrams/review.py), which the fpgas.online docs read.
+#
+# reviewed: one recorded run, on hardware, of a check that passed. It is not printed on the pages.
+#   connector: P1 or P2.
+#   scope: "wires": the check carried every signal wire of that connector on this carrier, through the GPIOs
+#     this file names, so the cable's wiring as these pages give it is shown right on that host. "gpio": it
+#     showed only that the signals reach the GPIOs this file names, not which printed pin each wire sits on.
+#   date: the day of the run (a TOML date, unquoted).  check: what ran and what it read.
+#   board: the card and host by their labels, and the site in words.
+#   record: where the run is recorded: a file of this repository, or a GitHub page of ours.
+# A review never covers the ground wires (no check tests them on their own), a cut-back wire, a statement
+# [[sources]] says nobody has verified, or a procedure (building, fitting or checking the cables).
+# not_reviewed: a connector that no "wires" review covers on this carrier, and why. Every connector a carrier
+#   wires has one or the other, never both.
+# ---------------------------------------------------------------------------------------------------
+[[carriers.pi5.reviewed]]
+connector = "P1"
+scope = "wires"
+date = 2026-12-21
+check = "a JTAG detect and a load ran through the GPIOs of jtag_pins, and the check passed with every listed wire answering, as GPIOs (the record: JTAG detect and load, p2-uart, p2-serial, p2-gpio, wiring all pass)"
+board = "acorn-willow 0x0054b48664b04854 (CLE-215+) on Pi 5 2 GB 0cd35697db04a4ab, at welland"
+record = "https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201"
+
+[[carriers.pi5.reviewed]]
+connector = "P2"
+scope = "wires"
+date = 2026-12-21
+check = "the pin-ID scan passed (4/4, RESULT: PASS), and the check's p2-uart, p2-serial and p2-gpio tests passed"
+board = "acorn-willow 0x0054b48664b04854 (CLE-215+) on Pi 5 2 GB 0cd35697db04a4ab, at welland"
+record = "https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201"
+
+[[carriers.blade.reviewed]]
+connector = "P1"
+scope = "gpio"
+date = 2026-10-07
+check = "the check's jtag test read the IDCODE 0x13631093 (an XC7A100T) through the GPIOs of jtag_pins, with the header's serial port off at boot"
+board = "the Acorn CLE-101 (device DNA 0x0028e5c45e304854, as docs/hardware/site-ps1.md lists it) in the Compute Blade pi20, a Compute Module 5, at the ps1 site"
+record = "https://github.com/fpgas-online/fpgas.online-test-designs/issues/241"
+
+[[carriers.blade.not_reviewed]]
+connector = "P1"
+why = "which printed pin of the Extension Port each JTAG wire sits on has not been checked on a blade; the JTAG GPIO numbers have, on a Compute Module 5 only (7 October 2026); on a Compute Module 4 nothing has been run"
+
+[[carriers.blade.not_reviewed]]
+connector = "P2"
+why = "no check of the guide's serial pair has passed on a blade: the cards seen at the ps1 site ran SQRL's or the XDMA sample image, so p2-uart and p2-serial were not run. The pair's GPIO numbers were read with the pin-ID design on pi20 at the ps1 site on 31 August 2026, on a wiring without the guide's 470 Ω resistor"

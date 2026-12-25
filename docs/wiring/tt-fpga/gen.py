@@ -19,9 +19,10 @@ import sys
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[2]))  # docs, for diagrams
 
 import picture
+import review_marks
 import tables
 import wiring
-from diagrams import generated
+from diagrams import generated, review
 
 OUT = wiring.HERE / "generated"
 
@@ -29,7 +30,8 @@ OUT = wiring.HERE / "generated"
 def build():
     """{file name: contents} for everything in generated/ except the PNGs (render.py makes those): every picture
     as <name>.svg and <name>-dark.svg."""
-    return generated.themed({**picture.build(), **tables.build()})
+    files = {**picture.build(), **tables.build()}
+    return review.mark(generated.themed(files), review_marks.marks(files))
 
 
 def main(argv):
