@@ -134,7 +134,8 @@ def main(packages):
             sys.exit(f"apt_install.py: apt-get update failed (exit status 100), not only on outside sources: {reason}")
         print(
             "::warning title=apt source we install nothing from failed (issue #479)::"
-            f"apt-get update failed only on {', '.join(failed)}; Ubuntu's archive was refreshed, so installing"
+            f"apt-get update failed only on {', '.join(failed)}; Ubuntu's archive was refreshed, so installing",
+            flush=True,
         )
     subprocess.run([*sudo, "apt-get", "install", "-y", *packages], check=True)
 
