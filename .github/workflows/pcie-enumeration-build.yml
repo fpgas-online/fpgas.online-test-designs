@@ -41,12 +41,14 @@ concurrency:
 # - pass a download at the slowest speed seen working (about 150 kB/s, 23 Dec 2026) and fail one at the speed
 #   that stalled us (about 30 kB/s, 23 Dec 2026).
 
-# So that two builds of one commit can make the same bitstream (#471), each SoC build takes its time from the
-# commit (SOURCE_DATE_EPOCH, which GCC uses for the BIOS's build date), and each script that takes ident_version
-# from LiteX's arguments gets --no-ident-version, so its identifier carries no build time. Scripts that set
-# ident_version in their own code still put the build time in it. tests/test_reproducible_builds.py checks this.
-# git gets -c safe.directory because some jobs build in a container, where git refuses the checkout's owner
-# and prints nothing; GCC then stops on the empty SOURCE_DATE_EPOCH.
+# So that builds of commits that change nothing a design is built from make the same design (#471):
+# - GIT_CEILING_DIRECTORIES: LiteX puts "LiteX git sha1" in the BIOS from `git rev-parse HEAD` run in its package
+#   directory, and our .venv is inside this checkout, so that was this repository's commit and every merge changed
+#   every BIOS and netlist. With the ceiling, git finds no repository there and LiteX writes "--------".
+# - --no-ident-version, for each script that takes ident_version from LiteX's arguments: the identifier then
+#   carries no build time, and LiteX also leaves the "BIOS built on" date out of the BIOS (BIOS_NO_BUILD_TIME).
+#   Scripts that set ident_version in their own code still carry both times.
+# tests/test_reproducible_builds.py checks this.
 jobs:
   build-netv2-a7-35:
     name: "NeTV2 A7-35T PCIe endpoint"
@@ -93,7 +95,7 @@ jobs:
           PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
           NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
         run: |
-          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/pcie-enumeration/gateware/pcie_soc_netv2.py \
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_netv2.py \
             --variant a7-35 \
             --toolchain openxc7 \
             --build
@@ -149,7 +151,7 @@ jobs:
           PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
           NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
         run: |
-          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/pcie-enumeration/gateware/pcie_soc_netv2.py \
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_netv2.py \
             --variant a7-100 \
             --toolchain openxc7 \
             --build
@@ -210,7 +212,7 @@ jobs:
           PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
           NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
         run: |
-          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
             --variant cle-215+ \
             --toolchain openxc7 \
             --build
@@ -259,7 +261,7 @@ jobs:
           PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
           NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
         run: |
-          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
             --variant cle-215 \
             --toolchain openxc7 \
             --build
@@ -308,7 +310,7 @@ jobs:
           PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
           NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
         run: |
-          SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
             --variant cle-101 \
             --toolchain openxc7 \
             --build

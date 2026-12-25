@@ -1,14 +1,17 @@
-"""Every CI build of a LiteX SoC takes its build time from the commit (#471).
+"""Builds of commits that change nothing a design is built from make the same design (#471).
 
-Two builds of one commit should make the same bitstream. Two things in the pinned LiteX put the time of the
-build into it:
+Three things in the pinned LiteX made every CI build of a SoC different:
 
-* the BIOS prints ``__DATE__`` and ``__TIME__`` (``litex/soc/software/bios/main.c``), which GCC takes from
-  ``SOURCE_DATE_EPOCH`` when it is set;
+* the BIOS prints "LiteX git sha1", from ``git rev-parse HEAD`` run in LiteX's package directory
+  (``litex.build.tools.get_litex_git_revision``). Our ``.venv`` is inside this checkout, so that was this
+  repository's commit, and every merge, a docs page included, changed every BIOS ROM and so the netlist. With
+  ``GIT_CEILING_DIRECTORIES`` set to the checkout, git finds no repository there and LiteX writes "--------";
 * the SoC identifier, a ROM in the gateware, gets Python's ``time.time()`` when ``ident_version`` is on
-  (``SoC.add_identifier``), and LiteX's argument parser turns it on unless ``--no-ident-version`` is given.
+  (``SoC.add_identifier``), and LiteX's argument parser turns it on unless ``--no-ident-version`` is given;
+* the BIOS prints ``__DATE__`` and ``__TIME__``. ``add_identifier`` leaves that line out
+  (``BIOS_NO_BUILD_TIME``) whenever the identifier carries no time, so ``--no-ident-version`` removes it too.
 
-So every build command of a SoC sets ``SOURCE_DATE_EPOCH`` to the commit's time, and every one whose script
+So every build command of a SoC sets ``GIT_CEILING_DIRECTORIES`` to the checkout, and every one whose script
 takes ``ident_version`` from LiteX's parser passes ``--no-ident-version``. Scripts that set ``ident_version``
 in their own code are listed in ``IDENT_VERSION_IN_SOURCE``: the flag cannot turn it off there, so those builds
 still differ from run to run until their source changes (issue #471).
@@ -21,8 +24,8 @@ import pytest
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO / ".github" / "workflows"
-BUILD = re.compile(r"^\s+(?:\S.*?)?uv run python (?P<script>designs/\S+\.py)")
-EPOCH = 'SOURCE_DATE_EPOCH="$(git -c safe.directory="$PWD" log -1 --format=%ct)"'
+BUILD = re.compile(r"^\s+(?:\S.*?)?uv run (?:\S+ )*?python (?P<script>designs/\S+\.py)")
+CEILING = 'GIT_CEILING_DIRECTORIES="$PWD"'
 
 # Their source sets ident_version=True itself (or through designs/_shared/build_helpers.default_soc_kwargs), so
 # the identifier keeps the build's time whatever the command line says.
@@ -71,8 +74,8 @@ def test_there_are_soc_builds_to_check():
 
 
 @pytest.mark.parametrize(("workflow", "script", "command"), SOC_BUILDS)
-def test_every_soc_build_takes_its_time_from_the_commit(workflow, script, command):
-    assert command.startswith(EPOCH + " uv run python "), f"{workflow}: {script} is built without {EPOCH}"
+def test_every_soc_build_hides_this_repository_from_litex(workflow, script, command):
+    assert command.startswith(CEILING + " uv run "), f"{workflow}: {script} is built without {CEILING}"
 
 
 @pytest.mark.parametrize(("workflow", "script", "command"), SOC_BUILDS)
