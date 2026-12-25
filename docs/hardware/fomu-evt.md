@@ -2,7 +2,7 @@
 
 # Fomu EVT (Engineering Validation Test)
 
-The Fomu is a tiny FPGA board, designed by Sean Cross (xobs) and Tim Ansell. The EVT (Engineering Validation Test) revision, which is used in the fpgas.online test infrastructure, does not fit in a USB port: it is a prototype board made to fit on top of a Raspberry Pi ([fomu-hardware](https://github.com/im-tomu/fomu-hardware), EVT). It uses a Lattice iCE40UP5K FPGA with native USB connectivity.
+The Fomu is a small FPGA board family, designed by Sean Cross (xobs) and Tim Ansell. The EVT (Engineering Validation Test) revision, which is used in the fpgas.online test infrastructure, does not fit in a USB port: it is a prototype board made to fit on top of a Raspberry Pi ([fomu-hardware](https://github.com/im-tomu/fomu-hardware), EVT). It uses a Lattice iCE40UP5K FPGA with native USB connectivity.
 
 ## Installing the Fomu Packages
 
@@ -97,7 +97,7 @@ Source: [kosagi_fomu_evt.py](https://github.com/litex-hub/litex-boards/blob/mast
 
 ## USB Interface
 
-The Fomu connects directly to a USB port and implements a full USB 1.1 Full Speed device using the ValentyUSB soft core on the iCE40UP5K. No external USB PHY is needed -- the iCE40UP5K has dedicated USB I/O pins.
+The EVT's USB connector is cabled to a USB port (at welland, the Raspberry Pi's, through an inline OpenVizsla; see below), and the board implements a full USB 1.1 Full Speed device using the ValentyUSB soft core on the iCE40UP5K. No external USB PHY is needed -- the iCE40UP5K has dedicated USB I/O pins.
 
 | Signal | FPGA Pin | Description |
 |--------|----------|-------------|
@@ -114,7 +114,7 @@ Source: [kosagi_fomu_evt.py](https://github.com/litex-hub/litex-boards/blob/mast
 
 ## Serial (UART)
 
-The EVT board has a serial port on the Raspberry Pi's header. The fleet talks to every Fomu test design over it (`/dev/serial0`, [`boards/fomu.py`](../../verify/src/fpgas_online_verify/boards/fomu.py)); USB carries only the DFU load.
+The EVT board has a serial port on the Raspberry Pi's header. The check's `uart` and `flash` tests talk to their designs over it (`/dev/serial0`, [`boards/fomu.py`](../../verify/src/fpgas_online_verify/boards/fomu.py)); the Pmod tests use no serial port. USB is used only for foboot: the check waits for it there after each reset, and loads designs through it over DFU.
 
 | Signal | FPGA Pin | I/O Standard | Notes |
 |--------|----------|-------------|-------|
@@ -237,7 +237,7 @@ dfu-util -D design.dfu
 dfu-util -d 1209:5bf0 -D design.dfu
 ```
 
-The DFU bootloader (foboot) resides in the SPI flash. It starts at every power-up and every reset, also with a design in the flash's user image, and provides a USB DFU interface (`1209:5bf0`); the check resets the board into it once, before its tests, and waits for it on USB ([`boards/fomu.py`](../../verify/src/fpgas_online_verify/boards/fomu.py)).
+The DFU bootloader (foboot) resides in the SPI flash. It starts at every power-up and every reset, also with a design in the flash's user image, and provides a USB DFU interface (`1209:5bf0`); the check resets the board into it before its tests, again before each test after the first that loaded a design (a design replaces foboot with one that has no USB), and once more at the end, and each time waits for it on USB ([`boards/fomu.py`](../../verify/src/fpgas_online_verify/boards/fomu.py)).
 
 ### IceStorm Programmer (iceprog)
 
