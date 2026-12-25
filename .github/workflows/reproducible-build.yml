@@ -101,7 +101,11 @@ jobs:
       - name: The BIOS names no commit of ours
         run: |
           grep -H LITEX_GIT_SHA1 repro/*/out/software/include/generated/git.h
-          ! grep -L -F '"--------"' repro/*/out/software/include/generated/git.h | grep .
+          # An if, not `! cmd`: bash -e does not stop on a negated command that is not the step's last.
+          if grep -L -F '"--------"' repro/*/out/software/include/generated/git.h | grep .; then
+            echo "a BIOS above names a commit"
+            exit 1
+          fi
 
       - name: Compare the builds of one commit, and of two commits
         run: |
