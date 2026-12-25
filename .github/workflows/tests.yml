@@ -46,7 +46,7 @@ jobs:
 
       # On the Python the gateware is built with, which .python-version names.
       - name: Install the Python environment
-        run: uv sync --locked --extra build --extra dev
+        run: bash scripts/uv_sync_retry.sh --locked --extra build --extra dev
 
       - name: Run every test
         run: |

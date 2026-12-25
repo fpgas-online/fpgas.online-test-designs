@@ -20,6 +20,7 @@ on:
       - "uv.lock"
       - ".python-version"
       - ".github/workflows/build-spram-test.yml"
+      - "scripts/uv_sync_retry.sh"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -67,7 +68,7 @@ jobs:
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: uv sync --extra build
+        run: bash scripts/uv_sync_retry.sh --extra build
 
       # The firmware on an RV32I model, with a good SPRAM and with each fault it must find; the host script; and
       # the SPRAM slave (designs/_shared/up5k_spram.py) simulated at the SoC's address with a model of the primitive.
