@@ -121,7 +121,7 @@ The TT FPGA Demo Board consists of two PCBs:
 
 1. **TinyTapeout Demo PCB** (bottom): Contains the RP2350 microcontroller, USB-C connector, 7-segment display, DIP switches, and PMOD headers. This PCB is designed to interface with TinyTapeout ASICs but also accepts the FPGA breakout board.
 
-2. **FPGA Breakout Board** (top): Contains the iCE40UP5K FPGA; it has no SPI flash. It plugs into the demo PCB's Hirose DF12 board-to-board connectors, where an ASIC's breakout board goes ([tt-demo-pcb README](https://github.com/TinyTapeout/tt-demo-pcb/blob/babd08059a396bb3377964a8e3c0ede340119516/README.md#removing-the-asic-breakout-board)), and its pinout matches the demo board's ([`fabricfox.pcf`](https://github.com/TinyTapeout/breakout-pcb/blob/6e3725f7fc5707d0cbe7632c39b867da740d10d7/ASIC-simulator/ttdbv3-fpga-ICE40UP5k/fabricfox.pcf)).
+2. **FPGA Breakout Board** (top): Contains the iCE40UP5K FPGA; it has no SPI flash. The demo PCB takes its breakout boards on Hirose DF12 connectors ([tt-demo-pcb README](https://github.com/TinyTapeout/tt-demo-pcb/blob/babd08059a396bb3377964a8e3c0ede340119516/README.md#removing-the-asic-breakout-board)). The FPGA breakout has the two DF12 sockets for them, a 50-pin and a 60-pin, whose pins carry the Tiny Tapeout signals `ui_in`, `uo_out`, `uio`, the clock and the reset ([its board file](https://github.com/TinyTapeout/breakout-pcb/blob/6e3725f7fc5707d0cbe7632c39b867da740d10d7/ASIC-simulator/ttdbv3-fpga-ICE40UP5k/ttdbv3-fpga-ICE40UP5k.kicad_pcb)); [`fabricfox.pcf`](https://github.com/TinyTapeout/breakout-pcb/blob/6e3725f7fc5707d0cbe7632c39b867da740d10d7/ASIC-simulator/ttdbv3-fpga-ICE40UP5k/fabricfox.pcf) maps those signals to the FPGA's pins.
 
 ```
 ┌──────────────────────────────┐
@@ -129,7 +129,7 @@ The TT FPGA Demo Board consists of two PCBs:
 │    (iCE40UP5K)               │
 │                              │
 │    ┌────────────────────┐    │
-│    │  Pin headers down  │    │
+│    │  DF12 sockets down │    │
 │    └────────────────────┘    │
 └──────────────┬───────────────┘
                │ (plugs into)
