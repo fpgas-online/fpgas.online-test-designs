@@ -12,16 +12,18 @@ PMOD connectors use standard 100 mil (2.54 mm) pitch pin headers. There are two 
 
 4 signal pins + 1 GND + 1 VCC.
 
-```
-Host side (looking at board edge):
+```text
+A host's socket, seen from the front, with the host board below:
 
   ┌───┬───┬───┬───┬───┬───┐
-  │ 1 │ 2 │ 3 │ 4 │ 5 │ 6 │
+  │ 6 │ 5 │ 4 │ 3 │ 2 │ 1 │
   └───┴───┴───┴───┴───┴───┘
-   IO  IO  IO  IO GND VCC
-        ◄── 0.40" ──►
-   ◄0.15"►  (edge setback)
+   VCC GND IO  IO  IO  IO
 ```
+
+Pin 1 is at the right and VCC at the left, as the Arty A7's manual draws a host's socket (section 10, Figure 16).
+The pins are 0.10" (2.54 mm) apart; Figures 1 and 3 of the specification give the other dimensions.
+**Correction, 25 Dec 2026:** until then this drawing and the one below had pin 1 at the left, the mirror image.
 
 | Pin | Function   |
 | --- | ---------- |
@@ -36,18 +38,19 @@ Host side (looking at board edge):
 
 8 signal pins + 2 GND + 2 VCC. The top row (pins 1-6) matches the single width pinout.
 
-```
-Host side (looking at board edge):
+```text
+A host's socket, seen from the front, with the host board below:
 
   ┌───┬───┬───┬───┬───┬───┐
-  │ 1 │ 2 │ 3 │ 4 │ 5 │ 6 │  (top row)
+  │ 6 │ 5 │ 4 │ 3 │ 2 │ 1 │  (top row)
   ├───┼───┼───┼───┼───┼───┤
-  │ 7 │ 8 │ 9 │10 │11 │12 │  (bottom row)
+  │12 │11 │10 │ 9 │ 8 │ 7 │  (bottom row, nearer the board)
   └───┴───┴───┴───┴───┴───┘
-   IO  IO  IO  IO GND VCC
-        ◄── 0.45" ──►
-   ◄0.20"►  (edge setback)
+   VCC GND IO  IO  IO  IO   (both rows)
 ```
+
+Pin 1 is at the right of the top row, above pin 7, and VCC is at the left. A module's male connector is numbered as
+the mirror image.
 
 | Pin | Function   | Pin | Function   |
 | --- | ---------- | --- | ---------- |
