@@ -4,7 +4,7 @@ How to program the Acorn CLE-215+ / LiteFury FPGA via PCIe, and how to use Xilin
 
 ## Programming Paths
 
-The Acorn has two working programming paths:
+The Acorn has two programming paths that the fleet uses, and a third that has worked once (flash over JTAG, below):
 
 | Method | Speed | Persistent? | Requires | Notes |
 |--------|-------|-------------|----------|-------|
@@ -80,7 +80,7 @@ The `pmod-pin-id` build in that release has no working clock: it configures
 but never toggles a pin. Rebuild *that one design* with Vivado from this
 repository.
 
-**Flash over JTAG (`--write-flash`) has worked once, on a CLE-101.** On 14 October 2026 openFPGALoader wrote both flash slots of acorn-hawthorn (CLE-101) over the GPIO JTAG wiring, through its JTAG-to-flash bridge loaded into the FPGA's RAM, and both read back identical to their files ([test-designs issue 206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206#issuecomment-7642937181)). It has not been tried on a CLE-215 or CLE-215+, so the recovery below does not rely on it.
+**Flash over JTAG (`--write-flash`) has worked once, on a CLE-101.** On 14 October 2026 openFPGALoader wrote both flash slots of acorn-hawthorn (CLE-101) over the GPIO JTAG wiring, through its JTAG-to-flash bridge loaded into the FPGA's RAM, and both read back identical to their files ([test-designs issue 206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206#issuecomment-7642937181)). No such run on a CLE-215 or CLE-215+ is recorded, so the recovery below does not rely on it.
 
 ### Sqrl's factory firmware
 
@@ -104,10 +104,10 @@ GPIO that supports FPGA updates over PCIe.
 ### What This Means
 
 - JTAG can always load a bitstream into SRAM (volatile), but it is lost on power cycle
-- SPI flash (persistent) can only be written through our running SoC: `fpgas-acorn-flash` over PCIe (no kernel module; what the fleet uses) or over the P2 UART bridge (`--uart`, slow), or `litepcie_util` with `litepcie.ko` loaded
+- SPI flash (persistent) is written through our running SoC: `fpgas-acorn-flash` over PCIe (no kernel module; what the fleet uses) or over the P2 UART bridge (`--uart`, slow), or `litepcie_util` with `litepcie.ko` loaded. Writing it over JTAG has worked once, on a CLE-101 (above); nothing here relies on it
 - `fpgas-acorn-flash` refuses a card that a kernel driver (`litepcie.ko`) is bound to: the driver owns BAR0 then. Over the P2 UART it refuses while `litepcie.ko` is bound to any device. Unbind the driver first. (`fpgas-verify` instead unbinds the driver for its check and binds it again.)
 - PCIe→Flash requires our LiteX bitstream running (not the factory Sqrl firmware)
-- The golden bitstream at flash address 0x0 is **irreplaceable without PCIe** — if it is corrupted, recovery requires the SRAM bootstrap procedure (see below)
+- The golden bitstream at flash address 0x0 cannot be replaced without PCIe, except by the JTAG flash write proven only on a CLE-101: if it is corrupted, recovery uses the SRAM bootstrap procedure (see below)
 
 ## SPI Flash Layout
 
