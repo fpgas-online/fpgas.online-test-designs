@@ -93,8 +93,9 @@ BOARDS = {
     # Left out: GPIO10/9/11. They are HAT JA pins 2-4 *and* JB pins 2-4, so two
     # cables drive them at once and whichever wins is read: they cannot tell a
     # good cable from a bad one. (PS1's pi9 read Arty JB's balls there on
-    # 2026-03-17; the four Welland Artys read Arty JC's on two boards and balls
-    # of no Pmod (U16, V15, W15, W12) on the other two on 2026-09-29, issue #58.)
+    # 2026-03-17. On 2026-09-29 (issue #58) two Welland Artys read Arty JC's
+    # balls on all three; on the other two, GPIO10 read balls of no Pmod (U16 on
+    # one, W12 on the other), and on the first of those GPIO9/11 did as well.)
     #
     # Arty JC pin 1 read V12, the ball Digilent gives for JC pin 2, on every
     # Arty scanned: PS1's pi9 on HAT JC (2026-03-17), and the four Welland Artys,
