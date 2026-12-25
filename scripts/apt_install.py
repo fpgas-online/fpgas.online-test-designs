@@ -1,91 +1,130 @@
 #!/usr/bin/env python3
-"""Install packages from the distribution's own archive, refreshing only its apt sources (issue #479).
+"""Install apt packages; an update failure that is only a source we install nothing from does not fail the job (#479).
 
     python3 scripts/apt_install.py PACKAGE...
 
-Every package our build jobs install comes from Ubuntu's own archive, and no workflow adds an apt source, but a
-plain `apt-get update` refreshes every source the runner image ships: on 25 Dec 2026 the image's Microsoft source
-was unreachable and a build failed before doing any of its own work. This script finds the source files whose every
-URI is an Ubuntu archive host, and runs `apt-get update` and `apt-get install -y` with apt pointed at those files
-only (Dir::Etc::SourceList and Dir::Etc::SourceParts). The other files are named and left alone.
+Every package our build jobs install comes from Ubuntu's archive, but `apt-get update` refreshes every source the
+runner image ships, and fails if any one of them fails: on 25 Dec 2026 the image's Microsoft source was unreachable
+and a build failed before doing any of its own work. This script runs `apt-get update` as before, and if it fails,
+goes on to `apt-get install -y` only when apt's own output shows all three of:
 
-It stops, without installing, if no file is the archive's, or if a file mixes the archive with another source (it
-cannot keep half a file). If the image ever moves its archive sources somewhere else, apt finds nothing to install
-from and says "Unable to locate package": a loud failure, not a quiet one. Standard library only; it runs apt
-through sudo unless it is root.
+1. every failed fetch ("Err:" line) is from a host that is not Ubuntu's archive (archive.ubuntu.com and its
+   mirrors, security.ubuntu.com, ports.ubuntu.com) and not any host in a mirror list the sources use
+   (GitHub's runners reach the archive through `mirror+file:/etc/apt/apt-mirrors.txt`);
+2. every "E:" or "W:" line names only such a failed source, or is apt's summary of failed downloads;
+3. every release of the archive's sources (`apt-get indextargets`) has a "Hit:" or "Get:" line for its InRelease
+   file from the archive or one of its mirrors in this run: the archive was refreshed, not merely not named.
+
+It then prints a ::warning naming the sources that failed. Anything else (another exit status, a line it cannot
+attribute, an archive release not refreshed) fails the step as a plain `apt-get update` did, with apt's output kept.
+It never chooses which sources apt reads, so a runner image whose layout it does not know behaves as before.
+Standard library only; it runs apt through sudo unless it is root.
 """
 
 import os
 import pathlib
+import re
 import subprocess
 import sys
-import tempfile
 import urllib.parse
 
-APT_ETC = pathlib.Path("/etc/apt")
-# archive.ubuntu.com and its country and cloud mirrors (azure.archive.ubuntu.com on GitHub's runners),
-# security.ubuntu.com, and ports.ubuntu.com for other architectures.
 ARCHIVE_SUFFIXES = ("archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com")
+# apt's summary when it used old index files for a source that failed; it names no source.
+SUMMARY_LINES = {"W: Some index files failed to download. They have been ignored, or old ones used instead."}
+URL = re.compile(r"\b[a-z][a-z0-9+.-]*:(?://)?[^\s'\"]+")
+FETCH = re.compile(r"^(Get|Hit|Ign|Err):\d+\s+(\S+)\s+(\S+)(?:\s+(\S+))?")
+QUIET = ("Reading package lists", "Building dependency tree", "Reading state information", "Fetched ", "N: ")
 
 
-def uris(path):
-    """The URIs of one apt source file, in either format: one-line (.list) or deb822 (.sources)."""
-    found = []
-    for raw in path.read_text().splitlines():
-        # A one-line file takes "#" as a comment anywhere; deb822 only at the start of a line.
-        line = raw.strip() if path.suffix == ".sources" else raw.split("#", 1)[0].strip()
-        if line.startswith("#"):
+def host(url):
+    return (urllib.parse.urlsplit(url).hostname or "").lower()
+
+
+def is_archive_host(name):
+    return any(name == s or name.endswith("." + s) for s in ARCHIVE_SUFFIXES)
+
+
+def mirror_hosts(sites, read=lambda path: pathlib.Path(path).read_text()):
+    """Every host in the mirror lists that `mirror+file:` sites name."""
+    hosts = set()
+    for site in sites:
+        if site.startswith("mirror+file:"):
+            for line in read(site.removeprefix("mirror+file:")).splitlines():
+                words = line.split("#", 1)[0].split()
+                if words:
+                    hosts.add(host(words[0]))
+    return hosts
+
+
+def excuse(output, targets, mirrors):
+    """(excused, failed source URLs, reason). targets: the (site, release) pairs `apt-get indextargets` lists."""
+
+    def ours(url):
+        return url.startswith("mirror+file:") or is_archive_host(host(url)) or host(url) in mirrors
+
+    failed, refreshed, in_err = [], set(), False
+    for line in output.splitlines():
+        if not line.strip():
             continue
-        if path.suffix == ".sources":
-            key, _, value = line.partition(":")
-            if key.strip().lower() == "uris":
-                found += value.split()
-        elif line.startswith(("deb ", "deb-src ")):
-            found += [word for word in line.split() if "://" in word][:1]
-    return found
-
-
-def is_archive(uri):
-    host = (urllib.parse.urlsplit(uri).hostname or "").lower()
-    return any(host == s or host.endswith("." + s) for s in ARCHIVE_SUFFIXES)
-
-
-def archive_files(etc=APT_ETC):
-    """The source files that are the archive's, and the others; SystemExit on a file that mixes them."""
-    parts = etc / "sources.list.d"
-    files = [etc / "sources.list", *sorted(parts.glob("*.list")), *sorted(parts.glob("*.sources"))]
-    ours, others = [], []
-    for path in files:
-        if not path.is_file():
+        if line[0].isspace():
+            if in_err:
+                continue  # the detail of the Err line above
+            return False, failed, f"a line apt printed that this script cannot attribute: {line.strip()!r}"
+        in_err = False
+        m = FETCH.match(line)
+        if m:
+            kind, url, release, what = m.groups()
+            if kind == "Err":
+                if ours(url) or not host(url):
+                    return False, failed, f"a fetch from Ubuntu's archive or its mirrors failed: {line!r}"
+                failed.append(url)
+                in_err = True
+            elif kind in ("Get", "Hit") and what == "InRelease" and ours(url):
+                refreshed.add(release)
             continue
-        found = uris(path)
-        if not found:
+        if line.startswith(("E: ", "W: ")):
+            if line in SUMMARY_LINES:
+                continue
+            urls = URL.findall(line)
+            if not urls or not all(any(u.startswith(f) for f in failed) for u in urls):
+                return False, failed, f"an apt message that does not name only a failed outside source: {line!r}"
             continue
-        kinds = {is_archive(u) for u in found}
-        if kinds == {True}:
-            ours.append(path)
-        elif kinds == {False}:
-            others.append(path)
-        else:
-            sys.exit(f"apt_install.py: {path} mixes Ubuntu's archive with other sources ({', '.join(found)}): stopping")
-    if not ours:
-        sys.exit(f"apt_install.py: no apt source file under {etc} is Ubuntu's archive: stopping")
-    return ours, others
+        if line.startswith(QUIET):
+            continue
+        return False, failed, f"a line apt printed that this script cannot attribute: {line!r}"
+    if not failed:
+        return False, failed, "apt-get update failed, but no fetch failed: not a source outage"
+    releases = {release for site, release in targets if ours(site)}
+    if not releases:
+        return False, failed, "apt-get indextargets lists no release of Ubuntu's archive"
+    missing = sorted(releases - refreshed)
+    if missing:
+        return False, failed, f"the archive's {', '.join(missing)} was not refreshed in this run (no Hit/Get line)"
+    return True, failed, ""
 
 
 def main(packages):
     if not packages:
         sys.exit("usage: apt_install.py PACKAGE...")
-    ours, others = archive_files()
-    print("apt sources refreshed:", " ".join(map(str, ours)))
-    print("apt sources left alone (issue #479):", " ".join(map(str, others)) or "none")
     sudo = [] if os.geteuid() == 0 else ["sudo"]
-    with tempfile.TemporaryDirectory() as parts:
-        for i, path in enumerate(ours):
-            os.symlink(path, os.path.join(parts, f"{i:02d}-{path.name}"))  # keeps the suffix, which gives the format
-        apt = [*sudo, "apt-get", "-o", "Dir::Etc::SourceList=/dev/null", "-o", f"Dir::Etc::SourceParts={parts}"]
-        subprocess.run([*apt, "update"], check=True)
-        subprocess.run([*apt, "install", "-y", *packages], check=True)
+    update = subprocess.run([*sudo, "apt-get", "update"], capture_output=True, text=True)
+    output = update.stdout + update.stderr
+    print(output, end="", flush=True)
+    if update.returncode != 0:
+        if update.returncode != 100:
+            sys.exit(f"apt_install.py: apt-get update failed with exit status {update.returncode}")
+        listed = subprocess.run(
+            ["apt-get", "indextargets", "--format", "$(SITE) $(RELEASE)"], capture_output=True, text=True, check=True
+        ).stdout
+        targets = sorted({tuple(line.split()[:2]) for line in listed.splitlines() if len(line.split()) >= 2})
+        ok, failed, reason = excuse(output, targets, mirror_hosts({site for site, _ in targets}))
+        if not ok:
+            sys.exit(f"apt_install.py: apt-get update failed (exit status 100), not only on outside sources: {reason}")
+        print(
+            "::warning title=apt source we install nothing from failed (issue #479)::"
+            f"apt-get update failed only on {', '.join(failed)}; Ubuntu's archive was refreshed, so installing"
+        )
+    subprocess.run([*sudo, "apt-get", "install", "-y", *packages], check=True)
 
 
 if __name__ == "__main__":

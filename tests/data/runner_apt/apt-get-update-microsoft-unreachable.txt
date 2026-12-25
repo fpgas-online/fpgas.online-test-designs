@@ -1,0 +1,26 @@
+Get:1 file:/etc/apt/apt-mirrors.txt Mirrorlist [144 B]
+Hit:2 http://azure.archive.ubuntu.com/ubuntu resolute InRelease
+Get:3 http://azure.archive.ubuntu.com/ubuntu resolute-updates InRelease [137 kB]
+Get:4 http://azure.archive.ubuntu.com/ubuntu resolute-backports InRelease [137 kB]
+Get:5 http://azure.archive.ubuntu.com/ubuntu resolute-security InRelease [137 kB]
+Get:6 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main amd64v3 Packages [1091 kB]
+Get:7 http://azure.archive.ubuntu.com/ubuntu resolute-updates/main Translation-en [238 kB]
+Get:8 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe amd64v3 Packages [818 kB]
+Get:9 http://azure.archive.ubuntu.com/ubuntu resolute-updates/universe Translation-en [186 kB]
+Get:10 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted amd64v3 Packages [790 kB]
+Get:11 http://azure.archive.ubuntu.com/ubuntu resolute-updates/restricted Translation-en [167 kB]
+Get:12 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse amd64v3 Packages [34.5 kB]
+Get:13 http://azure.archive.ubuntu.com/ubuntu resolute-updates/multiverse Translation-en [6780 B]
+Get:14 http://azure.archive.ubuntu.com/ubuntu resolute-security/main amd64v3 Packages [873 kB]
+Get:15 http://azure.archive.ubuntu.com/ubuntu resolute-security/main Translation-en [192 kB]
+Get:16 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe amd64v3 Packages [628 kB]
+Get:17 http://azure.archive.ubuntu.com/ubuntu resolute-security/universe Translation-en [127 kB]
+Get:18 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted amd64v3 Packages [692 kB]
+Get:19 http://azure.archive.ubuntu.com/ubuntu resolute-security/restricted Translation-en [148 kB]
+Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse amd64v3 Packages [44.6 kB]
+Get:21 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [8320 B]
+Ign:22 https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease
+Err:23 https://packages.microsoft.com/ubuntu/26.04/prod resolute Release
+  Cannot initiate the connection to packages.microsoft.com:443 (2620:1ec:bdf::69). - connect (101: Network is unreachable) Cannot initiate the connection to packages.microsoft.com:443 (2620:1ec:46::69). - connect (101: Network is unreachable)
+Reading package lists...
+E: The repository 'https://packages.microsoft.com/ubuntu/26.04/prod resolute Release' no longer has a Release file.
