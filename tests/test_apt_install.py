@@ -42,10 +42,44 @@ def test_the_real_microsoft_outage_of_25_dec_is_excused():
     assert _excuse(OUTPUT) == (True, [MICROSOFT], "")
 
 
-def test_apts_summary_of_failed_downloads_is_allowed():
-    (summary,) = apt_install.SUMMARY_LINES
+@pytest.mark.parametrize("summary", sorted(apt_install.SUMMARY_LINES))
+def test_apts_summary_of_failed_downloads_is_allowed(summary):
     ok, _, reason = _excuse(OUTPUT + summary + "\n")
     assert ok, reason
+
+
+def test_a_flat_source_that_answers_404_is_excused():
+    """Real apt 3.0.4 output (Debian 13, not a runner; README): the proof job's kind of source, with apt's summary
+    printed as E:, beside a mirror+file: source of deb.debian.org that was refreshed."""
+    output = (REPO / "tests" / "data" / "apt-3.0.4-debian13-flat-source-404.txt").read_text()
+    targets = [("mirror+file:/srv/apt-proof/mirrors.txt", "trixie-updates")]
+    assert "E: " + apt_install.SUMMARY in output
+    ok, failed, reason = apt_install.excuse(output, targets, {"deb.debian.org"})
+    assert (ok, reason) == (True, "")
+    assert failed == ["http://127.0.0.1:45015/nothing"]
+
+
+def test_a_message_naming_a_url_that_merely_starts_like_the_failed_source_is_not_excused():
+    """Constructed (the reviewer's case): an outside source at a bare host, and a message naming an archive host
+    whose name starts with it."""
+    output = OUTPUT.replace(MICROSOFT, "http://foo") + (
+        "E: Release file for http://foo.archive.ubuntu.com/ubuntu/dists/resolute/InRelease is expired\n"
+    )
+    assert not _excuse(output)[0]
+
+
+def test_an_outside_host_and_port_in_a_message_is_still_excused():
+    """Constructed: the real Err:23 detail's 'packages.microsoft.com:443' in a W: line about that source."""
+    line = f"W: Failed to fetch {MICROSOFT}/dists/resolute/Release  Cannot initiate the connection to "
+    output = OUTPUT + line + "packages.microsoft.com:443 (2620:1ec:bdf::69).\n"
+    ok, _, reason = _excuse(output)
+    assert ok, reason
+
+
+def test_a_message_about_the_failed_source_that_names_an_archive_host_is_not_excused():
+    """Constructed: a W: line naming the failed source's URL and, in its text, the archive's mirror host."""
+    output = OUTPUT + f"W: Failed to fetch {MICROSOFT}/dists/resolute/Release  via azure.archive.ubuntu.com:80\n"
+    assert not _excuse(output)[0]
 
 
 def test_an_archive_mirror_that_fails_is_not_excused():

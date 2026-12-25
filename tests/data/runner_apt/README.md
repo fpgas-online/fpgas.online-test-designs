@@ -13,3 +13,10 @@ Captured from GitHub's `ubuntu-latest` runner, image `ubuntu26` version `2026121
   Microsoft source was unreachable. The archive's lines in it are real.
 
 Timestamps (the log's first 29 columns) are removed; nothing else is changed.
+
+One more sample, not from a runner: `../apt-3.0.4-debian13-flat-source-404.txt` is the output of an unprivileged
+`apt-get update` (apt 3.0.4, Debian 13) on the author's machine on 2026-12-26: a `mirror+file:` source of
+deb.debian.org's trixie-updates, and `deb [trusted=yes] http://127.0.0.1:45015/nothing stable main` served by
+`python3 -m http.server` from an empty directory (exit status 100). Its scratch directory is shown as
+`/srv/apt-proof`; nothing else is changed. It is the form the proof job's source gives, and shows apt printing its
+download summary as an `E:` line.

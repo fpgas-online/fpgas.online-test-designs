@@ -11,9 +11,12 @@ goes on to `apt-get install -y` only when apt's own output shows all three of:
 1. every failed fetch ("Err:" line) is from a host that is not Ubuntu's archive (archive.ubuntu.com and its
    mirrors, security.ubuntu.com, ports.ubuntu.com) and not any host in a mirror list the sources use
    (GitHub's runners reach the archive through `mirror+file:/etc/apt/apt-mirrors.txt`);
-2. every "E:" or "W:" line names only such a failed source, or is apt's summary of failed downloads;
-3. every release of the archive's sources (`apt-get indextargets`) has a "Hit:" or "Get:" line for its InRelease
-   file from the archive or one of its mirrors in this run: the archive was refreshed, not merely not named.
+2. every "E:" or "W:" line names only such a failed source (and no host of the archive or its mirrors anywhere in
+   it), or is apt's summary of failed downloads;
+3. every release of the archive's sources that `apt-get indextargets` lists (the releases apt already holds lists
+   for: on GitHub's runners the image comes with them) has a "Hit:" or "Get:" line for its InRelease file from the
+   archive or one of its mirrors in this run: the archive was refreshed, not merely not named. If it lists none of
+   the archive's releases, the failure is not excused.
 
 It then prints a ::warning naming the sources that failed. Anything else (another exit status, a line it cannot
 attribute, an archive release not refreshed) fails the step as a plain `apt-get update` did, with apt's output kept.
@@ -29,9 +32,12 @@ import sys
 import urllib.parse
 
 ARCHIVE_SUFFIXES = ("archive.ubuntu.com", "security.ubuntu.com", "ports.ubuntu.com")
-# apt's summary when it used old index files for a source that failed; it names no source.
-SUMMARY_LINES = {"W: Some index files failed to download. They have been ignored, or old ones used instead."}
-URL = re.compile(r"\b[a-z][a-z0-9+.-]*:(?://)?[^\s'\"]+")
+# apt's summary when it used old index files for a source that failed; it names no source. apt prints it as W: or,
+# when a source's index itself failed (apt 3.0.4: a 404 for a flat repository's Packages), as E:.
+SUMMARY = "Some index files failed to download. They have been ignored, or old ones used instead."
+SUMMARY_LINES = {"W: " + SUMMARY, "E: " + SUMMARY}
+URL = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s'\"]+|\b(?:mirror\+)?file:/[^\s'\"]*")
+HOSTNAME = re.compile(r"\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b")
 FETCH = re.compile(r"^(Get|Hit|Ign|Err):\d+\s+(\S+)\s+(\S+)(?:\s+(\S+))?")
 QUIET = ("Reading package lists", "Building dependency tree", "Reading state information", "Fetched ", "N: ")
 
@@ -42,6 +48,11 @@ def host(url):
 
 def is_archive_host(name):
     return any(name == s or name.endswith("." + s) for s in ARCHIVE_SUFFIXES)
+
+
+def from_source(url, source):
+    """Whether url is the source's URI or under it (not merely a string that starts with it)."""
+    return url == source or url.startswith(source.rstrip("/") + "/")
 
 
 def mirror_hosts(sites, read=lambda path: pathlib.Path(path).read_text()):
@@ -86,7 +97,8 @@ def excuse(output, targets, mirrors):
             if line in SUMMARY_LINES:
                 continue
             urls = URL.findall(line)
-            if not urls or not all(any(u.startswith(f) for f in failed) for u in urls):
+            named = any(is_archive_host(h) or h in mirrors for h in HOSTNAME.findall(line.lower()))
+            if named or not urls or not all(any(from_source(u, f) for f in failed) for u in urls):
                 return False, failed, f"an apt message that does not name only a failed outside source: {line!r}"
             continue
         if line.startswith(QUIET):
