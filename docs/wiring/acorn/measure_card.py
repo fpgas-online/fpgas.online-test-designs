@@ -10,9 +10,10 @@ from the M.2 edge, underside up, that end at the top, the two sockets on the lef
 things are in it is typed in; it is measured here:
 
 * the six contacts of each socket: small warm (gold) marks in the left quarter of the photo, in two runs of
-  six down the photo. Which run is which socket is ASSUMED from position, not read: the socket nearer the M.2
-  edge (the lower run) is P1, as the vendor's photo and the wiki's legend have it; the card's silkscreen prints
-  P1 and P2 beside them, which this script does not read. Exactly two runs, one above the other, are required;
+  six down the photo. Which run is which socket was read from the photo by eye, not by this script (it reads no
+  text): the silkscreen prints "P2", with "I/O" beside it, by the upper run, at the card's end, and "P1" by the
+  lower run, nearer the M.2 edge, as the wiki's legend also has it. Exactly two runs, one above the other, are
+  required;
 * the scale across the photo (x): the card's two long edges, on every row below the sockets where both are in
   the photo (the board is dark, the background paper). A straight line is fitted to each, because the card does
   not sit quite square. Their distance is the card's 22.00 mm width (wiring.toml [[sources]], "The card's form");

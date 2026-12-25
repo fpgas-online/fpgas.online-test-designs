@@ -52,7 +52,7 @@ face = "bottom"
 label = "P1"
 box = [16.4, 13.6, 21.9, 23.2]
 pin1 = [19.0, 21.3]
-source = "measured in the vendor's underside photo by measure_card.py (the silkscreen outline round the socket; pin 1 the contact nearest the M.2 edge); x at the scale the card's 22.00 mm width gives, y at the scale the contacts' 1.20 mm pitch gives. Assumed from position, not read: the socket nearer the M.2 edge is P1: the vendor's photo and the wiki's legend"
+source = "measured in the vendor's underside photo by measure_card.py (the silkscreen outline round the socket; pin 1 the contact nearest the M.2 edge); x at the scale the card's 22.00 mm width gives, y at the scale the contacts' 1.20 mm pitch gives. Label read from the photo by eye (measure_card.py reads no text): \"P1\" is printed by this socket, the one nearer the M.2 edge, as the wiki's legend also has it"
 
 [things.acorn.items.p2]
 kind = "socket"
@@ -60,7 +60,7 @@ face = "bottom"
 label = "P2"
 box = [16.1, 3.0, 21.5, 12.7]
 pin1 = [19.4, 10.6]
-source = "measured in the vendor's underside photo by measure_card.py (the silkscreen outline round the socket; pin 1 the contact nearest the M.2 edge); x at the scale the card's 22.00 mm width gives, y at the scale the contacts' 1.20 mm pitch gives. Assumed from position, not read: the socket further from the M.2 edge is P2: the vendor's photo and the wiki's legend"
+source = "measured in the vendor's underside photo by measure_card.py (the silkscreen outline round the socket; pin 1 the contact nearest the M.2 edge); x at the scale the card's 22.00 mm width gives, y at the scale the contacts' 1.20 mm pitch gives. Label read from the photo by eye (measure_card.py reads no text): \"P2\", with \"I/O\" beside it, is printed by this socket, the one at the card's end, as the wiki's legend also has it"
 
 [things.acorn.items.pad]
 kind = "pad"
