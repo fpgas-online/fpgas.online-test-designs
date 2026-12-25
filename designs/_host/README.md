@@ -13,7 +13,7 @@ FPGA on TT boards.
 | `tt_dip_switches.py` | Reads the demo board's eight DIP switches through the RP2350, in RAM, and fails naming any that is on; the boot check runs it first, under the display design (#166) |
 | `tt_pmod_wiring.py` | Checks the three Pmod ribbons between a demo board with a Tiny Tapeout chip and the Pi's Pmod HAT, bit for bit: the RP2040 drives each signal from RAM over its raw REPL, the Pi reads every HAT line, the chip's factory test carries uio out on uo_out. The boot check's `wiring` test; a fault names its ribbon and pin |
 | `tt_sdk_start.py` | Starts the demo board's Tiny Tapeout SDK (a soft reset from the friendly REPL) and says whether it came up; the boot check runs it before asking the board who it is |
-| `tt_pmod_wrapper.py` | Program FPGA via RP2350 (`openFPGALoader -b tt_fpga`), then hand off to RPi GPIO for PMOD tests |
+| `tt_pmod_wrapper.py` | Program FPGA via RP2350 (`openFPGALoader -b tt_fpga`), then hand off to RPi GPIO for PMOD tests; no check or tool runs it (the check loads the Pmod designs itself, then the Pi runs the tests) |
 
 ## Usage
 

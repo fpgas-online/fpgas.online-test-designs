@@ -276,9 +276,9 @@ each site. Each board's `status.json` (e.g.
 daemon's `/health` plus `reachable`, and is the quickest liveness check.
 
 **Board firmware:** a Tiny Tapeout SDK release (the stock `ttdbv3` build stalls at boot). Which release a board
-runs is not written here, because it changes: the boot check's `sdk` test reads it from the board and fails a
-release the SDK does not support for that board (`SDK_SUPPORTED` in
-[`boards/tt_fpga.py`](../../verify/src/fpgas_online_verify/boards/tt_fpga.py)). With a supported release the
+runs is not written here, because it changes: the boot check prints it as its `SDK release:` line, and its `sdk`
+test fails a combination not recorded as supported ([the `sdk` test](../verify/tt-fpga.md#the-sdk-test) has the
+table). With a supported release the
 SDK's `tt` object comes up as `Shuttle FPGA` and the Commander connects.
 
 **USB device:** `/dev/ttyACM0` (VID:PID `2e8a:0005` — MicroPython Board in FS
@@ -315,7 +315,7 @@ bridging. `openFPGALoader -b tt_fpga` loads every design. One host-side wrapper,
 the RP2350's bridge (a PTY); the check runs it for every test whose `runner` is `tt-bridge`
 ([`testbench.py`](../../verify/src/fpgas_online_verify/testbench.py)). The Pmod tests are run by the Pi itself,
 through the Pmod HAT, after the check loads the design with `openFPGALoader -b tt_fpga`.
-[`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py) is still in the repository, but nothing runs it.
+[`tt_pmod_wrapper.py`](../../designs/_host/tt_pmod_wrapper.py) is still in the repository, but no check or tool runs it (only its unit test).
 
 ### Available Tests
 
@@ -330,8 +330,8 @@ Each design's `tt_fpga_platform.bin` is a build output, not in the repository: C
 
 ### Test Execution
 
-Tests are orchestrated by [`verify_hardware.py`](../../verify_hardware.py), which uploads the wrapper
-scripts and bitstreams to the RPi, then runs the appropriate test:
+Tests are orchestrated by [`verify_hardware.py`](../../verify_hardware.py), which uploads
+`tt_test_wrapper.py` and the bitstreams to the RPi, then runs the appropriate test:
 
 ```bash
 uv run python verify_hardware.py --board tt --host <host>   # a name in verify_hardware.py's HOSTS table
