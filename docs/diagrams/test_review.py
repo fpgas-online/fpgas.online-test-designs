@@ -4,6 +4,7 @@
 import datetime
 
 import pytest
+
 from diagrams import review
 
 D = datetime.date(2026, 12, 21)
