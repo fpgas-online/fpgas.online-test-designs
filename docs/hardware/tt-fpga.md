@@ -288,7 +288,7 @@ mode), with a udev symlink **`/dev/ttboard`** that the Pi daemon opens.
 [`fpgas-tt`](https://github.com/fpgas-online/fpgas.online-tt) daemon
 (package `fpgas-online-tt`: `dpkg-query -W fpgas-online-tt` on the host gives the version it runs), which holds
 `/dev/ttboard` open at 115200 baud and fans it out as a WebSocket on port 8765
-(`WS /serial`, `GET /health`). At welland each board host is on its own VLAN, so the daemon's port is reachable only from the gateway. Verified 2026-09-03: `fuser /dev/ttyACM0` shows the daemon's
+(`WS /serial`, `GET /health`). At welland each board host is on its own VLAN, so the daemon's port is reachable only from the host itself and the gateway. Verified 2026-09-03: `fuser /dev/ttyACM0` shows the daemon's
 python3 process on all ten TT hosts. Consequences for this repo's tooling:
 
 - The daemon opens the port without a lock, so `mpremote` or `openFPGALoader`
