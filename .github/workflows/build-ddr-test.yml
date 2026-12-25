@@ -33,6 +33,11 @@ concurrency:
 # - be at least three times the longest normal time seen on recent main runs;
 # - pass a download at the slowest speed seen working (about 150 kB/s, 23 Dec 2026) and fail one at the speed
 #   that stalled us (about 30 kB/s, 23 Dec 2026).
+
+# So that two builds of one commit can make the same bitstream (#471), each SoC build takes its time from the
+# commit (SOURCE_DATE_EPOCH, which GCC uses for the BIOS's build date), and each script that takes ident_version
+# from LiteX's arguments gets --no-ident-version, so its identifier carries no build time. Scripts that set
+# ident_version in their own code still put the build time in it. tests/test_reproducible_builds.py checks this.
 jobs:
   build-arty:
     name: "Arty A7-35T (DDR3)"
@@ -66,7 +71,8 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          uv run python designs/ddr-memory/gateware/ddr_soc_arty.py \
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_arty.py \
+            --no-ident-version \
             --variant a7-35 \
             --toolchain openxc7 \
             --build
@@ -111,7 +117,8 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          uv run python designs/ddr-memory/gateware/ddr_soc_netv2.py \
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_netv2.py \
+            --no-ident-version \
             --variant a7-35 \
             --toolchain openxc7 \
             --build
@@ -156,7 +163,8 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          uv run python designs/ddr-memory/gateware/ddr_soc_netv2.py \
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_netv2.py \
+            --no-ident-version \
             --variant a7-100 \
             --toolchain openxc7 \
             --build
@@ -215,7 +223,8 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+            --no-ident-version \
             --variant cle-215+ \
             --toolchain openxc7 \
             --build
@@ -260,7 +269,8 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+            --no-ident-version \
             --variant cle-215 \
             --toolchain openxc7 \
             --build
@@ -305,7 +315,8 @@ jobs:
           CHIPDB: ${{ github.workspace }}/chipdb
         run: |
           mkdir -p "$CHIPDB"
-          uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+          SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
+            --no-ident-version \
             --variant cle-101 \
             --toolchain openxc7 \
             --build
