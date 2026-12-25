@@ -1,0 +1,78 @@
+# .github/workflows/uv-sync-retry.yml
+name: "uv sync retry: real uv against a stalling git server"
+
+# Every build job installs its Python dependencies through scripts/uv_sync_retry.sh (#465). That script works only
+# while uv fetches git dependencies with the git command line, which inherits git's low-speed limit, and while
+# uv's report of the failure still carries curl's words for it. CI's uv is not pinned (setup-uv's
+# `version: latest`), so a later uv could change either without any change of ours, and a stalled fetch would then
+# wait out its 15 minutes again. This job runs the same uv the builds get, on every pull request and every merge,
+# against a local git server that stalls the first fetch: the retry must rescue it and the install must succeed.
+# The low-speed time is 5 s here instead of 60, since the mechanism is under test, not the time.
+#
+# It prints uv's version and whether the report kept "Operation too slow" on one line, without asserting either:
+# uv 0.14 prints it on one line, uv 0.12 wrapped it at 80 columns; tests/test_uv_sync_retry.py covers both forms.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  stall-once:
+    name: "A stalled fetch is retried, and the retry installs"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        timeout-minutes: 5
+        uses: astral-sh/setup-uv@v4
+
+      - name: A git repository with one tiny package
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/pkg/src/stallpkg"
+          cd "$RUNNER_TEMP/pkg"
+          printf '[project]\nname = "stallpkg"\nversion = "1.0"\n[build-system]\nrequires = ["hatchling"]\nbuild-backend = "hatchling.build"\n' > pyproject.toml
+          echo 'X = 1' > src/stallpkg/__init__.py
+          git init -q -b main . && git add . && git -c user.name=ci -c user.email=ci@invalid commit -q -m pkg
+          git clone -q --bare . "$RUNNER_TEMP/stallpkg.git"
+
+      - name: The first fetch stalls, the retry installs
+        timeout-minutes: 5
+        env:
+          GIT_HTTP_LOW_SPEED_TIME: "5"
+        run: |
+          set -euo pipefail
+          server_log="$RUNNER_TEMP/server.log"
+          python3 scripts/stalling_git_server.py "$RUNNER_TEMP/stallpkg.git" 8765 > "$server_log" 2>&1 &
+          for _ in $(seq 100); do
+            grep -q '^listening$' "$server_log" && break
+            sleep 0.1
+          done
+          grep -q '^listening$' "$server_log" || { echo "the git server did not start in 10 s:"; cat "$server_log"; exit 1; }
+          mkdir "$RUNNER_TEMP/project" && cd "$RUNNER_TEMP/project"
+          printf '[project]\nname = "project"\nversion = "0"\nrequires-python = ">=3.10"\ndependencies = ["stallpkg @ git+http://127.0.0.1:8765/stallpkg.git"]\n' > pyproject.toml
+          uv --version
+          rc=0
+          bash "$GITHUB_WORKSPACE/scripts/uv_sync_retry.sh" > "$RUNNER_TEMP/sync.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/sync.log"; echo "--- server"; cat "$server_log"
+          n=$(grep -c -E 'Operation too slow|Operation timed out' "$RUNNER_TEMP/sync.log" || true)
+          echo "uv's report had curl's words on one line $n time(s) (printed only; 0 means uv wrapped them)"
+          echo "uv_sync_retry.sh exit status $rc"
+          test "$rc" -eq 0
+          grep -q 'uv sync retried (issue #465)' "$RUNNER_TEMP/sync.log"
+          test "$(grep -c STALLING "$server_log")" -eq 1
+          .venv/bin/python - <<'PY'
+          import stallpkg
+          assert stallpkg.X == 1, stallpkg.X
+          PY

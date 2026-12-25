@@ -14,6 +14,12 @@ import pytest
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "uv_sync_retry.sh"
 WORKFLOWS = REPO / ".github" / "workflows"
+# uv's own reports of a stalled git fetch, captured on 26 Dec 2026 against scripts/stalling_git_server.py (stall
+# once, GIT_HTTP_LOW_SPEED_TIME=5, UV_CACHE_DIR=cache): uv-0.12.10-*.txt printed by uv 0.12.10, which wraps its
+# report at 80 columns, so "Operation too slow" is split for the 34-character URL .../stallpkg.git (wrapped) and
+# not for .../stallpkg-long.git (one-line); uv-0.14.0.txt printed by uv 0.14.0, the uv CI ran that day, which
+# prints the git error on one line under "cause:".
+REPORTS = REPO / "tests" / "data" / "uv_reports"
 
 # A fake `uv`: each call takes the next outcome from $FAKE_UV_OUTCOMES (one per line) and logs its arguments and
 # the low-speed settings it was given. "git" runs a real `git ls-remote` against $FAKE_UV_URL, as uv's own
@@ -21,10 +27,17 @@ WORKFLOWS = REPO / ".github" / "workflows"
 FAKE_UV = """#!/usr/bin/env bash
 n=$(( $(wc -l < "$FAKE_UV_CALLS") + 1 ))
 echo "$* limit=$GIT_HTTP_LOW_SPEED_LIMIT time=$GIT_HTTP_LOW_SPEED_TIME" >> "$FAKE_UV_CALLS"
-case "$(sed -n "${n}p" "$FAKE_UV_OUTCOMES")" in
+outcome=$(sed -n "${n}p" "$FAKE_UV_OUTCOMES")
+case "$outcome" in
+  report:*) cat "$FAKE_UV_REPORTS/${outcome#report:}" >&2; exit 1 ;;
   ok) echo "Resolved 36 packages"; exit 0 ;;
   stall) echo "error: Git operation failed"; echo "  stderr: fatal: unable to access 'https://github.com/x.git/': \
 Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds" >&2; exit 2 ;;
+  wrapped_box) printf '%s\n' "  ├─▶ fatal: unable to access 'https://github.com/m-labs/migen.git/': Operation" \
+      "  │   timed out after 60000 milliseconds" >&2; exit 1 ;;
+  eperm) printf '%s\n' "  ╰─▶ failed to create directory \\`/home/runner/.cache/uv/git-v0\\`: Operation" \
+      "      not permitted (os error 1)" >&2; exit 2 ;;
+  slowish) printf '%s\n' "  ╰─▶ Operation" "      too slowly completed: a build backend took 900 s" >&2; exit 2 ;;
   other) echo "error: Failed to build \\`litex\\`" >&2; exit 2 ;;
   connect) echo "fatal: unable to access 'https://github.com/x.git/': Failed to connect to github.com port 443 \
 after 133000 ms: Connection timed out" >&2; exit 2 ;;
@@ -49,6 +62,7 @@ def _run(tmp_path, outcomes, env=None, url=""):
         FAKE_UV_CALLS=str(calls),
         FAKE_UV_OUTCOMES=str(tmp_path / "outcomes"),
         FAKE_UV_URL=url,
+        FAKE_UV_REPORTS=str(REPORTS),
         GIT_TERMINAL_PROMPT="0",
         **(env or {}),
     )
@@ -74,13 +88,28 @@ def test_a_stalled_fetch_is_retried_once_and_the_first_log_is_kept(tmp_path):
     assert "::warning title=uv sync retried (issue #465)::" in proc.stdout
 
 
+# wrapped_box is constructed, not captured: the same split under a cause that is not the last, where uv 0.12.10
+# puts its "│" margin before the continuation.
+@pytest.mark.parametrize(
+    "outcome",
+    ["report:uv-0.12.10-wrapped.txt", "report:uv-0.12.10-one-line.txt", "report:uv-0.14.0.txt", "wrapped_box"],
+)
+def test_uvs_own_report_of_a_stall_is_a_stall_however_it_is_wrapped(tmp_path, outcome):
+    proc, calls, _ = _run(tmp_path, [outcome, "ok"])
+    assert proc.returncode == 0, proc.stderr
+    assert len(calls) == 2
+    assert "uv sync retried (issue #465)" in proc.stdout
+
+
 def test_a_second_stall_fails_the_step(tmp_path):
     proc, calls, _ = _run(tmp_path, ["stall", "stall"])
     assert proc.returncode != 0
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("outcomes", [["other"], ["other", "ok"]])
+# "eperm" and "slowish" contain "Operation" wrapped the same way, followed by other words: the match is curl's
+# error 28 texts only ("Operation too slow", "Operation timed out"), whole words, not a prefix of them.
+@pytest.mark.parametrize("outcomes", [["other"], ["other", "ok"], ["eperm", "ok"], ["slowish", "ok"]])
 def test_any_other_failure_is_not_retried_and_keeps_uvs_exit_status(tmp_path, outcomes):
     proc, calls, _ = _run(tmp_path, outcomes)
     assert proc.returncode == 2  # the fake uv's own exit status, passed on

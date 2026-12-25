@@ -1,0 +1,9 @@
+Using CPython 3.14.7
+Creating virtual environment at: .venv
+   Updating http://127.0.0.1:8765/stallpkg.git (HEAD)
+error: Failed to download and build `stallpkg @ git+http://127.0.0.1:8765/stallpkg.git`
+  cause: Git operation failed
+  cause: failed to clone into: cache/git-v2/db/1f1a451f2099d310
+  cause: process didn't exit successfully: `/usr/bin/git fetch --force --update-head-ok 'http://127.0.0.1:8765/stallpkg.git' '+HEAD:refs/remotes/origin/HEAD'` (exit status: 128)
+         --- stderr
+         fatal: unable to access 'http://127.0.0.1:8765/stallpkg.git/': Operation too slow. Less than 1000 bytes/sec transferred the last 5 seconds

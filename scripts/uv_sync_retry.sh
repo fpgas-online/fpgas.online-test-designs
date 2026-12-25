@@ -33,7 +33,11 @@ if [ "$status" -eq 0 ]; then
   exit 0
 fi
 
-if ! grep -q -E 'Operation too slow|Operation timed out' "$log"; then
+# uv 0.12 wrapped its error report at 80 columns, so the words after "Operation" could be on the next line, after
+# spaces or the "│" of uv's margin; uv 0.14, which CI ran on 26 Dec 2026, prints them on one line. grep -z reads the
+# log as one record, in which a newline is a space like any other: harmless with today's uv, needed for one that wraps.
+gap='([[:space:]]|│)+'
+if ! grep -q -z -E "\bOperation${gap}too${gap}slow\b|\bOperation${gap}timed${gap}out\b" "$log"; then
   echo "uv_sync_retry.sh: uv sync failed (exit status $status), and not on a stalled git fetch: not retrying (issue #465)" >&2
   exit "$status"
 fi
