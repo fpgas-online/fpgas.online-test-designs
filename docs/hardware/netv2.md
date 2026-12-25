@@ -201,7 +201,7 @@ This is tracked in the openFPGALoader fork: [mithro/openFPGALoader (feature/rp1-
 | FPGA TX | E14      | GPIO15 (RXD) | Pin 10         | LVCMOS33     |
 | FPGA RX | E13      | GPIO14 (TXD) | Pin 8          | LVCMOS33     |
 
-The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On a site Pi this serial port is `/dev/ttyAMA0`: the PL011, which a Pi 5 gets on GPIO14/15 from `dtoverlay=uart0-pi5` and a Pi 3B+ from `dtoverlay=disable-bt` (both in every site Pi's `config.txt`; see [netv2-pin-mapping.md](netv2-pin-mapping.md#serial-device-by-host)). `/dev/serial0` is not the same port on every model, so name `/dev/ttyAMA0`.
+The FPGA's TX connects to the RPi's RX (GPIO15) and vice versa. On a site Pi this serial port is `/dev/ttyAMA0`: the PL011, which a Pi 5 gets on GPIO14/15 from `dtoverlay=uart0-pi5` and a Pi 3B+ from `dtoverlay=disable-bt` (both in the `config.txt` of every Pi that carries a board; see [netv2-pin-mapping.md](netv2-pin-mapping.md#serial-device-by-host)). `/dev/serial0` is not the same port on every model, so name `/dev/ttyAMA0`.
 
 Source: [kosagi_netv2.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/kosagi_netv2.py)
 

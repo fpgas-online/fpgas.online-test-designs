@@ -166,7 +166,7 @@ On RPi 5, the Acorn connects via an M.2 HAT (Waveshare PoE M.2 HAT+ (B)) and app
 
 ## Serial (UART)
 
-Available on the P2 connector (active low accent LEDs double as serial adapter pins):
+Available on the P2 connector, as the FPGA's serial adapter pins (`serial` in litex-boards' `sqrl_acorn` platform). No LED is on them: the four user LEDs are G3, H3, G4 and H4.
 
 | Signal | FPGA Pin |
 | ------ | -------- |
@@ -260,7 +260,7 @@ openocd -f openocd_xc7_ft232.cfg -c "init; pld load 0 <bitstream>; exit"
 
 ### Via SPI Flash
 
-Flash a persistent bitstream using OpenOCD or openFPGALoader. The S25FL256S supports multiboot with fallback. `openFPGALoader --write-flash` does **not** work over the GPIO JTAG wiring (the open-source spiOverJtag bridge never toggles CCLK after configuration); see [acorn-pcie-programming.md](acorn-pcie-programming.md).
+Flash a persistent bitstream using OpenOCD or openFPGALoader. The S25FL256S supports multiboot with fallback. Writing the flash over the GPIO JTAG wiring with openFPGALoader's JTAG-to-flash bridge has been done once: both flash slots of a CLE-101 (acorn-hawthorn) on 14 October 2026, each read back identical to its file ([test-designs issue 206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206#issuecomment-7642937181)). No such run on a CLE-215 or CLE-215+ is recorded. See [acorn-pcie-programming.md](acorn-pcie-programming.md).
 
 ### Via PCIe (LiteX)
 

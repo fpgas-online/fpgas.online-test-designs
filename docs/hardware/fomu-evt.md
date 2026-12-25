@@ -97,7 +97,7 @@ Source: [kosagi_fomu_evt.py](https://github.com/litex-hub/litex-boards/blob/mast
 
 ## USB Interface
 
-The EVT's USB connector is cabled to a USB port (at welland, the Raspberry Pi's, through an inline OpenVizsla; see below), and the board implements a full USB 1.1 Full Speed device using the ValentyUSB soft core on the iCE40UP5K. No external USB PHY is needed -- the iCE40UP5K has dedicated USB I/O pins.
+The EVT's USB connector is cabled to a USB port (at welland, the Raspberry Pi's, through an inline OpenVizsla; see below), and the board implements a full USB 1.1 Full Speed device using the ValentyUSB soft core on the iCE40UP5K. No external USB PHY is needed: the core drives USB D+ and D- from two ordinary FPGA pins, 34 and 37 (`usb` in litex-boards' `kosagi_fomu_evt` platform, with the pull-up control on pin 35).
 
 | Signal | FPGA Pin | Description |
 |--------|----------|-------------|
@@ -142,7 +142,7 @@ Source: [kosagi_fomu_evt.py](https://github.com/litex-hub/litex-boards/blob/mast
 
 ## RGB LED
 
-The Fomu has a single RGB LED driven by the iCE40UP5K's internal LED driver IP (active-low accent LED and SB_RGBA_DRV primitive).
+The Fomu has a single RGB LED driven by the iCE40UP5K's internal LED driver IP, the `SB_RGBA_DRV` primitive (as foboot drives it: `hw/rtl/sbled.py`).
 
 | Color | FPGA Pin | Active |
 |-------|----------|--------|
@@ -176,7 +176,7 @@ Two active-low buttons:
 
 ## PMOD Connectors
 
-The EVT board has two half-PMOD connectors (4 signal pins each, active-low accent accent accent -- standard 6-pin PMOD with 4 signals + GND + VCC).
+The EVT board has two half-PMOD connectors (4 signal pins each: a standard 6-pin PMOD, with 4 signals, GND and VCC).
 
 ### PMODA_N
 
