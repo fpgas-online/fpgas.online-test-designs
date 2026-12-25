@@ -72,7 +72,8 @@ review_sections:
 - A section changed after its date keeps the old date until it is walked again. Nobody renews a date on a
   schedule.
 
-`docs/diagrams/review.py` (`sections()`) reads the key; the docs read the same form.
+`docs/diagrams/review.py` (`sections()`) reads the key, finding headings exactly as the docs' sync does (fenced
+code skipped, a heading there twice refused); the docs' sync is to read the same form.
 
 ## Processes
 

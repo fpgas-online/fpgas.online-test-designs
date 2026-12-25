@@ -66,3 +66,58 @@ def test_front_matter_must_be_closed():
 @pytest.mark.parametrize("path", sorted(p.relative_to(REPO) for p in (REPO / "docs").rglob("*.md")), ids=str)
 def test_every_page_in_the_repository_reads(path):
     review.sections((REPO / path).read_text(), str(path))
+
+
+def dated(heading="Installing"):
+    return f"---\nreview_sections:\n  {heading}:\n    date: 2026-12-25\n    record: {RECORD}\n---\n\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "words"),
+    [
+        ("````\n## Installing\n```\nstill code\n````\n", "no `## Installing`"),  # ```` is not closed by ```
+        ("```\n## Installing\n```py\nstill code\n```\n", "no `## Installing`"),  # a closing fence has nothing after it
+        ("1. step\n\n    ```\n    ## Installing\n    ```\n", "no `## Installing`"),  # an indented fence is a fence
+        ("## Installing\n\n## Installing\n", "there 2 times"),
+    ],
+)
+def test_headings_are_found_as_the_docs_find_them(body, words):
+    with pytest.raises(ValueError, match=r"p\.md") as e:
+        review.sections(dated() + body, "p.md")
+    assert words in str(e.value)
+
+
+def test_a_heading_after_a_backtick_line_that_is_no_fence_counts():
+    review.sections(dated() + "```a`b\n## Installing\n", "p.md")
+
+
+def test_two_spaces_after_the_hashes_is_not_the_heading():
+    with pytest.raises(ValueError, match="no `## Installing`"):
+        review.sections(dated() + "##  Installing\n", "p.md")
+
+
+@pytest.mark.parametrize(
+    ("front", "words"),
+    [
+        ("42\n", "not a mapping"),
+        ("2026-12-25\n", "not a mapping"),
+        ("text\n", "not a mapping"),
+        ("review_sections:\n  2026:\n    date: 2026-12-25\n", "quote 2026"),
+        ("? [a]\n: 1\n? [a]\n: 2\n", "every key is text"),
+    ],
+)
+def test_odd_front_matter_is_refused_naming_the_page(front, words):
+    with pytest.raises(ValueError, match=r"p\.md") as e:
+        review.sections(page(front), "p.md")
+    assert words in str(e.value)
+
+
+def test_windows_line_ends_are_refused():
+    with pytest.raises(ValueError, match="Windows line end"):
+        review.sections("---\r\nreview_sections: {}\r\n---\r\n", "p.md")
+
+
+def test_the_fence_reading_is_the_docs_own():
+    """The docs' in_code(), as fpgas.online-docs tools/sync_repos.py has it, on the cases its rule names."""
+    lines = ["```", "## a", "```", "```a`b", "## b", "~~~~", "~~~", "x", "~~~~", "## c"]
+    assert review.in_code(lines) == [True, True, True, False, False, True, True, True, True, False]
