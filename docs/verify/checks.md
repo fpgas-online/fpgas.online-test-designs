@@ -17,7 +17,7 @@ Checks: [Boot check](#boot-check), [Check ran](#check-ran), [`pcie-link`](#pcie-
 
 ## Boot check
 
-The check fpgas-verify runs at every boot of a Pi with an FPGA board: it finds the board, runs every check below that the board's type gets, in order, and reports one result for the boot: `pass` (every check passed), `fail` (a check failed), `error` (the check could not finish), or `missing` (it found no board). The dashboards show it as the Boot check column; a board is offered to visitors only after a `pass`. [Reading the result](reading-the-result.md) says what each result means, and [common failures](common-failures.md#common-failures) what to do about each message.
+The check fpgas-verify runs at every boot of a Pi with an FPGA board: it finds the board, runs every check below that the board's type gets, in order, and reports one result for the boot: `pass` (every check passed, and the board and its flash are the ones recorded), `changed` (a different board, or a different flash, from the recorded state), `fail` (a check failed, or the board runs a design that is not ours), `error` (the check could not finish), or `missing` (it found no board). The dashboards show it as the Boot check column. A board is offered to visitors only after a `pass`: after any other result the board is off the list, and its address says its last check did not pass, until a later check passes. [Reading the result](reading-the-result.md) says what each result means, and [common failures](common-failures.md#common-failures) what to do about each message.
 
 ## Check ran
 
