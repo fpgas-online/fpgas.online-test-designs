@@ -94,3 +94,110 @@ def read(text):
     if len(lines) < 2 or not (m := LINE.fullmatch(lines[1])):
         return None
     return m.groupdict()
+
+
+# A page's review dates for its sections, in the page's front matter (the fpgas.online docs copy some sections and
+# show each with its date; a section's own date wins over the page's):
+#
+#     ---
+#     review_sections:
+#       Installing the Acorn Packages:
+#         date: 2026-12-25
+#         record: https://github.com/fpgas-online/fpgas.online-test-designs/issues/455#issuecomment-…
+#     ---
+#
+# A key is a `## ` heading of the page, exactly as written. A section is dated only when a recorded walk or claim
+# check covered all of it, every sub-section included; one that covered part of it gives the section no date.
+SECTION_KEYS = {"date", "record"}
+
+
+# The docs' own reading of a page (fpgas.online-docs tools/sync_repos.py, in_code() and section()), copied exactly
+# so that a key this repository accepts is one the docs' sync finds: a fence closes only with its own character, at
+# least as long as it opened, with nothing after it; a backtick fence whose info string holds a backtick is no fence.
+OPENING_FENCE = re.compile(r"(`{3,}|~{3,})")
+CLOSING_FENCE = re.compile(r"(`{3,}|~{3,})\s*$")
+
+
+def in_code(lines):
+    """For each line, whether it is fenced code (its fence lines included), as the docs' sync decides it."""
+    mask, fence = [], None
+    for text in lines:
+        s = text.lstrip()
+        if fence is None:
+            m = OPENING_FENCE.match(s)
+            if m and not (m.group(1)[0] == "`" and "`" in s[len(m.group(1)) :]):
+                fence = m.group(1)
+                mask.append(True)
+                continue
+            mask.append(False)
+        else:
+            mask.append(True)
+            m = CLOSING_FENCE.match(s)
+            if m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence):
+                fence = None
+    return mask
+
+
+def heading_count(body, heading):
+    """How many lines outside fenced code are exactly `## heading` once stripped, as the docs' section() counts."""
+    lines = body.split("\n")
+    return sum(
+        1 for text, code in zip(lines, in_code(lines), strict=True) if not code and text.strip() == f"## {heading}"
+    )
+
+
+def sections(text, src):
+    """{heading: {date, record}} from the page's `review_sections`; {} if it has none. Raises ValueError, naming
+    src, on anything the docs' sync would refuse or a reader could not open."""
+    import yaml  # PyYAML comes with the build extra (litedram and others); the wiring jobs import this module
+    # without it, and never call sections()
+
+    if text.startswith("---\r\n"):
+        raise ValueError(f"{src}: starts with --- and a Windows line end: give it Unix line ends")
+    if not text.startswith("---\n"):
+        return {}
+    end = text.find("\n---\n", 3)
+    if end < 0:
+        raise ValueError(f"{src}: front matter with no closing ---")
+    front, body = text[4 : end + 1], text[end + 5 :]
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    def mapping(loader, node):
+        keys = [loader.construct_object(k) for k, _ in node.value]
+        if not all(isinstance(k, str) for k in keys):
+            odd = [repr(k) for k in keys if not isinstance(k, str)]
+            raise ValueError(f"{src}: every key is text; quote {', '.join(odd)}")
+        twice = sorted({k for k in keys if keys.count(k) > 1})
+        if twice:
+            raise ValueError(f"{src}: {', '.join(twice)} given twice")
+        return loader.construct_mapping(node)
+
+    Loader.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, mapping)
+    try:
+        data = yaml.load(front, Loader=Loader) or {}  # a SafeLoader subclass
+    except yaml.YAMLError as e:
+        raise ValueError(f"{src}: front matter is not YAML: {e}") from None
+    if not isinstance(data, dict):
+        raise ValueError(f"{src}: the front matter is not a mapping of keys, but {data!r}")
+    if set(data) - {"review_sections"}:
+        raise ValueError(f"{src}: the front matter holds only review_sections, not {sorted(data)}")
+    given = data.get("review_sections", {})
+    if not isinstance(given, dict):
+        raise ValueError(f"{src}: review_sections is a mapping of `## ` headings, not {given!r}")
+    errors = []
+    for heading, entry in given.items():
+        if (n := heading_count(body, heading)) != 1:
+            errors.append(f"no `## {heading}` heading on the page" if n == 0 else f"`## {heading}` is there {n} times")
+            continue
+        if not isinstance(entry, dict) or set(entry) != SECTION_KEYS:
+            errors.append(f"{heading}: give exactly a date and a record, not {entry!r}")
+            continue
+        if e := date_error(entry["date"]):
+            errors.append(f"{heading}: date {e}")
+        if e := record_error(entry["record"]):
+            errors.append(f"{heading}: record {e}")
+    if errors:
+        raise ValueError(f"{src}: review_sections: " + "; ".join(errors))
+    return given
