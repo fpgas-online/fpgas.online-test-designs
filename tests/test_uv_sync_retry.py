@@ -115,9 +115,7 @@ def test_a_real_git_fetch_that_stalls_fails_fast_and_is_retried(tmp_path):
     """The real mechanism: git (as uv runs it) gives up a stalled transfer on its own, with the message matched."""
     server = _StallingServer()
     try:
-        proc, calls, took = _run(
-            tmp_path, ["git", "ok"], env={"GIT_HTTP_LOW_SPEED_TIME": "3"}, url=server.url
-        )
+        proc, calls, took = _run(tmp_path, ["git", "ok"], env={"GIT_HTTP_LOW_SPEED_TIME": "3"}, url=server.url)
     finally:
         server.close()
     assert proc.returncode == 0, proc.stdout + proc.stderr
