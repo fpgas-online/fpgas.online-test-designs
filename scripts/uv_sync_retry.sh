@@ -8,8 +8,10 @@
 # limit, which failed that night's publish. git has no limit of its own on a fetch that makes no progress:
 # GIT_HTTP_LOW_SPEED_LIMIT and GIT_HTTP_LOW_SPEED_TIME (git-config http.lowSpeedLimit and http.lowSpeedTime)
 # make git give up a transfer that has moved less than 1000 bytes/s for 60 s. curl then reports error 28,
-# "Operation too slow" (or "Operation timed out" / "Connection timed out", the same error), and only that is
-# retried. Anything else that fails, or a second stall, fails the step as before, with both logs kept.
+# "Operation too slow" (or "Operation timed out", the same error), and only that is retried. This covers the
+# submodule fetches too: uv runs `git submodule update` with the same environment, and git itself tries a failed
+# submodule clone once more, so a stalled submodule costs about 2 minutes per attempt. Anything else that fails,
+# or a second stall, fails the step as before, with both logs kept and uv's own exit status.
 set -euo pipefail
 
 export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1000}"
@@ -18,13 +20,22 @@ export GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-60}"
 log="$(mktemp)"
 trap 'rm -f "$log"' EXIT
 
-if uv sync "$@" 2>&1 | tee "$log"; then
+status=0
+uv sync "$@" 2>&1 | tee "$log" || {
+  codes=("${PIPESTATUS[@]}")
+  status="${codes[0]}"
+  if [ "$status" -eq 0 ]; then
+    echo "uv_sync_retry.sh: uv sync succeeded, but writing its log failed (tee exit status ${codes[1]})" >&2
+    exit "${codes[1]}"
+  fi
+}
+if [ "$status" -eq 0 ]; then
   exit 0
 fi
 
-if ! grep -q -E 'Operation too slow|Operation timed out|Connection timed out' "$log"; then
-  echo "uv_sync_retry.sh: uv sync failed, and not on a stalled git fetch: not retrying (issue #465)" >&2
-  exit 1
+if ! grep -q -E 'Operation too slow|Operation timed out' "$log"; then
+  echo "uv_sync_retry.sh: uv sync failed (exit status $status), and not on a stalled git fetch: not retrying (issue #465)" >&2
+  exit "$status"
 fi
 
 echo "::warning title=uv sync retried (issue #465)::the first uv sync failed on a stalled git fetch (its log is above); running it once more"

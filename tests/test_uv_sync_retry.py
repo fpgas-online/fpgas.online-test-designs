@@ -26,6 +26,8 @@ case "$(sed -n "${n}p" "$FAKE_UV_OUTCOMES")" in
   stall) echo "error: Git operation failed"; echo "  stderr: fatal: unable to access 'https://github.com/x.git/': \
 Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds" >&2; exit 2 ;;
   other) echo "error: Failed to build \\`litex\\`" >&2; exit 2 ;;
+  connect) echo "fatal: unable to access 'https://github.com/x.git/': Failed to connect to github.com port 443 \
+after 133000 ms: Connection timed out" >&2; exit 2 ;;
   git) git ls-remote "$FAKE_UV_URL" >&2; exit $? ;;
   *) echo "fake uv: no outcome for call $n" >&2; exit 99 ;;
 esac
@@ -79,11 +81,19 @@ def test_a_second_stall_fails_the_step(tmp_path):
 
 
 @pytest.mark.parametrize("outcomes", [["other"], ["other", "ok"]])
-def test_any_other_failure_is_not_retried(tmp_path, outcomes):
+def test_any_other_failure_is_not_retried_and_keeps_uvs_exit_status(tmp_path, outcomes):
     proc, calls, _ = _run(tmp_path, outcomes)
-    assert proc.returncode != 0
+    assert proc.returncode == 2  # the fake uv's own exit status, passed on
     assert len(calls) == 1
     assert "not on a stalled git fetch: not retrying" in proc.stderr
+
+
+def test_a_connect_failure_is_not_taken_for_a_stall(tmp_path):
+    """curl error 7 ("Failed to connect ... Connection timed out") is not a stalled transfer, and uv's own downloads
+    can print "Connection timed out" too: neither is retried."""
+    proc, calls, _ = _run(tmp_path, ["connect", "ok"])
+    assert proc.returncode == 2
+    assert len(calls) == 1
 
 
 class _StallingServer:
