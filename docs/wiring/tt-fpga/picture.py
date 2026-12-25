@@ -161,7 +161,7 @@ def draw(w, name):
 
     sh.rect(left, board_top, right - left, board_bottom - board_top, fill=BOARD_FILL, stroke=INK, sw=2, rx=10)
     sh.text(left + 16, board_top + 28, "Tiny Tapeout demo board", 17, "bold")
-    sh.text(left + 16, board_top + 50, "with the FPGA breakout in its chip socket", SMALLEST)
+    sh.text(left + 16, board_top + 50, "with the FPGA breakout on its DF12 connectors", SMALLEST)
     sh.rect(left, hat_top, right - left, hat_bottom - hat_top, fill=BOARD_FILL, stroke=INK, sw=2, rx=10)
     sh.text(left + 16, hat_bottom - 16, f"{w.board['hat']}, on the Raspberry Pi's 40-pin header", 17, "bold")
 

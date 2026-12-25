@@ -31,8 +31,8 @@ BANNER = banner("tt-fpga")
 W = wiring.WIRING
 
 LEAD = (
-    "For the person at the bench with a Tiny Tapeout demo board that has the FPGA breakout in its chip "
-    f"socket, joined to a {W.board['host']}."
+    "For the person at the bench with a Tiny Tapeout demo board that has the FPGA breakout on its DF12 "
+    f"connectors, joined to a {W.board['host']}."
 )
 # The standing rule, printed wherever a page mentions loading the FPGA: first the rule, as a rule, then
 # the fact this repository can stand behind (tests/test_tt_host_scripts.py holds what its scripts send).

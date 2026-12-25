@@ -121,7 +121,7 @@ The TT FPGA Demo Board consists of two PCBs:
 
 1. **TinyTapeout Demo PCB** (bottom): Contains the RP2350 microcontroller, USB-C connector, 7-segment display, DIP switches, and PMOD headers. This PCB is designed to interface with TinyTapeout ASICs but also accepts the FPGA breakout board.
 
-2. **FPGA Breakout Board** (top): Contains the iCE40UP5K FPGA; it has no SPI flash. It plugs into the demo PCB's chip socket, presenting the same interface as a TinyTapeout ASIC.
+2. **FPGA Breakout Board** (top): Contains the iCE40UP5K FPGA; it has no SPI flash. The demo PCB takes its breakout boards on Hirose DF12 connectors ([tt-demo-pcb README](https://github.com/TinyTapeout/tt-demo-pcb/blob/babd08059a396bb3377964a8e3c0ede340119516/README.md#removing-the-asic-breakout-board)). The FPGA breakout has the two DF12 sockets for them, a 50-pin and a 60-pin, whose pins carry the Tiny Tapeout signals `ui_in`, `uo_out`, `uio`, the clock and the reset ([its board file](https://github.com/TinyTapeout/breakout-pcb/blob/6e3725f7fc5707d0cbe7632c39b867da740d10d7/ASIC-simulator/ttdbv3-fpga-ICE40UP5k/ttdbv3-fpga-ICE40UP5k.kicad_pcb)); [`fabricfox.pcf`](https://github.com/TinyTapeout/breakout-pcb/blob/6e3725f7fc5707d0cbe7632c39b867da740d10d7/ASIC-simulator/ttdbv3-fpga-ICE40UP5k/fabricfox.pcf) maps those signals to the FPGA's pins.
 
 ```
 ┌──────────────────────────────┐
@@ -129,7 +129,7 @@ The TT FPGA Demo Board consists of two PCBs:
 │    (iCE40UP5K)               │
 │                              │
 │    ┌────────────────────┐    │
-│    │  Pin headers down  │    │
+│    │  DF12 sockets down │    │
 │    └────────────────────┘    │
 └──────────────┬───────────────┘
                │ (plugs into)
@@ -150,11 +150,12 @@ The FPGA implements a TinyTapeout-compatible interface with the following signal
 | `ui_in[7:0]` | 8 bits | Input | User inputs (directly from DIP switches or RP2350) |
 | `uo_out[7:0]` | 8 bits | Output | User outputs (directly to 7-segment display or RP2350) |
 | `uio[7:0]` | 8 bits | Bidirectional | User bidirectional I/O |
-| `ena` | 1 bit | Input | Enable signal |
 | `clk` | 1 bit | Input | Clock |
 | `rst_n` | 1 bit | Input | Active-low reset |
 
-Source: [TinyTapeout PCB Specs](https://tinytapeout.com/specs/pcb/)
+A Tiny Tapeout design also has an `ena` input, which goes high when the design is enabled. The FPGA breakout has no pin for it: [`fabricfox.pcf`](https://github.com/TinyTapeout/breakout-pcb/blob/6e3725f7fc5707d0cbe7632c39b867da740d10d7/ASIC-simulator/ttdbv3-fpga-ICE40UP5k/fabricfox.pcf) maps only `clk`, `intclk`, `rst_n`, `rgb`, `ui_in`, `uio` and `uo_out`.
+
+Sources: the ports of a Tiny Tapeout design ([Tiny Tapeout: important HDL rules](https://tinytapeout.com/hdl/important/)), the DIP switches, 7-segment display and RP2 that drive and read them ([tt-demo-pcb README](https://github.com/TinyTapeout/tt-demo-pcb/blob/babd08059a396bb3377964a8e3c0ede340119516/README.md)), and the breakout's pin map ([`fabricfox.pcf`](https://github.com/TinyTapeout/breakout-pcb/blob/6e3725f7fc5707d0cbe7632c39b867da740d10d7/ASIC-simulator/ttdbv3-fpga-ICE40UP5k/fabricfox.pcf)).
 
 ## Serial Interface
 
