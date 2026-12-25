@@ -40,6 +40,29 @@ same byte for byte on every machine. `gen.py --search` tries every header
 placement again (a few minutes) and reports the one with the fewest wire
 crossings; the placements in use are `NUDGE` in `gen.py`.
 
+## The review line of each fragment
+
+The line after each generated Markdown fragment's banner says whether a recorded run on hardware stands
+behind the pin data it prints:
+
+```
+<!-- fpgas-review: reviewed=2026-12-21 covers="pi5:P1 pi5:P2" -->
+<!-- fpgas-review: reviewed=none why="a procedure that waits for its bench run (test-designs issue 218)" -->
+```
+
+The fpgas.online docs read it (`LINE` in `docs/diagrams/review.py` is its grammar). It comes from the
+`[[carriers.<carrier>.reviewed]]` and `[[carriers.<carrier>.not_reviewed]]` entries in `wiring.toml`, and
+`review_marks.py` decides it fragment by fragment. A review is one recorded run, on hardware, of a check that
+passed, with the card and host by their labels, the site in words, and a record that is a file of this
+repository or a GitHub page of ours. Its scope is `wires` when the check carried every signal wire of that
+connector through the GPIOs `wiring.toml` names, `gpio` when it showed only the GPIO numbers. A pin table is
+dated when every connector it prints has a `wires` review; anything a review does not cover (grounds, the
+cut-back VCC, a statement `[[sources]]` says nobody has verified, a procedure) gives `none` and its why.
+
+To renew a date, add or change a `reviewed` entry for a new run, with its record, and run `gen.py`. Nothing
+renews a date on a schedule: a date nobody ran again stays old. A new kind of fragment stops `gen.py` until
+`review_marks.py` classifies it.
+
 ## The SVGs load nothing
 
 Text is drawn as glyph outlines and each photo as horizontal runs of colour,

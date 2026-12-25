@@ -52,6 +52,11 @@ modules have the same names as the Acorn generator's (`wiring`, `tables`), so on
   date, its place and the record it was carried from. Nothing is measured by being written here: add an entry
   only for a measurement that was made, with the record that shows it.
 - A fact nobody has checked says so, in `[sources]`, in those words.
+- A measurement's `dates` (and `[uart].checked`'s `date`) are TOML dates, unquoted, and its `links` are its
+  records: each a file of this repository or a GitHub page of ours (`docs/diagrams/review.py` checks them).
+- The line after each generated fragment's banner is its review line (see the Acorn wiring README, "The review
+  line of each fragment"). `review_marks.py` dates a pin table only when a measurement covers every wire it
+  prints and it prints nothing nobody has verified on a board; otherwise the line says why not.
 - The picture is a diagram. What is printed beside each connector, and where pin 1 is, is known only from the
   two makers' documents (`[[facts]]` in `wiring.toml`, each with its source), not from a board of ours; the
   pages say so rather than guess. The gold square is pin NUMBER 1 of the
