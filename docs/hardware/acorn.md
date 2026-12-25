@@ -106,8 +106,9 @@ sudo fpgas-acorn-debug identify     # the running build and the flash's part, JE
 | Power            | Via M.2 / mPCIe slot (3.3V)      |
 | Process          | 28 nm HPL                        |
 
-Sources: the device, the package and PCIe Gen2 x4 from LiteX's [sqrl_acorn.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/sqrl_acorn.py)
-(`xc7a200t-fbg484-3` for the CLE-215+); the DDR3 parts from
+Sources: the device, the package and the PCIe x4 lanes (`pcie_x4`) from LiteX's [sqrl_acorn.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/sqrl_acorn.py)
+(`xc7a200t-fbg484-3` for the CLE-215+), and Gen2 (5.0 GT/s) from litepcie's `S7PCIEPHY`, which LiteX's target
+uses; the DDR3 parts from
 [`acorn_pcie_soc.py`](../../designs/acorn-pcie/gateware/acorn_pcie_soc.py); the flash part from the Acorn's
 SPI flash design ([`spiflash_soc_acorn.py`](../../designs/spi-flash-id/gateware/spiflash_soc_acorn.py)) and the JEDEC
 ID the check reads from it (`0102194d0180`, `tests/test_identity.py`); the M.2 form factor from
