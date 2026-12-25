@@ -171,16 +171,22 @@ The Arty A7 has four 12-pin PMOD connectors (JA through JD). Each connector prov
 
 ### PMOD Pin Numbering
 
-Standard 12-pin PMOD connector layout:
+Pins 1-4 are the top row's signals and pins 7-10 the bottom row's; pins 5 and 11 are GND, and 6 and 12 are VCC.
+LiteX numbers the eight signals 0-7, where 0-3 are the top row and 4-7 the bottom row. Seen from the front, pin 1 is
+at the right and VCC at the left, as Figure 16 of the Arty A7 reference manual draws it; pin 7 is below pin 1.
 
-```
+```text
+A socket seen from the front, with the board below:
            ┌─────────────────────────────────────┐
-Top row:   │ Pin1  Pin2  Pin3  Pin4  GND   VCC   │
-Bottom row:│ Pin5  Pin6  Pin7  Pin8  GND   VCC   │
+Top row:   │ VCC6  GND5  Pin4  Pin3  Pin2  Pin1  │
+Bottom row:│ VCC12 GND11 Pin10 Pin9  Pin8  Pin7  │
            └─────────────────────────────────────┘
 ```
 
-Pins 1-4 are the top row, pins 5-8 are the bottom row (numbered 0-7 in LiteX, where 0-3 = top, 4-7 = bottom).
+**Correction, 25 Dec 2026:** until then this diagram showed pins 5 to 8 as the bottom row's signals, with GND and VCC
+beside them. That was wrong: pins 5 and 6 are GND and VCC, and the bottom row's signals are pins 7 to 10, as the
+table below has always said. `tests/test_arty_pmod_page.py` now holds the diagram to the table and to the wiring
+the pin-ID test checks.
 
 ### PMOD FPGA Pin Assignments
 
@@ -271,9 +277,8 @@ sudo openFPGALoader -c digilent --read-dna      # the die's Device DNA
 
 The Digilent serial (`210319…`, from the FT2232's iSerialNumber and on the
 sticker) identifies the *board*; the DNA identifies the *die*; the idcode
-says which die it is. The rpi-hdcp-output repository's
-`tools/read_arty_identity.py` reads all four in one pass, and its
-`tools/hardware_identity.py` records the result per serial.
+says which die it is. The three commands above, with the flash read, are the whole reading: run them one after
+the other and keep their output with the board's serial.
 
 ## LiteX Integration
 
