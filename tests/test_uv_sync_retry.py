@@ -1,0 +1,136 @@
+"""scripts/uv_sync_retry.sh: a stalled git fetch fails fast and is retried once; nothing else is (issue #465)."""
+
+import os
+import pathlib
+import re
+import shutil
+import socket
+import subprocess
+import threading
+import time
+
+import pytest
+
+REPO = pathlib.Path(__file__).resolve().parents[1]
+SCRIPT = REPO / "scripts" / "uv_sync_retry.sh"
+WORKFLOWS = REPO / ".github" / "workflows"
+
+# A fake `uv`: each call takes the next outcome from $FAKE_UV_OUTCOMES (one per line) and logs its arguments and
+# the low-speed settings it was given. "git" runs a real `git ls-remote` against $FAKE_UV_URL, as uv's own
+# `git fetch` would, so the settings must reach a grandchild of the script.
+FAKE_UV = """#!/usr/bin/env bash
+n=$(( $(wc -l < "$FAKE_UV_CALLS") + 1 ))
+echo "$* limit=$GIT_HTTP_LOW_SPEED_LIMIT time=$GIT_HTTP_LOW_SPEED_TIME" >> "$FAKE_UV_CALLS"
+case "$(sed -n "${n}p" "$FAKE_UV_OUTCOMES")" in
+  ok) echo "Resolved 36 packages"; exit 0 ;;
+  stall) echo "error: Git operation failed"; echo "  stderr: fatal: unable to access 'https://github.com/x.git/': \
+Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds" >&2; exit 2 ;;
+  other) echo "error: Failed to build \\`litex\\`" >&2; exit 2 ;;
+  git) git ls-remote "$FAKE_UV_URL" >&2; exit $? ;;
+  *) echo "fake uv: no outcome for call $n" >&2; exit 99 ;;
+esac
+"""
+
+
+def _run(tmp_path, outcomes, env=None, url=""):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    uv = bin_dir / "uv"
+    uv.write_text(FAKE_UV)
+    uv.chmod(0o755)
+    calls = tmp_path / "calls"
+    calls.write_text("")
+    (tmp_path / "outcomes").write_text("\n".join(outcomes) + "\n")
+    full_env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_HTTP_LOW_SPEED")}
+    full_env.update(
+        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        FAKE_UV_CALLS=str(calls),
+        FAKE_UV_OUTCOMES=str(tmp_path / "outcomes"),
+        FAKE_UV_URL=url,
+        GIT_TERMINAL_PROMPT="0",
+        **(env or {}),
+    )
+    started = time.monotonic()
+    proc = subprocess.run(
+        ["bash", str(SCRIPT), "--extra", "build"], env=full_env, capture_output=True, text=True, timeout=120
+    )
+    return proc, calls.read_text().splitlines(), time.monotonic() - started
+
+
+def test_a_good_sync_runs_once_with_the_low_speed_limit_set(tmp_path):
+    proc, calls, _ = _run(tmp_path, ["ok"])
+    assert proc.returncode == 0, proc.stderr
+    assert calls == ["sync --extra build limit=1000 time=60"]
+    assert "::warning" not in proc.stdout
+
+
+def test_a_stalled_fetch_is_retried_once_and_the_first_log_is_kept(tmp_path):
+    proc, calls, _ = _run(tmp_path, ["stall", "ok"])
+    assert proc.returncode == 0, proc.stderr
+    assert calls == ["sync --extra build limit=1000 time=60"] * 2
+    assert "Operation too slow" in proc.stdout  # the first attempt's error stays in the log
+    assert "::warning title=uv sync retried (issue #465)::" in proc.stdout
+
+
+def test_a_second_stall_fails_the_step(tmp_path):
+    proc, calls, _ = _run(tmp_path, ["stall", "stall"])
+    assert proc.returncode != 0
+    assert len(calls) == 2
+
+
+@pytest.mark.parametrize("outcomes", [["other"], ["other", "ok"]])
+def test_any_other_failure_is_not_retried(tmp_path, outcomes):
+    proc, calls, _ = _run(tmp_path, outcomes)
+    assert proc.returncode != 0
+    assert len(calls) == 1
+    assert "not on a stalled git fetch: not retrying" in proc.stderr
+
+
+class _StallingServer:
+    """Accepts each connection, reads the request, and then sends nothing: a fetch that makes no progress."""
+
+    def __init__(self):
+        self.sock = socket.create_server(("127.0.0.1", 0))
+        self.url = f"http://127.0.0.1:{self.sock.getsockname()[1]}/litex-hub/pythondata-software-picolibc.git"
+        self.held = []
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            conn.recv(65536)
+            self.held.append(conn)
+
+    def close(self):
+        for conn in self.held:
+            conn.close()
+        self.sock.close()
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="needs the git command line")
+def test_a_real_git_fetch_that_stalls_fails_fast_and_is_retried(tmp_path):
+    """The real mechanism: git (as uv runs it) gives up a stalled transfer on its own, with the message matched."""
+    server = _StallingServer()
+    try:
+        proc, calls, took = _run(
+            tmp_path, ["git", "ok"], env={"GIT_HTTP_LOW_SPEED_TIME": "3"}, url=server.url
+        )
+    finally:
+        server.close()
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert calls == ["sync --extra build limit=1000 time=3", "sync --extra build limit=1000 time=3"]
+    assert re.search(r"Operation too slow|Operation timed out|Connection timed out", proc.stdout)
+    assert took < 30  # git gave up after about 3 s, not the step's 15 minutes
+
+
+def test_every_workflow_installs_through_the_retry_except_the_driver_packages():
+    """acorn-litepcie.yml is one of the driver's VERSION_INPUTS: changing it would move the driver version."""
+    bare = {}
+    for wf in sorted(WORKFLOWS.glob("*.yml")):
+        for n, line in enumerate(wf.read_text().splitlines(), 1):
+            if re.search(r"(^|[\s:])uv sync\b", line) and "uv_sync_retry.sh" not in line:
+                bare.setdefault(wf.name, []).append(n)
+    assert set(bare) == {"acorn-litepcie.yml"}, bare
