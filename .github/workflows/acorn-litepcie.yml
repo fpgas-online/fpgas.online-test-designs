@@ -51,14 +51,16 @@ on:
         type: boolean
         default: false
 
-# A new push to a pull request cancels that pull request's older, now stale, run.
-# Anything else (main, schedule, workflow_dispatch) is grouped by commit, so runs of different commits never
-# wait for or cancel each other. Two runs of the same commit (a push, then the daily run) share a group and the
-# newer cancels the older: harmless, since the newer builds whatever the older had not published yet, and
-# publishing only adds missing files.
+# Issue 462: a run on main publishes, so runs on main queue in one group per workflow and never overlap; GitHub
+# keeps every waiting run (queue: max) and none is cancelled. A pull request, or a run off main, keeps its own group
+# and a newer push cancels it. The block was proven on GitHub by a probe in PR 466: three runs, in order, none
+# cancelled. (`queue: max` cannot go with cancel-in-progress true, so both follow the same condition.)
+# A push and the daily run of the same commit now queue too, rather than the newer cancelling the older; the later
+# one finds the earlier one's files published and adds only what is missing.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: true
+  group: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && format('{0}-main', github.workflow) || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.sha) }}
+  cancel-in-progress: ${{ !(github.event_name != 'pull_request' && github.ref == 'refs/heads/main') }}
+  queue: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'max' || 'single' }}
 
 permissions:
   contents: read
