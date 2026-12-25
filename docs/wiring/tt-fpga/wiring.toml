@@ -94,12 +94,13 @@ output = "JC"
 # ---------------------------------------------------------------------------------------------------
 # The serial port of a design, on two of the signals above (Tiny Tapeout's first UART convention).
 #   mcu_uart: the RP2350 UART that our bridge puts on the same two signals.
-#   checked: what has been run on it, carried from the record it names. The date is printed under the
-#   serial port's table; where it was run is printed once, in the sources list.
+#   checked: what has been run on it, carried from the record it names. The date (a TOML date, unquoted) is printed
+#   under the serial port's table; where it was run is printed once, in the sources list. links: the records, each
+#   a file of this repository or a GitHub page of ours (docs/diagrams/review.py checks them).
 [uart]
 baud = 115200
 mcu_uart = 1
-checked = { date = "2 October 2026", where = "the three Tiny Tapeout FPGA boards seen at welland's sw2 p33, p35 and p36 that day (the results in `docs/verify/current-results.md`)" }
+checked = { date = 2026-10-02, links = ["docs/verify/current-results.md"], where = "the three Tiny Tapeout FPGA boards seen at welland's sw2 p33, p35 and p36 that day (the results in `docs/verify/current-results.md`)" }
 rx = { group = "ui_in", bit = 3, what = "serial data into the design (its RX)" }
 tx = { group = "uo_out", bit = 4, what = "serial data out of the design (its TX)" }
 
@@ -191,15 +192,20 @@ what = "blue of the three-colour LED: low lights it"
 # What has been measured, and where. Nothing here is invented: each entry is carried from a record in
 # this repository, named in `record`. A wire that no entry covers is printed as "from the design".
 #   wires = "own": the wires whose Raspberry Pi GPIO no other wire ends on.
-#   dates: the days it was made; printed under every table that has a measured wire, with a pointer to the
-#   sources list.
+#   dates: the days it was made (TOML dates, unquoted); printed under every table that has a measured wire, with a
+#   pointer to the sources list. links: the records `record` names, each a file of this repository or a GitHub
+#   page of ours (docs/diagrams/review.py checks them).
 #   how, when, where, also, record: printed once, in the sources list. `when` says who or what measured on
 #   each of `dates`, in their order ({0}, {1}).
 # ---------------------------------------------------------------------------------------------------
 [[measurements]]
 wires = "own"
 how = "read with the pin identification design (each FPGA pin sends its own pin number, and the Raspberry Pi reads which number arrives on which GPIO)"
-dates = ["29 September 2026", "4 October 2026"]
+dates = [2026-09-29, 2026-10-04]
+links = [
+  "https://github.com/fpgas-online/fpgas.online-test-designs/blob/ef38e22155c0287878a2c66eb234863aa99b0185/docs/hardware/tt-fpga-pin-mapping.md",
+  "https://github.com/fpgas-online/fpgas.online-test-designs/blob/8987ede5d635628408df1e640b476fc02fc221a0/designs/pmod-pin-id/host/test_identify_pmod_pins.py",
+]
 when = "on {0}, and again by the boot check (`fpgas-verify`) on {1}"
 where = "on the three Tiny Tapeout FPGA boards seen at welland's sw2 p33, p35 and p36 on those days; the host at sw2 p34 was not powered either time"
 also = "On 3 September 2026 those three ports had the demo boards whose microcontrollers have the USB serial numbers `4df39a7a6856f86f`, `8c46329b33590ecb` and `a2961e5cac65b25f` (`docs/hardware/site-welland.md`); whether the same boards were there on the days of the measurement is not recorded"
