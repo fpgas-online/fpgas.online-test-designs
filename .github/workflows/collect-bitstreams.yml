@@ -15,8 +15,8 @@ on:
   workflow_dispatch:
 
 # Issue 462: a run on main publishes, so runs on main queue in one group per workflow and never overlap; GitHub
-# keeps every waiting run (queue: max) and none is cancelled. A pull request, or a run off main, keeps its own group
-# and a newer push cancels it. The block was proven on GitHub by a probe in PR 466: three runs, in order, none
+# keeps every waiting run (queue: max) and none is cancelled. A pull request keeps its own group, and a newer push to
+# it cancels the older run; a run off main is grouped by commit, as before. The block was proven on GitHub by a probe in PR 466: three runs, in order, none
 # cancelled. (`queue: max` cannot go with cancel-in-progress true, so both follow the same condition.)
 concurrency:
   group: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && format('{0}-main', github.workflow) || format('{0}-{1}', github.workflow, github.event.pull_request.number || github.sha) }}
