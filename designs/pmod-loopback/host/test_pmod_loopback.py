@@ -48,10 +48,13 @@ BOARD_CONFIGS = {
         "width": 1,
     },
     "fomu": {
-        # Empirically confirmed: Fomu EVT on pi17/pi21 test jig.
-        # Only 1 of the 4 loopback pairs connects to RPi GPIO.
-        "drive_pins": [27],  # RPi GPIO27 -> Fomu pmoda_n input
-        "read_pins": [9],  # Fomu pmodb_n output -> RPi GPIO9
+        # NOT a loopback, and this test cannot pass on the Fomu EVT (fpgas.online-test-designs issue 202). In March
+        # 2026 these two pins were recorded as "empirically confirmed", but on the EVT's Pi header GPIO27 is CRESET
+        # (the iCE40's reset input) and GPIO9 is the flash's SPI MISO, so no iCE40 user I/O joins them; and on the
+        # EVT2 board pmodb_n goes to the captouch pads, not to a PMOD socket. Kept only until issue 202 settles
+        # what --board fomu should do.
+        "drive_pins": [27],  # RPi GPIO27: CRESET on the EVT, not pmoda_n
+        "read_pins": [9],  # RPi GPIO9: the flash's SPI MISO on the EVT, not pmodb_n
         "width": 1,
     },
     "tt": {
