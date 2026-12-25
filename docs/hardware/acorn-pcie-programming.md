@@ -80,7 +80,7 @@ The `pmod-pin-id` build in that release has no working clock: it configures
 but never toggles a pin. Rebuild *that one design* with Vivado from this
 repository.
 
-**Flash-via-JTAG (`--write-flash`) does not work** with openFPGALoader on the Acorn. JTAG can only load bitstreams to volatile SRAM. This has important implications for the recovery strategy.
+**Flash over JTAG (`--write-flash`) has worked once, on a CLE-101.** On 14 October 2026 openFPGALoader wrote both flash slots of acorn-hawthorn (CLE-101) over the GPIO JTAG wiring, through its JTAG-to-flash bridge loaded into the FPGA's RAM, and both read back identical to their files ([test-designs issue 206](https://github.com/fpgas-online/fpgas.online-test-designs/issues/206#issuecomment-7642937181)). It has not been tried on a CLE-215 or CLE-215+, so the recovery below does not rely on it.
 
 ### Sqrl's factory firmware
 
@@ -237,7 +237,7 @@ If the operational bitstream at 0x400000 is corrupted or fails to configure:
 
 ### SRAM Bootstrap Recovery — Golden Bitstream Bad
 
-If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Since flash-via-JTAG does not work, recovery uses a **two-stage SRAM bootstrap**:
+If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on boot and `litepcie_util` cannot be used. Flash over JTAG is proven only on a CLE-101 (above), so recovery uses a **two-stage SRAM bootstrap**:
 
 1. **Load a PCIe-capable bitstream to SRAM via JTAG** (volatile — lost on power cycle):
    ```bash
