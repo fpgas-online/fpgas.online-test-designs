@@ -25,6 +25,15 @@ case "$(sed -n "${n}p" "$FAKE_UV_OUTCOMES")" in
   ok) echo "Resolved 36 packages"; exit 0 ;;
   stall) echo "error: Git operation failed"; echo "  stderr: fatal: unable to access 'https://github.com/x.git/': \
 Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds" >&2; exit 2 ;;
+  wrapped) printf '%s\n' "  ╰─▶ process didn't exit successfully: \\`/usr/bin/git fetch\\` (exit status: 128)" \
+      "      --- stderr" \
+      "      fatal: unable to access 'http://127.0.0.1:8765/stallpkg.git/': Operation" \
+      "      too slow. Less than 1000 bytes/sec transferred the last 5 seconds" >&2; exit 1 ;;
+  wrapped_box) printf '%s\n' "  ├─▶ fatal: unable to access 'https://github.com/m-labs/migen.git/': Operation" \
+      "  │   timed out after 60000 milliseconds" >&2; exit 1 ;;
+  eperm) printf '%s\n' "  ╰─▶ failed to create directory \\`/home/runner/.cache/uv/git-v0\\`: Operation" \
+      "      not permitted (os error 1)" >&2; exit 2 ;;
+  slowish) printf '%s\n' "  ╰─▶ Operation" "      too slowly completed: a build backend took 900 s" >&2; exit 2 ;;
   other) echo "error: Failed to build \\`litex\\`" >&2; exit 2 ;;
   connect) echo "fatal: unable to access 'https://github.com/x.git/': Failed to connect to github.com port 443 \
 after 133000 ms: Connection timed out" >&2; exit 2 ;;
@@ -74,13 +83,25 @@ def test_a_stalled_fetch_is_retried_once_and_the_first_log_is_kept(tmp_path):
     assert "::warning title=uv sync retried (issue #465)::" in proc.stdout
 
 
+@pytest.mark.parametrize("outcome", ["wrapped", "wrapped_box"])
+def test_a_stall_message_that_uv_wrapped_across_lines_is_still_a_stall(tmp_path, outcome):
+    """uv wraps its error report at 80 columns, so whether "Operation too slow" stays on one line depends on the
+    length of the URL before it. These lines are as uv 0.12.10 printed them for a 39-character URL."""
+    proc, calls, _ = _run(tmp_path, [outcome, "ok"])
+    assert proc.returncode == 0, proc.stderr
+    assert len(calls) == 2
+    assert "uv sync retried (issue #465)" in proc.stdout
+
+
 def test_a_second_stall_fails_the_step(tmp_path):
     proc, calls, _ = _run(tmp_path, ["stall", "stall"])
     assert proc.returncode != 0
     assert len(calls) == 2
 
 
-@pytest.mark.parametrize("outcomes", [["other"], ["other", "ok"]])
+# "eperm" and "slowish" contain "Operation" wrapped the same way, followed by other words: the match is curl's
+# error 28 texts only ("Operation too slow", "Operation timed out"), whole words, not a prefix of them.
+@pytest.mark.parametrize("outcomes", [["other"], ["other", "ok"], ["eperm", "ok"], ["slowish", "ok"]])
 def test_any_other_failure_is_not_retried_and_keeps_uvs_exit_status(tmp_path, outcomes):
     proc, calls, _ = _run(tmp_path, outcomes)
     assert proc.returncode == 2  # the fake uv's own exit status, passed on
