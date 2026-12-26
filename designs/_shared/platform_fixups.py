@@ -10,6 +10,24 @@ from pathlib import Path
 
 from litex.build.generic_platform import IOStandard, Subsignal
 
+# LiteX's openXC7 flow stops with exit(1) when CHIPDB is unset or empty (litex/build/xilinx/yosys_nextpnr.py), and
+# it reads CHIPDB after changing into the build directory, so the path must be absolute. Every openXC7 script here
+# imports this module, so this is where the default is given: the git-ignored chipdb/ at the repository's top
+# (.gitignore: /chipdb/), the directory CI uses (${{ github.workspace }}/chipdb). A CHIPDB already set is left as it
+# is, and so is its directory. LiteX writes each FPGA part's database there on first use.
+DEFAULT_CHIPDB = Path(__file__).resolve().parents[2] / "chipdb"
+
+
+def default_chipdb(environ=os.environ, default=DEFAULT_CHIPDB):
+    """Set CHIPDB to `default`, and create that directory, when CHIPDB is unset or empty; return CHIPDB."""
+    if not environ.get("CHIPDB"):
+        Path(default).mkdir(parents=True, exist_ok=True)
+        environ["CHIPDB"] = str(default)
+    return environ["CHIPDB"]
+
+
+default_chipdb()
+
 # nextpnr-xilinx (openXC7 0.8.2, and its master as of 2026-09) only knows SSTL12/SSTL135/SSTL15.
 # For any other SSTL name it writes no input-buffer, drive or VREF bits, so an input in, say,
 # SSTL15_R has no receiver: the NeTV2's DDR3 data pins read back nothing at any IDELAY tap.

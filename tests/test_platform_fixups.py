@@ -9,7 +9,9 @@ from litex_boards.platforms import digilent_arty, kosagi_fomu_evt, kosagi_netv2
 from migen import ClockDomain
 
 from designs._shared.platform_fixups import (
+    DEFAULT_CHIPDB,
     constrain_openxc7_clocks,
+    default_chipdb,
     fix_openxc7_reduced_drive_iostandards,
     require_litex_boards_timing,
     require_timing,
@@ -258,3 +260,77 @@ def test_the_eth_reference_clock_comes_from_the_board_not_the_phy():
     soc = _litex_boards_soc(platform, "sys", "eth", board="kosagi_netv2")  # no Ethernet PHY in this SoC
     require_litex_boards_timing(soc, 50e6)
     assert platform.toolchain.clocks[soc.crg.cd_eth.clk][0] == 20.0
+
+
+def test_chipdb_defaults_to_the_repositorys_ignored_chipdb_directory():
+    repo = Path(__file__).resolve().parents[1]
+    assert repo / "chipdb" == DEFAULT_CHIPDB
+    assert DEFAULT_CHIPDB.is_absolute()  # LiteX reads CHIPDB after changing into the build directory
+    import subprocess
+
+    assert subprocess.run(["git", "check-ignore", "-q", "chipdb/x.bin"], cwd=repo).returncode == 0
+
+
+@pytest.mark.parametrize("environ", [{}, {"CHIPDB": ""}])
+def test_an_unset_or_empty_chipdb_gets_the_default_and_its_directory(tmp_path, environ):
+    default = tmp_path / "chipdb"
+    assert default_chipdb(environ, default) == str(default)
+    assert environ["CHIPDB"] == str(default)
+    assert default.is_dir()
+
+
+def test_a_chipdb_already_set_is_left_as_it_is(tmp_path):
+    mine = tmp_path / "mine"
+    environ = {"CHIPDB": str(mine)}
+    assert default_chipdb(environ, tmp_path / "chipdb") == str(mine)
+    assert environ == {"CHIPDB": str(mine)}
+    assert not mine.exists() and not (tmp_path / "chipdb").exists()
+
+
+def _openxc7_scripts():
+    """Every script an openXC7 build runs: those the Makefiles' flow_rules name, and those CI runs with openxc7."""
+    import re
+
+    repo = Path(__file__).resolve().parents[1]
+    scripts = set()
+    for makefile in repo.glob("designs/*/Makefile"):
+        for script in re.findall(r"\$\(call flow_rules,\w+,([\w.]+),", makefile.read_text()):
+            scripts.add((makefile.parent / "gateware" / script).relative_to(repo).as_posix())
+    for workflow in (repo / ".github" / "workflows").glob("*.yml"):
+        for line in re.sub(r"\\\n\s*", " ", workflow.read_text()).splitlines():
+            if re.search(r"--toolchain[ =]openxc7", line):
+                scripts.update(re.findall(r"(designs/[\w-]+/gateware/\w+\.py)", line))
+    return repo, sorted(scripts)
+
+
+_IMPORT_EACH = """
+import json, os, runpy, sys
+results = {}
+for script in sys.argv[1:]:
+    os.environ.pop("CHIPDB", None)
+    sys.modules.pop("designs._shared.platform_fixups", None)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(script)))  # as `python <script>` does
+    runpy.run_path(script, run_name="not_main")
+    sys.path.pop(0)
+    results[script] = os.environ.get("CHIPDB")
+print(json.dumps(results))
+"""
+
+
+def test_every_openxc7_script_gets_the_default_chipdb_when_imported():
+    """The default only helps a build whose script imports platform_fixups: without it LiteX stops (exit 1)."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    repo, scripts = _openxc7_scripts()
+    assert "designs/uart/gateware/uart_soc_acorn.py" in scripts
+    assert "designs/pcie-enumeration/gateware/pcie_soc_acorn.py" in scripts
+    env = {k: v for k, v in os.environ.items() if k != "CHIPDB"}
+    proc = subprocess.run(
+        [sys.executable, "-c", _IMPORT_EACH, *scripts], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+    assert proc.returncode == 0, proc.stderr
+    results = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert {s: c for s, c in results.items() if c != str(repo / "chipdb")} == {}
