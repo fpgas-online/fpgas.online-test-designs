@@ -50,12 +50,12 @@ BOARD_CONFIGS = {
     "fomu": {
         # NOT a loopback; nothing on record confirms one (fpgas.online-test-designs issue 202). The only record is two
         # commit messages of 14 Mar 2026 (f8eb788: "Empirically confirmed ... GPIO27 (drive) -> Fomu pmoda_n ->
-        # ~pmodb_n -> GPIO9 (read)", on pi17/pi21 at welland; 9bef822: a 10 ms settle time, "All Arty/Fomu/TT PMOD
-        # tests pass"); no output of either run was kept, and the board's revision was not recorded (issue 202 has
-        # ours as an EVT2). Against it: on the EVT2 schematic and layout (im-tomu/fomu-hardware, tag evt2) GPIO27 is
-        # /CRESET (the iCE40's reset input) and GPIO9 is /SPI_MISO (the flash's output), with no net between them; and
-        # in the LiteX platform the design is built with (kosagi_fomu_evt.py), pmodb_n is the same four pins as
-        # touch_pins, the captouch pads, on any revision. Driving CRESET resets the iCE40, which then reads its flash
+        # ~pmodb_n -> GPIO9 (read)", on pi17/pi21; 9bef822: a 10 ms settle time, "All Arty/Fomu/TT PMOD tests pass");
+        # no output of either run was kept, and neither names the board's revision (issue 202 has ours as an EVT2).
+        # Against it: on the Fomu EVT schematic (im-tomu/fomu-hardware, branch evt, tomu-fpga.sch, as issue 202 reads
+        # it) GPIO27 is CRESET (the iCE40's reset input) and GPIO9 is SPI_MISO (the flash's output), with no net
+        # between them; and in LiteX's platform file the design is built with (kosagi_fomu_evt.py), pmodb_n is the
+        # same four pins as touch_pins, the captouch pads. Driving CRESET resets the iCE40, which then reads its flash
         # over SPI, so GPIO9 can follow GPIO27 with no design in the path. The hand check on a Fomu waits for its run
         # (issue 482). Kept only until issue 202 settles what --board fomu does; this test is not in the boot check.
         "drive_pins": [27],  # RPi GPIO27: CRESET on the EVT, not pmoda_n
