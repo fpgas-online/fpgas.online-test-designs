@@ -46,7 +46,7 @@ concurrency:
 #   every BIOS and netlist. With the ceiling, git finds no repository there and LiteX writes "--------".
 # - --no-ident-version, for each script that takes ident_version from LiteX's arguments: the identifier then
 #   carries no build time, and LiteX also leaves the "BIOS built on" date out of the BIOS (BIOS_NO_BUILD_TIME).
-#   Scripts that set ident_version in their own code still carry both times.
+#   No script sets ident_version in its own code, where the flag could not turn it off (#471).
 # tests/test_reproducible_builds.py checks this.
 jobs:
   build-tt:

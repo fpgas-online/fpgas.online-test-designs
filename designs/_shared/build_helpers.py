@@ -93,13 +93,14 @@ def default_soc_kwargs(parser, ident):
 
     Sets reasonable defaults for the test designs:
     - ``ident``: design identification string (shown in BIOS banner)
-    - ``ident_version``: True (include LiteX version in ident)
+    - ``ident_version``: left as LiteX's parser set it. On, the SoC identifier carries the build's date and
+      time, so every build makes a different netlist and nextpnr places and routes it anew (#471): every
+      build command passes ``--no-ident-version`` (tests/test_reproducible_builds.py).
     - ``uart_baudrate``: 115200 (standard for all test designs)
     - ``integrated_main_ram_size``: 8192 (for openXC7 builds without DDR)
     """
     soc_kwargs = parser.soc_argdict
     soc_kwargs["ident"] = ident
-    soc_kwargs["ident_version"] = True
     soc_kwargs["uart_baudrate"] = 115200
     soc_kwargs["integrated_main_ram_size"] = 8192
     return soc_kwargs

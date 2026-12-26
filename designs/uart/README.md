@@ -17,7 +17,7 @@ serial communication by sending data and checking the echo.
 ## Building
 
 ```sh
-uv run python designs/uart/gateware/uart_soc_arty.py --toolchain openxc7 --build
+GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty.py --no-ident-version --toolchain openxc7 --build
 ```
 
 ## Testing

@@ -7,7 +7,8 @@ The NeTV2 UART connects to the RPi via GPIO (FPGA TX=E14, RX=E13).
 Serial port on the RPi is /dev/ttyAMA0.
 
 Build command (from repo root):
-    uv run python designs/uart/gateware/uart_soc_netv2.py --toolchain openxc7 --build
+    GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_netv2.py \\
+        --no-ident-version --toolchain openxc7 --build
 
 With openXC7, CHIPDB defaults to chipdb/ at the repository's top (designs/README.md "Building"), and LiteX
 finds the prjxray database in the openXC7 snap. The bitstream is written to:

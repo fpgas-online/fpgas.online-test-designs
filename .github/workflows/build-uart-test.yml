@@ -43,7 +43,7 @@ concurrency:
 #   every BIOS and netlist. With the ceiling, git finds no repository there and LiteX writes "--------".
 # - --no-ident-version, for each script that takes ident_version from LiteX's arguments: the identifier then
 #   carries no build time, and LiteX also leaves the "BIOS built on" date out of the BIOS (BIOS_NO_BUILD_TIME).
-#   Scripts that set ident_version in their own code still carry both times.
+#   No script sets ident_version in its own code, where the flag could not turn it off (#471).
 # tests/test_reproducible_builds.py checks this.
 jobs:
   build-arty:
@@ -75,6 +75,7 @@ jobs:
       - name: Build Arty UART test bitstream
         run: |
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty.py \
+            --no-ident-version \
             --variant a7-35 \
             --toolchain openxc7 \
             --build
@@ -116,6 +117,7 @@ jobs:
       - name: Build NeTV2 A7-35T UART test bitstream
         run: |
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_netv2.py \
+            --no-ident-version \
             --variant a7-35 \
             --toolchain openxc7 \
             --build
@@ -157,6 +159,7 @@ jobs:
       - name: Build NeTV2 A7-100T UART test bitstream
         run: |
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_netv2.py \
+            --no-ident-version \
             --variant a7-100 \
             --toolchain openxc7 \
             --build
@@ -278,6 +281,7 @@ jobs:
       - name: Build Acorn CLE-215+ bitstream
         run: |
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acorn.py \
+            --no-ident-version \
             --variant cle-215+ \
             --toolchain openxc7 \
             --build
@@ -319,6 +323,7 @@ jobs:
       - name: Build NiteFury (CLE-215) bitstream
         run: |
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acorn.py \
+            --no-ident-version \
             --variant cle-215 \
             --toolchain openxc7 \
             --build
@@ -360,6 +365,7 @@ jobs:
       - name: Build LiteFury (CLE-101) bitstream
         run: |
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acorn.py \
+            --no-ident-version \
             --variant cle-101 \
             --toolchain openxc7 \
             --sys-clk-freq 50000000 \
