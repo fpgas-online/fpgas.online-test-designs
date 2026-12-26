@@ -11,9 +11,11 @@ What it reads, one call at a time with PAUSE seconds between calls:
 1. the commits on BRANCH whose committer date is from SINCE to UNTIL (UTC; UNTIL defaults to a week after SINCE):
    one REST call per 100 commits;
 2. for each commit, one GraphQL query (QUERY): its check suites, their check runs and each run's annotation titles.
-   GitHub reported a cost of 10 points for it on a commit with 18 suites and 87 runs (tests/data/count_465);
+   GitHub reported a cost of 10 points for it, with 20 check suites a page, on a commit with 18 suites and 87 runs
+   (tests/data/count_465). The page is now 40 suites, so that a few more workflows do not stop it; its cost with
+   40 has not been measured, and the script adds up the cost GitHub reports for each query;
 3. for each check run with the annotation "uv sync retried (issue #465)", its job's log (one REST call), for the
-   repository that stalled and, when the job did not succeed, whether the retry stalled again.
+   repository that stalled and whether the retry stalled again.
 
 The permanent test job of .github/workflows/uv-sync-retry.yml stalls on purpose in every run, so that workflow is
 left out; so are check suites that are not GitHub Actions workflow runs. A table row's "jobs" is the number of
@@ -24,11 +26,14 @@ Budgets, so that it cannot exhaust the account's API limit (issue #465, follow-u
 - before anything else it reads /rate_limit (which costs nothing) and refuses to start unless GraphQL has twice
   MAX_POINTS left and REST twice MAX_REST;
 - it adds up each query's reported cost, and stops before a query would pass MAX_POINTS (taking the next query to
-  cost as much as the dearest so far); it stops before a REST call would pass MAX_REST;
+  cost as much as the dearest so far, so it can pass MAX_POINTS by at most one query's cost, that of the first
+  query, which it cannot know before it is made); it stops before a REST call would pass MAX_REST;
 - on a 403, or any answer that mentions a rate limit, it stops at once.
 
 When it stops early, the table it prints is marked INCOMPLETE and it exits with status 2. Any other error (a gh
-failure, an answer it cannot read, a page of check suites or runs longer than it fetched) exits 1 with no table.
+failure, an answer it cannot read, a page of check suites, runs or annotations longer than it fetched, a retried
+job whose log does not show the retry warning) exits 1 with no table. SINCE and UNTIL are UTC: a time with a
+timezone is refused.
 The last line gives the points and calls spent.
 """
 
@@ -47,13 +52,18 @@ TITLE = "uv sync retried (issue #465)"
 TEST_WORKFLOW = "uv sync retry: real uv against a stalling git server"
 STALL = re.compile(r"Operation too slow|Operation timed out")
 URL = re.compile(r"unable to access '([^']+)'")
+# The runner shows a `::warning title=...::message` command in the job's log as `##[warning]message`, without its
+# title, so the log is searched for the message of uv_sync_retry.sh's warning (a test holds the two together).
+WARNING = re.compile(r"^(?:\S+ )?##\[warning\]the first uv sync failed on a stalled git fetch", re.MULTILINE)
+# Where the step that printed the warning ends: the next step, or the job's cleanup.
+STEP_END = re.compile(r"^(?:\S+ )?(?:##\[group\]Run |Post job cleanup\.)", re.MULTILINE)
 QUERY = """query($owner: String!, $name: String!, $oid: GitObjectID!) {
   rateLimit { cost remaining resetAt }
   repository(owner: $owner, name: $name) {
     object(oid: $oid) {
       ... on Commit {
         oid
-        checkSuites(first: 20) {
+        checkSuites(first: 40) {
           totalCount
           nodes {
             app { slug }
@@ -137,10 +147,13 @@ class Api:
         owner, name = REPO.split("/")
         out = self._call(["api", "graphql", "-F", f"owner={owner}", "-F", f"name={name}", "-F", f"oid={oid}",
                           "-f", f"query={QUERY}"])  # fmt: skip
-        answer = json.loads(out)
-        if answer.get("errors"):
-            raise Failed(f"GraphQL errors for {oid}: {answer['errors']}")
-        cost = answer["data"]["rateLimit"]["cost"]
+        try:
+            answer = json.loads(out)
+            if answer.get("errors"):
+                raise Failed(f"GraphQL errors for {oid}: {answer['errors']}")
+            cost = answer["data"]["rateLimit"]["cost"]
+        except (json.JSONDecodeError, KeyError, TypeError, AttributeError) as e:
+            raise Failed(f"the GraphQL answer for {oid} cannot be read: {e!r}") from None
         self.points += cost
         self.dearest = max(self.dearest, cost)
         self.queries += 1
@@ -185,12 +198,18 @@ def retried_runs(data):
 
 
 def read_log(log):
-    """(the repository that stalled, or "unknown", whether the retry stalled again)."""
-    warning = log.find(TITLE)
-    if warning < 0:
+    """(the repository that stalled, or "unknown", whether the retry stalled again).
+
+    The repository is the last one curl could not reach before the warning; the retry stalled again if curl's
+    words come after the warning in the same step (a later step's output is not the retry's).
+    """
+    warning = WARNING.search(log)
+    if warning is None:
         raise Failed("a job with the retry annotation has no retry warning in its log")
-    url = URL.search(log[:warning])
-    return (url.group(1) if url else "unknown"), bool(STALL.search(log[warning:]))
+    urls = URL.findall(log, 0, warning.start())
+    end = STEP_END.search(log, warning.end())
+    retry = log[warning.end() : end.start() if end else len(log)]
+    return (urls[-1] if urls else "unknown"), bool(STALL.search(retry))
 
 
 def week_of(date):
@@ -249,6 +268,8 @@ def main(argv=None, api=None):
     parser.add_argument("--max-rest", type=int, default=50)
     parser.add_argument("--pause", type=float, default=2.0)
     args = parser.parse_args(argv)
+    if any(t is not None and t.tzinfo is not None for t in (args.since, args.until)):
+        parser.error("--since and --until are UTC: give them without a timezone")
     until = args.until or args.since + datetime.timedelta(days=7)
     api = api or Api(max_points=args.max_points, max_rest=args.max_rest, pause=args.pause)
     try:
