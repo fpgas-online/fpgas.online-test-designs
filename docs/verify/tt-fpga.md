@@ -393,9 +393,9 @@ starts `fpgas-tt.service` again after the tests, as it always does, whatever rpi
 * A field rpi-hwid leaves out is left out of the identity too, so `--identify` says it is missing.
 * The identity always has `usb_serial` (the same as `serial`): the site drops a TT board without one.
 * A check asked for a test the board does not have stops before it takes the port, and does not run rpi-hwid.
-  A board with no bitstreams installed is still identified, rpi-hwid included: the check reads the board's
-  word first, since that is what settles its variant, and only then finds no bitstreams to load. It is then an
-  `error` and nothing is loaded (`testbench.py`, `check`;
+  A TT FPGA board whose Pi has no bitstreams package installed is still identified, rpi-hwid included: the
+  check reads the board's word first, since that is what settles its variant, and only then finds no bitstreams
+  to load. It is then an `error` and nothing is loaded (`testbench.py`, `check`;
   `test_an_fpga_board_with_no_bitstreams_is_an_error_identified_once_and_nothing_is_loaded`).
 
 `fpgas-verify --identify` does not take the port. It takes these fields from the boot report, matching the
