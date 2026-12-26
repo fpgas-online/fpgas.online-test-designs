@@ -55,7 +55,11 @@ import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
 from designs._shared.acorn_p2 import fleet_platform
 from designs._shared.build_helpers import board_dir, default_build_dir, flow_suffix
 from designs._shared.pin_check import check_build
-from designs._shared.platform_fixups import ensure_chipdb_symlink, fix_openxc7_device_name
+from designs._shared.platform_fixups import (
+    ensure_chipdb_symlink,
+    fix_openxc7_device_name,
+    stop_loud_on_issue_98,
+)
 from designs._shared.s7pcie_clocking import feed_pclk_mux_from_mmcm
 from designs._shared.yosys_workarounds import patch_yosys_template
 
@@ -65,6 +69,11 @@ PCIE_7X_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcie_7x"
 # GTP channel behind the pcie_x1 pins (B10/A10, B6/A6, M.2 lane 0), from Vivado's package-pin map: the
 # same on all three variants' parts. RHS Research's LiteFury constraints give the same mapping.
 PCIE_X1_GT_LOC = {"cle-101": "GTPE2_CHANNEL_X0Y6", "cle-215": "GTPE2_CHANNEL_X0Y6", "cle-215+": "GTPE2_CHANNEL_X0Y6"}
+
+# The nextpnr seed each variant is placed with (#98). Builds repeat exactly (#471), so a seed is a fixed placement: a
+# person changes one only when a pull request's build stops on issue #98 (fasm2frames needs an INT_L tile the prjxray
+# database lacks), and writes the tile and #98 here beside it. Nothing changes a seed on its own.
+NEXTPNR_SEEDS = {"cle-215+": 1, "cle-215": 1, "cle-101": 1}
 
 # PCIe x1 resource — uses lane 0 from the Acorn's x4 edge connector.
 # The RPi 5 mPCIe HAT provides a single Gen2 x1 lane.
@@ -291,7 +300,14 @@ def main():
         if args.build:
             check_build(builder.gateware_dir, soc.platform.name)
     else:
-        builder.build(run=args.build)
+        seed = NEXTPNR_SEEDS[args.variant]
+        if args.toolchain == "openxc7":
+            stop_loud_on_issue_98(
+                soc.platform.toolchain,
+                seed,
+                f"NEXTPNR_SEEDS['{args.variant}'] in designs/pcie-enumeration/gateware/pcie_soc_acorn.py",
+            )
+        builder.build(run=args.build, seed=seed)
 
 
 if __name__ == "__main__":

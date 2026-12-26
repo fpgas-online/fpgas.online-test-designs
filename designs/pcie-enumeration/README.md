@@ -21,6 +21,11 @@ uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
     --variant cle-215+ --toolchain openxc7 --build
 ```
 
+Each variant is placed with the nextpnr seed in its script's `NEXTPNR_SEEDS` table (1 for all of them). An openXC7
+build whose placement hits issue #98 stops with a message naming the tile fasm2frames could not find and the
+table entry to change: choose another seed there, in the same pull request, and name the tile and #98 in the
+comment beside it. No build changes a seed by itself.
+
 ## Testing
 
 After programming the FPGA (SRAM only, never flash on Acorn boards):

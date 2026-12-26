@@ -57,7 +57,11 @@ from migen import *
 import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer for Python >= 3.11
 from designs._shared.build_helpers import board_dir, default_build_dir, flow_suffix
 from designs._shared.pin_check import check_build
-from designs._shared.platform_fixups import ensure_chipdb_symlink, fix_openxc7_device_name
+from designs._shared.platform_fixups import (
+    ensure_chipdb_symlink,
+    fix_openxc7_device_name,
+    stop_loud_on_issue_98,
+)
 from designs._shared.s7pcie_clocking import feed_pclk_mux_from_mmcm
 from designs._shared.yosys_workarounds import apply_nodram_workaround, patch_yosys_template
 
@@ -67,6 +71,11 @@ PCIE_7X_SRC = os.path.join(os.path.dirname(os.path.abspath(__file__)), "pcie_7x"
 # GTP channel behind the pcie_x1 pins (D11/C11, D5/C5), from Vivado's package-pin map. The numbering
 # depends on the part, so it is per variant.
 PCIE_X1_GT_LOC = {"a7-35": "GTPE2_CHANNEL_X0Y1", "a7-100": "GTPE2_CHANNEL_X0Y5"}
+
+# The nextpnr seed each variant is placed with (#98). Builds repeat exactly (#471), so a seed is a fixed placement: a
+# person changes one only when a pull request's build stops on issue #98 (fasm2frames needs an INT_L tile the prjxray
+# database lacks), and writes the tile and #98 here beside it. Nothing changes a seed on its own.
+NEXTPNR_SEEDS = {"a7-35": 1, "a7-100": 1}
 
 # The GTP's TXOUTCLK pin, which every PCIe clock derives from (Tcl, braces doubled for LiteX's format()).
 _TXOUTCLK = (
@@ -301,7 +310,14 @@ def main():
         if args.build:
             check_build(builder.gateware_dir, soc.platform.name)
     else:
-        builder.build(run=args.build)
+        seed = NEXTPNR_SEEDS[args.variant]
+        if args.toolchain == "openxc7":
+            stop_loud_on_issue_98(
+                soc.platform.toolchain,
+                seed,
+                f"NEXTPNR_SEEDS['{args.variant}'] in designs/pcie-enumeration/gateware/pcie_soc_netv2.py",
+            )
+        builder.build(run=args.build, seed=seed)
 
 
 if __name__ == "__main__":
