@@ -72,10 +72,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Arty Ethernet SoC
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/ethernet-test/gateware/ethernet_soc_arty.py \
             --variant a7-35 \
             --toolchain openxc7 \
@@ -114,10 +111,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-35T Ethernet SoC
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/ethernet-test/gateware/ethernet_soc_netv2.py \
             --variant a7-35 \
             --toolchain openxc7 \
@@ -156,10 +150,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-100T Ethernet SoC
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/ethernet-test/gateware/ethernet_soc_netv2.py \
             --variant a7-100 \
             --toolchain openxc7 \

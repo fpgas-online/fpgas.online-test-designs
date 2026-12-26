@@ -65,10 +65,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Arty PMOD Pin ID
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           uv run python designs/pmod-pin-id/gateware/pmod_pin_id_arty.py \
             --variant a7-35 \
             --toolchain openxc7 \
@@ -109,10 +106,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Acorn CLE-215+ bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           uv run python designs/pmod-pin-id/gateware/pmod_pin_id_acorn.py \
             --variant cle-215+ \
             --toolchain openxc7 \
@@ -153,10 +147,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NiteFury (CLE-215) bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           uv run python designs/pmod-pin-id/gateware/pmod_pin_id_acorn.py \
             --variant cle-215 \
             --toolchain openxc7 \
@@ -197,10 +188,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build LiteFury (CLE-101) bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           uv run python designs/pmod-pin-id/gateware/pmod_pin_id_acorn.py \
             --variant cle-101 \
             --toolchain openxc7 \
@@ -314,10 +302,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-35T Pin ID
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           uv run python designs/pmod-pin-id/gateware/pmod_pin_id_netv2.py \
             --variant a7-35 \
             --toolchain openxc7 \
@@ -358,10 +343,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-100T Pin ID
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           uv run python designs/pmod-pin-id/gateware/pmod_pin_id_netv2.py \
             --variant a7-100 \
             --toolchain openxc7 \
