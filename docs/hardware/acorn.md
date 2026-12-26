@@ -118,7 +118,9 @@ have not been checked.
 
 ## Compatible Boards
 
-All boards share the same PCB layout and pin assignments. LiteX's `sqrl_acorn.py` platform has a variant for each
+The Acorn variants share one set of pin assignments: LiteX's `sqrl_acorn.py` has one pin list (`_io`) for all of
+them, and calls the CLE-101 and CLE-215 "equivalent" to the LiteFury and NiteFury. No record here says they share
+one PCB layout. LiteX's `sqrl_acorn.py` platform has a variant for each
 Acorn (`cle-101`, `cle-215`, `cle-215+`), but LiteX's target builds the 1 GiB DDR3 part (MT41K512M16) for every
 variant: a 512 MiB card (a CLE-101 or a LiteFury) also needs the DDR3 module changed to MT41K256M16, as
 [`acorn_pcie_soc.py`](../../designs/acorn-pcie/gateware/acorn_pcie_soc.py) does. A LiteFury's part (-L2) is not

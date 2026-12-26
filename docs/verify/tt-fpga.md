@@ -363,8 +363,6 @@ heap" on an RP2040 and an RP2350 alike. The boot report keeps the lines just bef
   leaves less heap. Such a board fails loudly (`RP2 heap too low`).
 * A short between neighbouring wires is named by the two HAT pins that read as one. For `uio[6:7]`, which are driven
   together, the line names the pair of pins, not which of the two.
-* "The board's files the same before and after" is every file by its hash, and `/boot.log` by its size: the
-  board's own `main.py` rewrites it at every start (the identification start), so it is not hashed.
 
 ## TT FPGA identity
 
@@ -394,7 +392,11 @@ starts `fpgas-tt.service` again after the tests, as it always does, whatever rpi
   Tapeout SDK on it, or gives `null` for `mcu`, `chip`, `demoboard` or `sdk`, which every TT FPGA board has.
 * A field rpi-hwid leaves out is left out of the identity too, so `--identify` says it is missing.
 * The identity always has `usb_serial` (the same as `serial`): the site drops a TT board without one.
-* A check that stops before its tests (no bitstreams installed, an unknown test) does not run rpi-hwid.
+* A check asked for a test the board does not have stops before it takes the port, and does not run rpi-hwid.
+  A board with no bitstreams installed is still identified, rpi-hwid included: the check reads the board's
+  word first, since that is what settles its variant, and only then finds no bitstreams to load. It is then an
+  `error` and nothing is loaded (`testbench.py`, `check`;
+  `test_an_fpga_board_with_no_bitstreams_is_an_error_identified_once_and_nothing_is_loaded`).
 
 `fpgas-verify --identify` does not take the port. It takes these fields from the boot report, matching the
 board there by `usb_serial`.
