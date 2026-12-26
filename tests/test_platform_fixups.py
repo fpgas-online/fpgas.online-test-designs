@@ -287,7 +287,50 @@ def test_a_chipdb_already_set_is_left_as_it_is(tmp_path):
     assert not mine.exists() and not (tmp_path / "chipdb").exists()
 
 
-def test_importing_the_module_set_chipdb():
-    import os
+def _openxc7_scripts():
+    """Every script an openXC7 build runs: those the Makefiles' flow_rules name, and those CI runs with openxc7."""
+    import re
 
-    assert os.environ.get("CHIPDB")
+    repo = Path(__file__).resolve().parents[1]
+    scripts = set()
+    for makefile in repo.glob("designs/*/Makefile"):
+        for script in re.findall(r"\$\(call flow_rules,\w+,([\w.]+),", makefile.read_text()):
+            scripts.add((makefile.parent / "gateware" / script).relative_to(repo).as_posix())
+    for workflow in (repo / ".github" / "workflows").glob("*.yml"):
+        for line in re.sub(r"\\\n\s*", " ", workflow.read_text()).splitlines():
+            if re.search(r"--toolchain[ =]openxc7", line):
+                scripts.update(re.findall(r"(designs/[\w-]+/gateware/\w+\.py)", line))
+    return repo, sorted(scripts)
+
+
+_IMPORT_EACH = """
+import json, os, runpy, sys
+results = {}
+for script in sys.argv[1:]:
+    os.environ.pop("CHIPDB", None)
+    sys.modules.pop("designs._shared.platform_fixups", None)
+    sys.path.insert(0, os.path.dirname(os.path.abspath(script)))  # as `python <script>` does
+    runpy.run_path(script, run_name="not_main")
+    sys.path.pop(0)
+    results[script] = os.environ.get("CHIPDB")
+print(json.dumps(results))
+"""
+
+
+def test_every_openxc7_script_gets_the_default_chipdb_when_imported():
+    """The default only helps a build whose script imports platform_fixups: without it LiteX stops (exit 1)."""
+    import json
+    import os
+    import subprocess
+    import sys
+
+    repo, scripts = _openxc7_scripts()
+    assert "designs/uart/gateware/uart_soc_acorn.py" in scripts
+    assert "designs/pcie-enumeration/gateware/pcie_soc_acorn.py" in scripts
+    env = {k: v for k, v in os.environ.items() if k != "CHIPDB"}
+    proc = subprocess.run(
+        [sys.executable, "-c", _IMPORT_EACH, *scripts], cwd=repo, env=env, capture_output=True, text=True, check=False
+    )
+    assert proc.returncode == 0, proc.stderr
+    results = json.loads(proc.stdout.strip().splitlines()[-1])
+    assert {s: c for s, c in results.items() if c != str(repo / "chipdb")} == {}

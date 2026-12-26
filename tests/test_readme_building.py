@@ -80,9 +80,14 @@ def test_the_chipdb_directory_is_ignored():
     assert check.returncode == 0, "chipdb/ is not in .gitignore"
 
 
-def test_no_docstring_says_chipdb_must_be_set():
-    """With the default, a sentence that CHIPDB (or PRJXRAY_DB_DIR) must be set is false."""
-    false = re.compile(r"CHIPDB must be set|[Rr]equires? (these )?environment variables|export CHIPDB")
-    found = [str(p.relative_to(REPO)) for p in (REPO / "designs").glob("*/gateware/*.py")
-             if false.search(p.read_text().split('"""')[1] if '"""' in p.read_text() else "")]  # fmt: skip
+def test_nothing_under_designs_says_chipdb_must_be_set():
+    """With the default, a sentence that CHIPDB must be set, or a CHIPDB= to copy, is false: any line, any file."""
+    false = re.compile(
+        r"CHIPDB must be set|CHIPDB is required|[Rr]equires? (the |these )?(environment variables?|CHIPDB)"
+        r"|[Ss]et CHIPDB (first|before)|export CHIPDB|CHIPDB="
+    )
+    files = sorted((REPO / "designs").glob("**/*.py")) + sorted((REPO / "designs").glob("**/*.md"))
+    assert any(p.name == "uart_soc_acorn.py" for p in files)
+    found = [f"{p.relative_to(REPO)}:{n}" for p in files for n, line in enumerate(p.read_text().splitlines(), 1)
+             if false.search(line)]  # fmt: skip
     assert found == []
