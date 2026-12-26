@@ -1,6 +1,7 @@
 """docs/verify/checks.md, the page the fpgas.online dashboards link each check's name to (fpgas.online-site#140), is
 what scripts/gen_checks_doc.py writes from the board modules, and has a section for every check any board plans."""
 
+import ast
 import importlib.util
 import pathlib
 import re
@@ -132,3 +133,17 @@ def test_a_common_failures_row_naming_a_check_the_page_lacks_stops_the_generator
     monkeypatch.setattr(gen, "FAILURES", tmp_path / "common-failures.md")
     with pytest.raises(gen.GapError, match="'jtagg', which has no section here"):
         gen.page()
+
+
+def test_the_boot_check_section_names_every_result_the_check_reports():
+    """Every result in verify's SEVERITY is named in the Boot check section (it once left out `changed`)."""
+    core = ast.parse((REPO / "verify" / "src" / "fpgas_online_verify" / "core.py").read_text())
+    (severity,) = [
+        ast.literal_eval(n.value)
+        for n in core.body
+        if isinstance(n, ast.Assign) and [getattr(t, "id", None) for t in n.targets] == ["SEVERITY"]
+    ]
+    page = (REPO / "docs" / "verify" / "checks.md").read_text()
+    section = page.split("## Boot check", 1)[1].split("\n## ", 1)[0]
+    assert len(severity) == 5
+    assert [r for r in severity if f"`{r}`" not in section] == []
