@@ -2,7 +2,7 @@
 
 # Sqrl Acorn CLE-215+ / LiteFury
 
-The Sqrl Acorn CLE-215+ is an M.2 form factor PCIe FPGA accelerator card, pin-compatible with the [NiteFury and LiteFury](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury) boards. In the fpgas.online infrastructure it has two setups: on a Raspberry Pi 5 through a Waveshare HAT (Welland), and on a Compute Blade with a CM4 or CM5 (PS1). Either way JTAG (P1) and the UART and spare GPIOs (P2) reach the host's GPIO pins through adapted Pico-EZmate cables. How each setup is wired is in [`docs/wiring/acorn/wiring.toml`](../wiring/acorn/wiring.toml), which fpgas-verify reads.
+The Sqrl Acorn CLE-215+ is an M.2 form factor PCIe FPGA accelerator card. LiteX's `sqrl_acorn.py` gives its variants (`cle-101`, `cle-215`, `cle-215+`) one pin list, and says "The 101 variant is eguivalent [sic] to the LiteFury and 215 variant equivalent to the NiteFury"; those two boards are documented in RHS Research's [NiteFury and LiteFury](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury) repository. In the fpgas.online infrastructure it has two setups: on a Raspberry Pi 5 through a Waveshare HAT (Welland), and on a Compute Blade with a CM4 or CM5 (PS1). Either way JTAG (P1) and the UART and spare GPIOs (P2) reach the host's GPIO pins through adapted Pico-EZmate cables. How each setup is wired is in [`docs/wiring/acorn/wiring.toml`](../wiring/acorn/wiring.toml), which fpgas-verify reads.
 
 The pin tables and wiring sheets are in [`docs/wiring/acorn/`](../wiring/acorn/README.md), generated from `wiring.toml`.
 
@@ -118,7 +118,9 @@ have not been checked.
 
 ## Compatible Boards
 
-All boards share the same PCB layout and pin assignments. LiteX's `sqrl_acorn.py` platform has a variant for each
+The Acorn variants share one set of pin assignments: LiteX's `sqrl_acorn.py` has one pin list (`_io`) for all of
+them, and calls the CLE-101 and CLE-215 "equivalent" to the LiteFury and NiteFury. No record in this repository
+says they share one PCB layout. The same platform file has a variant for each
 Acorn (`cle-101`, `cle-215`, `cle-215+`), but LiteX's target builds the 1 GiB DDR3 part (MT41K512M16) for every
 variant: a 512 MiB card (a CLE-101 or a LiteFury) also needs the DDR3 module changed to MT41K256M16, as
 [`acorn_pcie_soc.py`](../../designs/acorn-pcie/gateware/acorn_pcie_soc.py) does. A LiteFury's part (-L2) is not

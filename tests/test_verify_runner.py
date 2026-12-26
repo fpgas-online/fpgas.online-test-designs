@@ -548,10 +548,10 @@ def test_the_power_cycle_check_is_off_unless_a_file_turns_it_on(tmp_path):
 
 @pytest.mark.parametrize(("text", "on"), [("on", True), ("yes", True), ("true", True), ("1", True), ("On", True),
                                           ("off", False), ("no", False), ("false", False), ("0", False)])  # fmt: skip
-def test_the_fleets_root_turns_the_power_cycle_check_on_in_etc(tmp_path, text, on):
+def test_an_admin_file_turns_the_power_cycle_check_on_or_off(tmp_path, text, on):
     mode, admin = _dirs(tmp_path)
-    (admin / "fleet.ini").write_text(f"[verify]\npower-cycle-check = {text}\n")
-    assert config.power_cycle_check(mode, admin) == (on, admin / "fleet.ini")
+    (admin / "local.ini").write_text(f"[verify]\npower-cycle-check = {text}\n")
+    assert config.power_cycle_check(mode, admin) == (on, admin / "local.ini")
     assert config.configured(mode, admin)[0] == "auto"  # a file that says only this leaves the board setting alone
 
 
@@ -564,10 +564,10 @@ def test_the_admin_can_turn_off_what_a_package_turned_on(tmp_path):
 
 def test_a_power_cycle_setting_that_is_neither_on_nor_off_is_an_error(tmp_path):
     mode, admin = _dirs(tmp_path)
-    (admin / "fleet.ini").write_text("[verify]\npower-cycle-check = maybe\n")
+    (admin / "local.ini").write_text("[verify]\npower-cycle-check = maybe\n")
     with pytest.raises(Problem, match=r"power-cycle-check.*maybe"):
         config.power_cycle_check(mode, admin)
-    (admin / "fleet.ini").write_text("[verify]\npower-cycle-check = on\n")
+    (admin / "local.ini").write_text("[verify]\npower-cycle-check = on\n")
     (admin / "other.ini").write_text("[verify]\npower-cycle-check = off\n")
     with pytest.raises(Problem, match="conflicting"):
         config.power_cycle_check(mode, admin)
@@ -586,15 +586,15 @@ def test_the_setting_reaches_the_boards_check_and_the_report_says_it_was_on(opts
     board = _Asked("arty", seen=[{"variant": "a7-35", "serial": "1"}])
     report = runner.verify({**opts, "mode_dir": mode, "admin_dir": admin}, _boards(board), usb=[], pci=[])
     assert not board.options.get("power_cycle_check") and "power_cycle_check" not in report
-    (admin / "fleet.ini").write_text("[verify]\npower-cycle-check = on\n")
+    (admin / "local.ini").write_text("[verify]\npower-cycle-check = on\n")
     report = runner.verify({**opts, "mode_dir": mode, "admin_dir": admin}, _boards(board), usb=[], pci=[])
     assert board.options["power_cycle_check"] is True
-    assert report["power_cycle_check"] == {"on": True, "configured_by": str(admin / "fleet.ini")}
+    assert report["power_cycle_check"] == {"on": True, "configured_by": str(admin / "local.ini")}
 
 
 def test_a_board_named_on_the_command_line_still_gets_the_setting(opts, tmp_path):
     mode, admin = _dirs(tmp_path)
-    (admin / "fleet.ini").write_text("[verify]\npower-cycle-check = on\n")
+    (admin / "local.ini").write_text("[verify]\npower-cycle-check = on\n")
     board = _Asked("arty", seen=[{"variant": "a7-35", "serial": "1"}])
     runner.verify({**opts, "board": "arty", "mode_dir": mode, "admin_dir": admin}, _boards(board), usb=[], pci=[])
     assert board.options["power_cycle_check"] is True
@@ -618,7 +618,7 @@ def test_the_opt_in_test_can_be_asked_for_by_name_and_is_an_error_while_the_sett
     report = runner.verify(asked, _boards(board), usb=[], pci=[])
     assert report["result"] == "error" and core.exit_code(report["result"]) == 1
     assert "opt-in: set `power-cycle-check = on`" in json.dumps(report) and board.options is None
-    (admin / "fleet.ini").write_text("[verify]\npower-cycle-check = on\n")
+    (admin / "local.ini").write_text("[verify]\npower-cycle-check = on\n")
     report = runner.verify(asked, _boards(board), usb=[], pci=[])
     assert report["result"] == "pass" and board.options["tests"] == ["power-cycle"]
     assert board.options["power_cycle_check"] is True
@@ -626,7 +626,7 @@ def test_the_opt_in_test_can_be_asked_for_by_name_and_is_an_error_while_the_sett
 
 def test_a_bad_power_cycle_setting_makes_fpgas_verify_fail_loudly(opts, tmp_path):
     mode, admin = _dirs(tmp_path)
-    (admin / "fleet.ini").write_text("[verify]\npower-cycle-check = maybe\n")
+    (admin / "local.ini").write_text("[verify]\npower-cycle-check = maybe\n")
     board = _Asked("arty", seen=[{"variant": "a7-35", "serial": "1"}])
     report = runner.verify({**opts, "mode_dir": mode, "admin_dir": admin}, _boards(board), usb=[], pci=[])
     assert report["result"] == "error" and "power-cycle-check" in report["reason"]
