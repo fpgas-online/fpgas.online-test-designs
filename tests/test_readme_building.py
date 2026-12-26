@@ -38,24 +38,28 @@ def _acorn_build_step():
     return step
 
 
-def _ci_build_commands(step):
-    """The step's commands, without the directory set-up for CHIPDB that the default makes unnecessary."""
-    return [c for c in _commands(step["run"]) if c != 'mkdir -p "$CHIPDB"']
-
-
 def test_the_readme_runs_the_same_build_commands_as_ci():
     readme = _commands(_building_block())
     assert readme[0] == "uv sync --extra build"
-    assert readme[1:] == _ci_build_commands(_acorn_build_step())
+    assert readme[1:] == _commands(_acorn_build_step()["run"])  # exactly: CI does no set-up the README leaves out
     assert "from the repository's top directory" in _building_section()
 
 
-def test_the_default_chipdb_is_where_ci_puts_it():
+def test_ci_builds_take_the_documented_path():
+    """CI's snap builds set no CHIPDB and make no directory: like a local build, they use the default, so a passing CI
+    build shows the documented build works. Only the container jobs (CHIPDB=/chipdb, their image's) set it."""
     from designs._shared.platform_fixups import DEFAULT_CHIPDB
 
     assert REPO / "chipdb" == DEFAULT_CHIPDB
-    step = _acorn_build_step()
-    assert step["env"].get("CHIPDB", "${{ github.workspace }}/chipdb") == "${{ github.workspace }}/chipdb"
+    found = []
+    for workflow in sorted((REPO / ".github" / "workflows").glob("*.yml")):
+        for name, job in yaml.safe_load(workflow.read_text())["jobs"].items():
+            for step in job.get("steps", []):
+                chipdb = (step.get("env") or {}).get("CHIPDB")
+                if chipdb not in (None, "/chipdb") or "$CHIPDB" in step.get("run", ""):
+                    found.append(f"{workflow.name} {name}: {step.get('name')}")
+    assert found == []
+    assert "openxc7" in _acorn_build_step()["run"]
     assert "**`CHIPDB` defaults to `chipdb/` at the repository's top; set `CHIPDB` to use another directory.**" in (
         _building_section()
     )

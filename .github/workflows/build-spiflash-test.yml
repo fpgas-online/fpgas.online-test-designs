@@ -72,10 +72,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Arty SPI Flash test bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/spi-flash-id/gateware/spiflash_soc_arty.py \
             --no-ident-version \
             --variant a7-35 \
@@ -117,10 +114,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-35T SPI Flash test bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/spi-flash-id/gateware/spiflash_soc_netv2.py \
             --no-ident-version \
             --variant a7-35 \
@@ -162,10 +156,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NeTV2 A7-100T SPI Flash test bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/spi-flash-id/gateware/spiflash_soc_netv2.py \
             --no-ident-version \
             --variant a7-100 \
@@ -254,10 +245,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build Acorn CLE-215+ bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/spi-flash-id/gateware/spiflash_soc_acorn.py \
             --no-ident-version \
             --variant cle-215+ \
@@ -299,10 +287,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build NiteFury (CLE-215) bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/spi-flash-id/gateware/spiflash_soc_acorn.py \
             --no-ident-version \
             --variant cle-215 \
@@ -344,10 +329,7 @@ jobs:
         run: bash scripts/uv_sync_retry.sh --extra build
 
       - name: Build LiteFury (CLE-101) bitstream
-        env:
-          CHIPDB: ${{ github.workspace }}/chipdb
         run: |
-          mkdir -p "$CHIPDB"
           GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/spi-flash-id/gateware/spiflash_soc_acorn.py \
             --no-ident-version \
             --variant cle-101 \

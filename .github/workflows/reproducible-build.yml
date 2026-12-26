@@ -75,10 +75,8 @@ jobs:
       - name: Build the LiteFury (CLE-101) DDR test three times
         timeout-minutes: 30
         env:
-          CHIPDB: ${{ github.workspace }}/chipdb
           OUT: designs/ddr-memory/build/acorn-cle-101-yosys-nextpnr
         run: |
-          mkdir -p "$CHIPDB"
           for n in 1 2 3; do
             if [ "$n" = 3 ]; then
               git -c user.name=ci -c user.email=ci@invalid -c commit.gpgsign=false \
