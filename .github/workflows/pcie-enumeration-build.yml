@@ -50,6 +50,13 @@ concurrency:
 #   carries no build time, and LiteX also leaves the "BIOS built on" date out of the BIOS (BIOS_NO_BUILD_TIME).
 #   No script sets ident_version in its own code, where the flag could not turn it off (#471).
 # tests/test_reproducible_builds.py checks this.
+# The cross compiler is pinned to the versions in noble's release pocket (the logs of 26 Dec 2026 got both from
+# noble/universe), so an update to Ubuntu's archive cannot change the BIOS, and with it perhaps the placement, of a
+# commit that changed nothing (#98). If the archive ever drops them, apt-get stops here, red and named.
+# Known inputs still unpinned (#98): uv (installed newest), Python's patch release (.python-version says 3.14, and
+# pinning it there would give the Acorn driver a new version) and the runner's CPU count.
+# tests/test_pcie_enumeration_workflow.py checks the pins, and that the pull_request paths cover every file of this
+# repository the two scripts import or the jobs run.
 jobs:
   build-netv2-a7-35:
     name: "NeTV2 A7-35T PCIe endpoint"
@@ -66,7 +73,8 @@ jobs:
         timeout-minutes: 15
         run: |
           apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf curl git
+          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
+            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> $GITHUB_PATH
           echo "/prjxray/env/bin" >> $GITHUB_PATH
@@ -122,7 +130,8 @@ jobs:
         timeout-minutes: 15
         run: |
           apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf curl git
+          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
+            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> $GITHUB_PATH
           echo "/prjxray/env/bin" >> $GITHUB_PATH
@@ -192,7 +201,8 @@ jobs:
         timeout-minutes: 15
         run: |
           apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf curl git
+          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
+            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> $GITHUB_PATH
           echo "/prjxray/env/bin" >> $GITHUB_PATH
@@ -241,7 +251,8 @@ jobs:
         timeout-minutes: 15
         run: |
           apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf curl git
+          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
+            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> $GITHUB_PATH
           echo "/prjxray/env/bin" >> $GITHUB_PATH
@@ -290,7 +301,8 @@ jobs:
         timeout-minutes: 15
         run: |
           apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf curl git
+          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
+            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
           curl -LsSf https://astral.sh/uv/install.sh | sh
           echo "$HOME/.local/bin" >> $GITHUB_PATH
           echo "/prjxray/env/bin" >> $GITHUB_PATH
