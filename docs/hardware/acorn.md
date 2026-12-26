@@ -2,7 +2,7 @@
 
 # Sqrl Acorn CLE-215+ / LiteFury
 
-The Sqrl Acorn CLE-215+ is an M.2 form factor PCIe FPGA accelerator card, pin-compatible with the [NiteFury and LiteFury](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury) boards. In the fpgas.online infrastructure it has two setups: on a Raspberry Pi 5 through a Waveshare HAT (Welland), and on a Compute Blade with a CM4 or CM5 (PS1). Either way JTAG (P1) and the UART and spare GPIOs (P2) reach the host's GPIO pins through adapted Pico-EZmate cables. How each setup is wired is in [`docs/wiring/acorn/wiring.toml`](../wiring/acorn/wiring.toml), which fpgas-verify reads.
+The Sqrl Acorn CLE-215+ is an M.2 form factor PCIe FPGA accelerator card. LiteX's `sqrl_acorn.py` gives its variants (`cle-101`, `cle-215`, `cle-215+`) one pin list, and says "The 101 variant is eguivalent [sic] to the LiteFury and 215 variant equivalent to the NiteFury"; those two boards are documented in RHS Research's [NiteFury and LiteFury](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury) repository, which does not mention the Acorn. In the fpgas.online infrastructure it has two setups: on a Raspberry Pi 5 through a Waveshare HAT (Welland), and on a Compute Blade with a CM4 or CM5 (PS1). Either way JTAG (P1) and the UART and spare GPIOs (P2) reach the host's GPIO pins through adapted Pico-EZmate cables. How each setup is wired is in [`docs/wiring/acorn/wiring.toml`](../wiring/acorn/wiring.toml), which fpgas-verify reads.
 
 The pin tables and wiring sheets are in [`docs/wiring/acorn/`](../wiring/acorn/README.md), generated from `wiring.toml`.
 
