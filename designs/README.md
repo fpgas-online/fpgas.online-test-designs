@@ -51,8 +51,9 @@ GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acor
 - **`CHIPDB` must be set for every openXC7 build.** It names the directory of nextpnr-xilinx's chip databases.
   Without it, LiteX stops before place and route with "Error: please specify the directory, where you store your
   nextpnr-xilinx chipdb files in the environment variable CHIPDB (directory may be empty)". The directory may
-  start empty: the first build for each FPGA part writes that part's database there (with `bbasm`, from the
-  openXC7 snap), and later builds reuse it.
+  start empty: the first build for each FPGA part writes that part's database there, with the snap's
+  `bbaexport.py` and `bbasm`, and later builds reuse it. `chipdb/` is in `.gitignore`: the databases are large and
+  belong to no commit.
 - **`GIT_CEILING_DIRECTORIES="$PWD"`** keeps this repository's commit out of the BIOS, so builds of different
   commits that change nothing in a design make the same design (see the comment at the top of the workflow). A
   build without it works.
@@ -61,8 +62,10 @@ GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acor
   - the openXC7 snap, version 0.8.2;
   - the snap aliases `nextpnr-xilinx`, `fasm2frames`, `xc7frames2bit` and `bbasm`.
 
-Every openXC7 build takes this form, `designs/<design>/gateware/<script>.py --toolchain openxc7 --build` with
-`CHIPDB` set. The iCE40 boards (Fomu, TT FPGA) are built as CI's Fomu job builds them, with no `--toolchain` and no
+The other openXC7 builds in CI take the same form, `designs/<design>/gateware/<script>.py --toolchain openxc7
+--build` with `CHIPDB` set, with one exception: pcie-enumeration is built in the `regymm/openxc7` container with more
+settings and two workarounds, which [pcie-enumeration/README.md](pcie-enumeration/README.md) describes. The iCE40
+boards (Fomu, TT FPGA) are built as CI's Fomu job builds them, with no `--toolchain` and no
 `CHIPDB`: `GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_fomu.py --build`.
 
 Bitstreams are written to `designs/<design>/build/<board>-<variant>-<flow>/gateware/`, for example

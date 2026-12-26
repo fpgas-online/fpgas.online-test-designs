@@ -15,8 +15,12 @@ README = (REPO / "designs" / "README.md").read_text()
 WORKFLOW = yaml.safe_load((REPO / ".github" / "workflows" / "build-uart-test.yml").read_text())
 
 
+def _building_section():
+    return README.split("## Building", 1)[1].split("\n## ", 1)[0]
+
+
 def _building_block():
-    section = README.split("## Building", 1)[1].split("\n## ", 1)[0]
+    section = _building_section()
     blocks = re.findall(r"```sh\n(.*?)```", section, re.DOTALL)
     assert blocks, 'no ```sh block in designs/README.md "Building"'
     return blocks[0]
@@ -44,7 +48,7 @@ def test_the_readme_sets_chipdb_where_ci_does():
     step = _acorn_build_step()
     assert step["env"]["CHIPDB"] == "${{ github.workspace }}/chipdb"  # the checkout's top directory, + /chipdb
     assert _commands(_building_block())[1] == 'export CHIPDB="$PWD/chipdb"'
-    assert "from the repository's top directory" in README
+    assert "from the repository's top directory" in _building_section()
 
 
 def test_litex_still_stops_without_chipdb():
@@ -56,6 +60,15 @@ def test_litex_still_stops_without_chipdb():
     assert quoted, "designs/README.md does not quote LiteX's CHIPDB message"
     assert f'print("{quoted.group(1)}")' in source
     assert "os.environ.get('CHIPDB')" in source
+    after = source.split(f'print("{quoted.group(1)}")', 1)[1]
+    assert after.lstrip().startswith("exit(1)")
+
+
+def test_the_chipdb_directory_is_ignored():
+    import subprocess
+
+    check = subprocess.run(["git", "check-ignore", "-q", "chipdb/xc7a200t.bin"], cwd=REPO)
+    assert check.returncode == 0, "chipdb/ is not in .gitignore"
 
 
 def test_the_acorn_scripts_docstring_sets_chipdb():
