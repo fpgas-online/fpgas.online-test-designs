@@ -30,7 +30,9 @@ A board that fails is left as it was found, so it fails again until the card res
 "/etc/fpgas-verify/…ini"}`.
 
 **What a restart of the Pi does to the card depends on the setup, so the check is opt-in.** Where a restart of the Pi does not reach the
-card, every board fails after a restart, so switch the check on only for a setup that has been measured. Outside the fleet nothing says how a host is restarted, which is why it is off by default.
+card, every board fails after a restart, so switch the check on only for a setup that has been measured. It is off
+by default, and no file of ours switches it on, on the fpgas.online fleet or elsewhere: the fleet's Pi root writes
+only `fleet.ini` into `/etc/fpgas-verify/`, and that sets `publish` alone.
 
 Two limits. A reset of the SoC (a write to `ctrl_reset`) also returns the register to `0x12345678`, and the
 check cannot tell that from configuration. And anyone with root on the Pi can write the register; the check is

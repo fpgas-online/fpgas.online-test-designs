@@ -27,7 +27,7 @@ read; and the FPGA is never reconfigured.
              Waveshare HAT. On a Compute Blade (CM4 or CM5) they are not wired: the test is not run there, said
              so, and left out of `wiring`
 
-Opt-in (`power-cycle-check = on`, config.py; off outside the fpgas.online fleet), after pcie-bar0:
+Opt-in (`power-cycle-check = on`, config.py; off unless a file says so, and none of ours does), after pcie-bar0:
 
   power-cycle  the FPGA restarted since the last check (check.power_cycle_verdict): the ctrl scratch
                register holds its reset value, or this boot's marker. The marker is written at the end of
