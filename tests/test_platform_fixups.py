@@ -9,7 +9,9 @@ from litex_boards.platforms import digilent_arty, kosagi_fomu_evt, kosagi_netv2
 from migen import ClockDomain
 
 from designs._shared.platform_fixups import (
+    DEFAULT_CHIPDB,
     constrain_openxc7_clocks,
+    default_chipdb,
     fix_openxc7_reduced_drive_iostandards,
     require_litex_boards_timing,
     require_timing,
@@ -258,3 +260,34 @@ def test_the_eth_reference_clock_comes_from_the_board_not_the_phy():
     soc = _litex_boards_soc(platform, "sys", "eth", board="kosagi_netv2")  # no Ethernet PHY in this SoC
     require_litex_boards_timing(soc, 50e6)
     assert platform.toolchain.clocks[soc.crg.cd_eth.clk][0] == 20.0
+
+
+def test_chipdb_defaults_to_the_repositorys_ignored_chipdb_directory():
+    repo = Path(__file__).resolve().parents[1]
+    assert repo / "chipdb" == DEFAULT_CHIPDB
+    assert DEFAULT_CHIPDB.is_absolute()  # LiteX reads CHIPDB after changing into the build directory
+    import subprocess
+
+    assert subprocess.run(["git", "check-ignore", "-q", "chipdb/x.bin"], cwd=repo).returncode == 0
+
+
+@pytest.mark.parametrize("environ", [{}, {"CHIPDB": ""}])
+def test_an_unset_or_empty_chipdb_gets_the_default_and_its_directory(tmp_path, environ):
+    default = tmp_path / "chipdb"
+    assert default_chipdb(environ, default) == str(default)
+    assert environ["CHIPDB"] == str(default)
+    assert default.is_dir()
+
+
+def test_a_chipdb_already_set_is_left_as_it_is(tmp_path):
+    mine = tmp_path / "mine"
+    environ = {"CHIPDB": str(mine)}
+    assert default_chipdb(environ, tmp_path / "chipdb") == str(mine)
+    assert environ == {"CHIPDB": str(mine)}
+    assert not mine.exists() and not (tmp_path / "chipdb").exists()
+
+
+def test_importing_the_module_set_chipdb():
+    import os
+
+    assert os.environ.get("CHIPDB")
