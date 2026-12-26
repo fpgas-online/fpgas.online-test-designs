@@ -1,19 +1,24 @@
 # .github/workflows/reproducible-build.yml
 #
 # Builds of commits that change nothing a design is built from must make the same design (#471): otherwise a
-# merge of a docs page can turn a build that met timing into one that does not. This job builds one design
+# merge of a docs page can turn a build that met timing into one that does not. Each job builds one design
 # three times in the same directory, twice at this commit and once after an empty commit, and
 # scripts/compare_builds.py compares build 1 with each of the others: exit status, BIOS image, Yosys netlist and
 # cell counts, the routed design, every nextpnr "Max frequency" line seed by seed, and the bitstream's
 # configuration data when timing was met. A new source of variation in the flow then fails here, named, and
 # not at a failed publish.
 #
-# The design is the LiteFury (CLE-101) DDR Memory Test: the build whose run-to-run variation stopped the
-# publish of 2b029ae (#471), and the largest openXC7 SoC with a BIOS that is built here.
+# The designs, each built with the very command its publishing workflow runs (tests/test_reproducible_builds.py
+# holds each entry to that command), so this checks what ships:
+# * the LiteFury (CLE-101) DDR Memory Test: the build whose run-to-run variation stopped the publish of 2b029ae
+#   (#471), and the largest openXC7 SoC with a BIOS that is built here;
+# * the three published openXC7 UART tests (Arty A7-35T, NeTV2 A7-35T and A7-100T). Until their builds passed
+#   --no-ident-version, their identifier carried the build's time, and every merge shipped a differently placed
+#   and routed bitstream of the same code (#471), which this job did not see because it built only the DDR test.
 #
 # Its name does not start with "Build: " and it uploads nothing, so Collect Bitstreams neither waits for it nor
 # takes anything from it (tests/test_collect_bitstreams.py).
-name: "Reproducibility: DDR Memory Test, LiteFury (CLE-101)"
+name: "Reproducibility: published openXC7 builds"
 
 on:
   push:
@@ -21,6 +26,10 @@ on:
   pull_request:
     paths:
       - "designs/ddr-memory/**"
+      - "designs/uart/**"
+      # the publishing workflows whose build commands the jobs repeat
+      - ".github/workflows/build-ddr-test.yml"
+      - ".github/workflows/build-uart-test.yml"
       - "designs/_shared/**"
       # designs/_shared/build_helpers.py checks it exists at import
       - "scripts/fix_yosys_edif_libref.py"
@@ -38,15 +47,42 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
-# Timeouts as the build workflows' (#449): the install steps keep their limits; the three builds take about
-# 8 minutes together (two builds took 5 minutes in this job on 25 Dec 2026), so 30 is more than three times that.
+# Timeouts as the build workflows' (#449): the install steps keep their limits; the DDR test's three builds, the
+# largest here, take about 8 minutes together (two builds took 5 minutes in this job on 25 Dec 2026), so 30 is more
+# than three times that.
 # The job's 90 is the 45-minute install, the 30 minutes of builds and 15 for the rest.
 jobs:
 
   three-builds:
-    name: "Build three times and compare"
+    name: "Build three times and compare: ${{ matrix.design }}"
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        # script and args: the publishing workflow's command is
+        # GIT_CEILING_DIRECTORIES="$PWD" uv run python <script> <args> --build; out: its build directory.
+        include:
+          - design: "DDR Memory Test, LiteFury (CLE-101)"
+            publish: build-ddr-test.yml
+            script: designs/ddr-memory/gateware/ddr_soc_acorn.py
+            args: "--no-ident-version --variant cle-101 --toolchain openxc7"
+            out: designs/ddr-memory/build/acorn-cle-101-yosys-nextpnr
+          - design: "UART Test, Arty A7-35T"
+            publish: build-uart-test.yml
+            script: designs/uart/gateware/uart_soc_arty.py
+            args: "--no-ident-version --variant a7-35 --toolchain openxc7"
+            out: designs/uart/build/arty-a7-35-yosys-nextpnr
+          - design: "UART Test, NeTV2 A7-35T"
+            publish: build-uart-test.yml
+            script: designs/uart/gateware/uart_soc_netv2.py
+            args: "--no-ident-version --variant a7-35 --toolchain openxc7"
+            out: designs/uart/build/netv2-a7-35-yosys-nextpnr
+          - design: "UART Test, NeTV2 A7-100T"
+            publish: build-uart-test.yml
+            script: designs/uart/gateware/uart_soc_netv2.py
+            args: "--no-ident-version --variant a7-100 --toolchain openxc7"
+            out: designs/uart/build/netv2-a7-100-yosys-nextpnr
     steps:
       - uses: actions/checkout@v4
 
@@ -69,13 +105,15 @@ jobs:
         timeout-minutes: 15
         run: bash scripts/uv_sync_retry.sh --extra build
 
-      # The same command as the LiteFury (CLE-101) job of build-ddr-test.yml, three times: builds 1 and 2 at this
-      # commit, build 3 after an empty commit made here, which changes nothing the design is built from. A build
-      # that fails timing still counts: what is compared is whether it fails the same way.
-      - name: Build the LiteFury (CLE-101) DDR test three times
+      # The publishing workflow's command, three times: builds 1 and 2 at this commit, build 3 after an empty commit
+      # made here, which changes nothing the design is built from. A build that fails timing still counts: what is
+      # compared is whether it fails the same way.
+      - name: Build three times
         timeout-minutes: 30
         env:
-          OUT: designs/ddr-memory/build/acorn-cle-101-yosys-nextpnr
+          OUT: ${{ matrix.out }}
+          SCRIPT: ${{ matrix.script }}
+          ARGS: ${{ matrix.args }}
         run: |
           for n in 1 2 3; do
             if [ "$n" = 3 ]; then
@@ -86,11 +124,9 @@ jobs:
             rm -rf "$OUT"
             mkdir -p "repro/$n"
             rc=0
-            GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/ddr-memory/gateware/ddr_soc_acorn.py \
-              --no-ident-version \
-              --variant cle-101 \
-              --toolchain openxc7 \
-              --build > "repro/$n/build.log" 2>&1 || rc=$?
+            # $ARGS unquoted on purpose: it is several arguments, none with a space in it.
+            # shellcheck disable=SC2086
+            GIT_CEILING_DIRECTORIES="$PWD" uv run python "$SCRIPT" $ARGS --build > "repro/$n/build.log" 2>&1 || rc=$?
             echo "$rc" > "repro/$n/rc"
             echo "build $n: exit status $rc"
             mv "$OUT" "repro/$n/out"

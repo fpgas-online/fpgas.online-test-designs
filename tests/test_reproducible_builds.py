@@ -12,30 +12,32 @@ Three things in the pinned LiteX made every CI build of a SoC different:
   (``BIOS_NO_BUILD_TIME``) whenever the identifier carries no time, so ``--no-ident-version`` removes it too.
 
 So every build command of a SoC sets ``GIT_CEILING_DIRECTORIES`` to the checkout, and every one whose script
-takes ``ident_version`` from LiteX's parser passes ``--no-ident-version``. Scripts that set ``ident_version``
-in their own code are listed in ``IDENT_VERSION_IN_SOURCE``: the flag cannot turn it off there, so those builds
-still differ from run to run until their source changes (issue #471).
+takes ``ident_version`` from LiteX's parser passes ``--no-ident-version``. No script sets ``ident_version`` in its
+own code, where the flag could not turn it off: the three openXC7 UART tests did, through
+``designs/_shared/build_helpers.default_soc_kwargs``, and so did the two PCIe enumeration scripts, so every merge
+placed and routed them anew; the UART tests' published bitstreams changed at every merge, and on 26 Dec 2026 one
+such placement of the NiteFury PCIe build failed fasm2frames and stopped a publish (#471, #480).
+
+``.github/workflows/reproducible-build.yml`` builds each of its designs with its publishing workflow's own command,
+which the last tests here hold it to, so that check is of what ships.
 """
 
 import pathlib
 import re
 
 import pytest
+import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO / ".github" / "workflows"
 BUILD = re.compile(r"^\s+(?:\S.*?)?uv run (?:\S+ )*?python (?P<script>designs/\S+\.py)")
 CEILING = 'GIT_CEILING_DIRECTORIES="$PWD"'
 
-# Their source sets ident_version=True itself (or through designs/_shared/build_helpers.default_soc_kwargs), so
-# the identifier keeps the build's time whatever the command line says.
-IDENT_VERSION_IN_SOURCE = {
-    "designs/pcie-enumeration/gateware/pcie_soc_acorn.py",
-    "designs/pcie-enumeration/gateware/pcie_soc_netv2.py",
-    "designs/uart/gateware/uart_soc_acorn.py",
-    "designs/uart/gateware/uart_soc_arty.py",
-    "designs/uart/gateware/uart_soc_netv2.py",
-}
+FORCES_IDENT_VERSION = re.compile(r"""ident_version["']?\]?\s*[=:]\s*True""")
+# The Acorn LitePCIe SoC is not built by any workflow here: its bitstreams are a pinned Vivado release, which
+# designs/acorn-pcie/tools/publish_release.py makes once and never rebuilds; it is one of the driver's version
+# inputs (packaging/acorn-litepcie/build_debs.py), so changing it would change every driver package.
+PINNED_RELEASE_SOURCES = {"designs/acorn-pcie/gateware/acorn_pcie_soc.py"}
 
 
 def build_commands():
@@ -61,9 +63,10 @@ def is_soc(script):
 
 
 def uses_litex_parser(script):
-    """The script hands LiteX's parsed arguments, ident_version among them, to its SoC."""
+    """The script hands LiteX's parsed arguments, ident_version among them, to its SoC: itself, or through
+    build_helpers.default_soc_kwargs, which returns parser.soc_argdict."""
     text = (REPO / script).read_text()
-    return "soc_argdict" in text and 'pop("ident_version"' not in text
+    return ("soc_argdict" in text or "default_soc_kwargs(parser" in text) and 'pop("ident_version"' not in text
 
 
 SOC_BUILDS = [c for c in build_commands() if is_soc(c[1])]
@@ -80,14 +83,75 @@ def test_every_soc_build_hides_this_repository_from_litex(workflow, script, comm
 
 @pytest.mark.parametrize(("workflow", "script", "command"), SOC_BUILDS)
 def test_every_parser_driven_identifier_leaves_out_the_build_time(workflow, script, command):
-    if script in IDENT_VERSION_IN_SOURCE or not uses_litex_parser(script):
+    if not uses_litex_parser(script):
         assert "--no-ident-version" not in command, f"{workflow}: --no-ident-version does nothing for {script}"
         return
     assert "--no-ident-version" in command, f"{workflow}: {script} puts the build's time in its identifier"
 
 
-def test_the_scripts_that_set_ident_version_themselves_still_do():
-    # If one of them stops, it belongs with the others, and IDENT_VERSION_IN_SOURCE should lose it.
-    for script in IDENT_VERSION_IN_SOURCE:
-        text = (REPO / script).read_text()
-        assert re.search(r"ident_version\s*=\s*True", text) or "default_soc_kwargs" in text, script
+def test_no_design_forces_the_build_time_into_its_identifier():
+    """In a script's own code (or a helper's) ident_version=True cannot be turned off by --no-ident-version."""
+    sources = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "designs").rglob("*.py") if "/build/" not in
+                     p.as_posix())
+    assert "designs/_shared/build_helpers.py" in sources
+    forcing = [s for s in sources if s not in PINNED_RELEASE_SOURCES and FORCES_IDENT_VERSION.search(
+        (REPO / s).read_text())]
+    assert forcing == []
+
+
+def test_the_pinned_release_sources_are_built_by_no_workflow():
+    built = {script for _, script, _ in build_commands()}
+    assert PINNED_RELEASE_SOURCES - built == PINNED_RELEASE_SOURCES
+    for source in PINNED_RELEASE_SOURCES:
+        assert (REPO / source).exists(), source
+
+
+def test_the_pattern_catches_every_way_a_script_forced_it():
+    for text in ('soc_kwargs["ident_version"] = True', "ident_version=True,", "ident_version  = True,",
+                 "soc_kwargs['ident_version']=True", '"ident_version": True'):
+        assert FORCES_IDENT_VERSION.search(text), text
+    for text in ('soc_kwargs.pop("ident_version", None)', "ident_version = False", "with_build_time=ident_version"):
+        assert not FORCES_IDENT_VERSION.search(text), text
+
+
+# The reproducibility workflow: each of its designs is built there with the command that publishes it.
+REPRO = yaml.safe_load((WORKFLOWS / "reproducible-build.yml").read_text())
+REPRO_JOB = REPRO["jobs"]["three-builds"]
+MATRIX = REPRO_JOB["strategy"]["matrix"]["include"]
+PUBLISHED_OPENXC7 = {  # the openXC7 SoC builds whose bitstreams are in a published package, by workflow and job
+    ("build-ddr-test.yml", "build-acorn-cle-101"),
+    ("build-uart-test.yml", "build-arty"),
+    ("build-uart-test.yml", "build-netv2-a7-35"),
+    ("build-uart-test.yml", "build-netv2-a7-100"),
+}
+
+
+def _publish_command(workflow, out):
+    """The one build command of *workflow* whose build directory is *out*, as one line."""
+    jobs = yaml.safe_load((WORKFLOWS / workflow).read_text())["jobs"]
+    found = []
+    for name, job in jobs.items():
+        runs = [s["run"] for s in job["steps"] if "run" in s and " designs/" in s["run"] and "--build" in s["run"]]
+        uploads = [s["with"]["path"] for s in job["steps"] if s.get("uses", "").startswith("actions/upload-artifact")]
+        if any(out + "/" in path for path in uploads):
+            (run,) = runs
+            found.append((name, " ".join(part.strip().rstrip("\\").strip() for part in run.strip().splitlines())))
+    assert len(found) == 1, (workflow, out, found)
+    return found[0]
+
+
+@pytest.mark.parametrize("entry", MATRIX, ids=[e["design"] for e in MATRIX])
+def test_the_reproducibility_check_builds_exactly_what_is_published(entry):
+    job, command = _publish_command(entry["publish"], entry["out"])
+    assert command == f'{CEILING} uv run python {entry["script"]} {entry["args"]} --build', job
+
+
+def test_the_reproducibility_check_covers_every_published_openxc7_soc():
+    covered = {(e["publish"], _publish_command(e["publish"], e["out"])[0]) for e in MATRIX}
+    assert covered == PUBLISHED_OPENXC7
+
+
+def test_the_reproducibility_build_step_runs_the_matrix_command():
+    (step,) = [s for s in REPRO_JOB["steps"] if s.get("name") == "Build three times"]
+    assert step["env"] == {"OUT": "${{ matrix.out }}", "SCRIPT": "${{ matrix.script }}", "ARGS": "${{ matrix.args }}"}
+    assert f'{CEILING} uv run python "$SCRIPT" $ARGS --build >' in step["run"]

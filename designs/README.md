@@ -41,6 +41,7 @@ CLE-215+ (`.github/workflows/build-uart-test.yml`, job "Acorn CLE-215+"), from t
 ```sh
 uv sync --extra build
 GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acorn.py \
+  --no-ident-version \
   --variant cle-215+ \
   --toolchain openxc7 \
   --build
@@ -58,6 +59,9 @@ GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acor
 - **`GIT_CEILING_DIRECTORIES="$PWD"`** keeps this repository's commit out of the BIOS, so builds of different
   commits that change nothing in a design make the same design (see the comment at the top of the workflow). A
   build without it works.
+- **`--no-ident-version`** keeps the build's date and time out of the SoC identifier. With them in it, every build
+  makes a different netlist, so nextpnr places and routes the design anew each time and its timing can change
+  between builds of the same code (issue #471). A build without it works.
 - **The tools CI installs first:**
   - the apt packages `yosys`, `gcc-riscv64-unknown-elf` and `picolibc-riscv64-unknown-elf`;
   - the openXC7 snap, version 0.8.2;
