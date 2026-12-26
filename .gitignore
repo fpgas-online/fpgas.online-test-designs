@@ -232,3 +232,6 @@ docs/wiring/acorn/ref/
 
 # The views build writes here before it moves the PNGs to generated/views/.
 tmp-views/
+
+# nextpnr-xilinx chip databases written by openXC7 builds (CHIPDB="$PWD/chipdb", designs/README.md)
+/chipdb/
