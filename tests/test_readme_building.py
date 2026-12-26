@@ -47,16 +47,23 @@ def test_the_readme_runs_the_same_build_commands_as_ci():
 
 def test_ci_builds_take_the_documented_path():
     """CI's snap builds set no CHIPDB and make no directory: like a local build, they use the default, so a passing CI
-    build shows the documented build works. Only the container jobs (CHIPDB=/chipdb, their image's) set it."""
+    build shows the documented build works. Only pcie-enumeration-build.yml's container jobs set it, to /chipdb,
+    their image's. Checked at every level an env can be set, and any way a run block can name it."""
     from designs._shared.platform_fixups import DEFAULT_CHIPDB
 
     assert REPO / "chipdb" == DEFAULT_CHIPDB
+    container = "pcie-enumeration-build.yml"
     found = []
     for workflow in sorted((REPO / ".github" / "workflows").glob("*.yml")):
-        for name, job in yaml.safe_load(workflow.read_text())["jobs"].items():
+        data = yaml.safe_load(workflow.read_text())
+        allowed = (None, "/chipdb") if workflow.name == container else (None,)
+        if (data.get("env") or {}).get("CHIPDB") is not None:
+            found.append(f"{workflow.name}: workflow env")
+        for name, job in data["jobs"].items():
+            if (job.get("env") or {}).get("CHIPDB") is not None:
+                found.append(f"{workflow.name} {name}: job env")
             for step in job.get("steps", []):
-                chipdb = (step.get("env") or {}).get("CHIPDB")
-                if chipdb not in (None, "/chipdb") or "$CHIPDB" in step.get("run", ""):
+                if (step.get("env") or {}).get("CHIPDB") not in allowed or "CHIPDB" in step.get("run", ""):
                     found.append(f"{workflow.name} {name}: {step.get('name')}")
     assert found == []
     assert "openxc7" in _acorn_build_step()["run"]
