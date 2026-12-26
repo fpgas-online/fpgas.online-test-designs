@@ -7,6 +7,7 @@ build-uart-test.yml's "Acorn CLE-215+" job that builds the bitstream, and its ac
 
 import pathlib
 import re
+import subprocess
 
 import yaml
 
@@ -81,13 +82,16 @@ def test_the_chipdb_directory_is_ignored():
 
 
 def test_nothing_under_designs_says_chipdb_must_be_set():
-    """With the default, a sentence that CHIPDB must be set, or a CHIPDB= to copy, is false: any line, any file."""
+    """With the default, a sentence that CHIPDB must be set, or a CHIPDB= to copy, is false, in any .py or .md
+    file of this repository under designs/ (git's files: not the third-party pcie_7x submodule). Markdown's
+    backticks, and a sentence wrapped across lines, are read through."""
+    c = r"`?CHIPDB`?"
     false = re.compile(
-        r"CHIPDB must be set|CHIPDB is required|[Rr]equires? (the |these )?(environment variables?|CHIPDB)"
-        r"|[Ss]et CHIPDB (first|before)|export CHIPDB|CHIPDB="
+        rf"{c} must be set|{c} is required|[Rr]equires? (the |these )?(environment variables?|{c})"
+        rf"|[Ss]et {c} (first|before)|export {c}|CHIPDB="
     )
-    files = sorted((REPO / "designs").glob("**/*.py")) + sorted((REPO / "designs").glob("**/*.md"))
+    listed = subprocess.run(["git", "ls-files", "-z", "designs"], cwd=REPO, capture_output=True, text=True, check=True)
+    files = [REPO / f for f in listed.stdout.split("\0") if f.endswith((".py", ".md"))]
     assert any(p.name == "uart_soc_acorn.py" for p in files)
-    found = [f"{p.relative_to(REPO)}:{n}" for p in files for n, line in enumerate(p.read_text().splitlines(), 1)
-             if false.search(line)]  # fmt: skip
+    found = [str(p.relative_to(REPO)) for p in files if false.search(re.sub(r"\s+", " ", p.read_text()))]
     assert found == []

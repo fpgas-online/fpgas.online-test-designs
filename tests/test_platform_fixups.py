@@ -299,7 +299,7 @@ def _openxc7_scripts():
     for workflow in (repo / ".github" / "workflows").glob("*.yml"):
         for line in re.sub(r"\\\n\s*", " ", workflow.read_text()).splitlines():
             if re.search(r"--toolchain[ =]openxc7", line):
-                scripts.update(re.findall(r"(designs/[\w-]+/gateware/\w+\.py)", line))
+                scripts.update(s for s in re.findall(r"([\w./-]+\.py)\b", line) if (repo / s).is_file())
     return repo, sorted(scripts)
 
 
@@ -327,6 +327,7 @@ def test_every_openxc7_script_gets_the_default_chipdb_when_imported():
     repo, scripts = _openxc7_scripts()
     assert "designs/uart/gateware/uart_soc_acorn.py" in scripts
     assert "designs/pcie-enumeration/gateware/pcie_soc_acorn.py" in scripts
+    assert "tmp/diag_pll.py" in scripts  # CI runs these two diagnostics with openxc7 too
     env = {k: v for k, v in os.environ.items() if k != "CHIPDB"}
     proc = subprocess.run(
         [sys.executable, "-c", _IMPORT_EACH, *scripts], cwd=repo, env=env, capture_output=True, text=True, check=False
