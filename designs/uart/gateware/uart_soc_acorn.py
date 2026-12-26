@@ -6,7 +6,8 @@ Same approach as the NeTV2 target: minimal SoC with CPU + BIOS + UART.
 The Acorn UART connects to the RPi via the P2 header (FPGA TX=K2, RX=J2).
 Serial port on the RPi is /dev/ttyAMA0 (GPIO14/15).
 
-Build command (from repo root):
+Build command (from repo root; CHIPDB must be set, see designs/README.md "Building"):
+    export CHIPDB="$PWD/chipdb"; mkdir -p "$CHIPDB"
     uv run python designs/uart/gateware/uart_soc_acorn.py --toolchain openxc7 --build
 
 Variants:
