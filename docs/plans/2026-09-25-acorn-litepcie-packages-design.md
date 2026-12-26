@@ -383,8 +383,11 @@ this repository's own. That action versions a checkout, and the driver packages 
   change a CSR the driver uses is caught by the cross-check (§3.2), which reads `release.toml` whatever
   directory it is in;
 - `designs/acorn-pcie/gateware/acorn_pcie_soc.py`;
-- `designs/_shared/`, which `acorn_pcie_soc.py` imports: `migen_compat`, `build_helpers`, `dna_reader`,
-  `pin_check`, `s7pcie_clocking` and `uartbone_break`;
+- the modules of `designs/_shared/` that `acorn_pcie_soc.py` imports, and no others (`DRIVER_SHARED_MODULES` in
+  `build_debs.py`): `__init__`, `acorn_p2`, `build_helpers`, `dna_reader`, `migen_compat`, `pin_check`,
+  `s7pcie_clocking`, `uart_break` and `uartbone_break`. Until 27 Dec 2026 this was the whole directory, so a change
+  to a module only other designs use gave the driver a new version; `tests/test_acorn_driver_inputs.py` fails when
+  the script imports a file of this repository not listed, or a listed module it does not import;
 - `uv.lock`;
 - `.github/workflows/acorn-litepcie.yml`.
 

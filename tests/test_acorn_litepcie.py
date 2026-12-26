@@ -14,7 +14,8 @@ import subprocess
 
 import pytest
 
-_DIR = pathlib.Path(__file__).resolve().parents[1] / "packaging" / "acorn-litepcie"
+REPO = pathlib.Path(__file__).resolve().parents[1]
+_DIR = REPO / "packaging" / "acorn-litepcie"
 
 
 def _load(name):
@@ -62,7 +63,7 @@ def test_at_the_series_tag_the_version_is_the_series(repo):
 
 def test_each_commit_that_changes_an_input_moves_the_version(repo):
     _commit(repo, "uv.lock", "1\n", "lock")
-    _commit(repo, "designs/_shared/x.py", "1\n", "shared")
+    _commit(repo, "designs/_shared/build_helpers.py", "1\n", "a shared module the driver's build imports")
     assert bd.driver_version(repo) == "0.0.post2"
 
 
@@ -70,6 +71,7 @@ def test_a_commit_that_changes_no_input_leaves_the_version_alone(repo):
     _commit(repo, "uv.lock", "1\n", "lock")
     _commit(repo, "README.md", "1\n", "docs")
     _commit(repo, "packaging/acorn-pcie/release.toml", "1\n", "a bitstreams pin move is not a driver input")
+    _commit(repo, "designs/_shared/platform_fixups.py", "1\n", "a shared module only other designs import")
     assert bd.driver_version(repo) == "0.0.post1"
 
 
@@ -106,13 +108,30 @@ def test_the_version_refuses_a_shallow_clone(repo, tmp_path):
 
 
 def test_the_version_inputs_are_the_ones_the_spec_names():
-    assert set(bd.VERSION_INPUTS) == {
+    others = {
         "packaging/acorn-litepcie/",
         "designs/acorn-pcie/gateware/acorn_pcie_soc.py",
-        "designs/_shared/",
         "uv.lock",
         ".github/workflows/acorn-litepcie.yml",
     }
+    shared = {f"designs/_shared/{name}" for name in bd.DRIVER_SHARED_MODULES}
+    assert set(bd.VERSION_INPUTS) == others | shared
+    spec = (REPO / "docs/plans/2026-09-25-acorn-litepcie-packages-design.md").read_text()
+    for name in bd.DRIVER_SHARED_MODULES:
+        assert f"`{name.removesuffix('.py')}`" in spec, f"§3.8 does not name designs/_shared/{name}"
+
+
+def _concurrency_block(workflow):
+    text = (REPO / ".github/workflows" / workflow).read_text()
+    start = text.index("\nconcurrency:\n") + 1
+    return text[start : text.index("\n\n", start)]
+
+
+def test_runs_on_main_queue_as_the_bitstreams_publish_does():
+    """Issue 462: a run on main publishes, so runs on main queue in one group and never overlap or cancel."""
+    block = _concurrency_block("acorn-litepcie.yml")
+    assert block == _concurrency_block("collect-bitstreams.yml")
+    assert "queue: ${{ github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && 'max'" in block
 
 
 # -- kernels.toml ----------------------------------------------------------------------------------------

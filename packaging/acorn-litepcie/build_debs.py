@@ -51,10 +51,24 @@ HOMEPAGE = "https://github.com/fpgas-online/fpgas.online-test-designs"
 
 # What the driver packages are built from (§3.8). packaging/acorn-pcie/ (the bitstreams pin) is deliberately
 # not one: a pin move that changes a CSR the driver reads is caught by csr_check.py instead.
+# Of designs/_shared/, only the modules acorn_pcie_soc.py imports, so a change to a module only other designs use
+# (platform_fixups.py, the iCE40 helpers) does not give the driver a new version and rebuild every module package.
+# tests/test_acorn_driver_inputs.py fails when acorn_pcie_soc.py imports a file of this repository not listed here.
+DRIVER_SHARED_MODULES = (
+    "__init__.py",
+    "acorn_p2.py",
+    "build_helpers.py",
+    "dna_reader.py",
+    "migen_compat.py",
+    "pin_check.py",
+    "s7pcie_clocking.py",
+    "uart_break.py",
+    "uartbone_break.py",
+)
 VERSION_INPUTS = (
     "packaging/acorn-litepcie/",
     "designs/acorn-pcie/gateware/acorn_pcie_soc.py",
-    "designs/_shared/",
+    *(f"designs/_shared/{name}" for name in DRIVER_SHARED_MODULES),
     "uv.lock",
     ".github/workflows/acorn-litepcie.yml",
 )
