@@ -70,6 +70,9 @@ VERSION_INPUTS = (
     "designs/acorn-pcie/gateware/acorn_pcie_soc.py",
     *(f"designs/_shared/{name}" for name in DRIVER_SHARED_MODULES),
     "uv.lock",
+    # The interpreter uv runs the generation on (the workflow pins none): migen's net names, and so the generated
+    # driver, have depended on the Python version (3db886d).
+    ".python-version",
     ".github/workflows/acorn-litepcie.yml",
 )
 

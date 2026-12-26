@@ -10,6 +10,7 @@ import hashlib
 import importlib.util
 import json
 import pathlib
+import re
 import subprocess
 
 import pytest
@@ -112,6 +113,7 @@ def test_the_version_inputs_are_the_ones_the_spec_names():
         "packaging/acorn-litepcie/",
         "designs/acorn-pcie/gateware/acorn_pcie_soc.py",
         "uv.lock",
+        ".python-version",
         ".github/workflows/acorn-litepcie.yml",
     }
     shared = {f"designs/_shared/{name}" for name in bd.DRIVER_SHARED_MODULES}
@@ -119,6 +121,13 @@ def test_the_version_inputs_are_the_ones_the_spec_names():
     spec = (REPO / "docs/plans/2026-09-25-acorn-litepcie-packages-design.md").read_text()
     for name in bd.DRIVER_SHARED_MODULES:
         assert f"`{name.removesuffix('.py')}`" in spec, f"§3.8 does not name designs/_shared/{name}"
+
+
+def test_the_driver_is_generated_on_the_python_of_python_version():
+    """.python-version is an input because nothing else picks the interpreter: a --python in the workflow would."""
+    workflow = (REPO / ".github/workflows/acorn-litepcie.yml").read_text()
+    assert not re.search(r"--python\b|python-version:|UV_PYTHON", workflow)
+    assert ".python-version" in bd.VERSION_INPUTS
 
 
 def _concurrency_block(workflow):

@@ -389,6 +389,8 @@ this repository's own. That action versions a checkout, and the driver packages 
   to a module only other designs use gave the driver a new version; `tests/test_acorn_driver_inputs.py` fails when
   the script imports a file of this repository not listed, or a listed module it does not import;
 - `uv.lock`;
+- `.python-version`, the interpreter uv generates the driver on (the workflow pins none). migen's net names have
+  depended on the Python version (3db886d), so a new Python can change the generated driver;
 - `.github/workflows/acorn-litepcie.yml`.
 
 The commit is `git log -1 --first-parent --format=%H -- <inputs>`. Otherwise every merge to main would be a
