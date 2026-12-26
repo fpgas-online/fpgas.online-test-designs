@@ -33,7 +33,11 @@ WORKFLOWS = REPO / ".github" / "workflows"
 BUILD = re.compile(r"^\s+(?:\S.*?)?uv run (?:\S+ )*?python (?P<script>designs/\S+\.py)")
 CEILING = 'GIT_CEILING_DIRECTORIES="$PWD"'
 
-FORCES_IDENT_VERSION = re.compile(r"""ident_version["']?\]?\s*[=:]\s*True""")
+# ident_version set to True by assignment, keyword, dict entry or setdefault; or the identifier added directly
+# (SoC.add_identifier's with_build_time defaults to True).
+FORCES_IDENT_VERSION = re.compile(
+    r"""ident_version["']?\]?\s*[=:]\s*True|setdefault\(\s*["']ident_version["']\s*,\s*True|add_identifier\("""
+)
 # The Acorn LitePCIe SoC is not built by any workflow here: its bitstreams are a pinned Vivado release, which
 # designs/acorn-pcie/tools/publish_release.py makes once and never rebuilds; it is one of the driver's version
 # inputs (packaging/acorn-litepcie/build_debs.py), so changing it would change every driver package.
@@ -110,6 +114,8 @@ def test_the_pinned_release_sources_are_built_by_no_workflow():
 
 def test_the_pattern_catches_every_way_a_script_forced_it():
     for text in (
+        'soc_kwargs.setdefault("ident_version", True)',
+        'self.add_identifier("ident", identifier="x")',
         'soc_kwargs["ident_version"] = True',
         "ident_version=True,",
         "ident_version  = True,",
@@ -125,7 +131,12 @@ def test_the_pattern_catches_every_way_a_script_forced_it():
 REPRO = yaml.safe_load((WORKFLOWS / "reproducible-build.yml").read_text())
 REPRO_JOB = REPRO["jobs"]["three-builds"]
 MATRIX = REPRO_JOB["strategy"]["matrix"]["include"]
-PUBLISHED_OPENXC7 = {  # the openXC7 SoC builds whose bitstreams are in a published package, by workflow and job
+# The builds this check repeats, by workflow and job: the LiteFury (CLE-101) DDR test, which it always built (the
+# largest openXC7 SoC with a BIOS here; Acorn packages come from the pinned release, so its bitstream is in none),
+# and the three packaged openXC7 UART tests, whose published bitstreams changed at every merge until their builds
+# passed --no-ident-version (#471). The other packaged Arty and NeTV2 SoCs (DDR, SPI flash, Ethernet) are not
+# repeated here: their configuration data was byte-identical across the published builds 2077, 2083 and 2086.
+REPEATED_BUILDS = {
     ("build-ddr-test.yml", "build-acorn-cle-101"),
     ("build-uart-test.yml", "build-arty"),
     ("build-uart-test.yml", "build-netv2-a7-35"),
@@ -153,9 +164,9 @@ def test_the_reproducibility_check_builds_exactly_what_is_published(entry):
     assert command == f"{CEILING} uv run python {entry['script']} {entry['args']} --build", job
 
 
-def test_the_reproducibility_check_covers_every_published_openxc7_soc():
+def test_the_reproducibility_check_repeats_exactly_the_builds_it_names():
     covered = {(e["publish"], _publish_command(e["publish"], e["out"])[0]) for e in MATRIX}
-    assert covered == PUBLISHED_OPENXC7
+    assert covered == REPEATED_BUILDS
 
 
 def test_the_reproducibility_build_step_runs_the_matrix_command():

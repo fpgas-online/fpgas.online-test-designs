@@ -7,7 +7,8 @@ an identification banner on boot and provides an interactive serial console
 that echoes characters -- this is all we need for the UART test.
 
 Build command (from repo root):
-    uv run python designs/uart/gateware/uart_soc_arty.py --toolchain openxc7 --build
+    GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty.py \\
+        --no-ident-version --toolchain openxc7 --build
 
 With openXC7, CHIPDB defaults to chipdb/ at the repository's top (designs/README.md "Building"), and LiteX
 finds the prjxray database in the openXC7 snap. The bitstream is written to:
