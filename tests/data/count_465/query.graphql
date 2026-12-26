@@ -1,0 +1,26 @@
+query($owner: String!, $name: String!, $oid: GitObjectID!) {
+  rateLimit { cost remaining resetAt }
+  repository(owner: $owner, name: $name) {
+    object(oid: $oid) {
+      ... on Commit {
+        oid
+        checkSuites(first: 20) {
+          totalCount
+          nodes {
+            app { slug }
+            workflowRun { databaseId event workflow { name } }
+            checkRuns(first: 50) {
+              totalCount
+              nodes {
+                databaseId
+                name
+                conclusion
+                annotations(first: 10) { totalCount nodes { title } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
