@@ -91,11 +91,13 @@ def test_every_parser_driven_identifier_leaves_out_the_build_time(workflow, scri
 
 def test_no_design_forces_the_build_time_into_its_identifier():
     """In a script's own code (or a helper's) ident_version=True cannot be turned off by --no-ident-version."""
-    sources = sorted(p.relative_to(REPO).as_posix() for p in (REPO / "designs").rglob("*.py") if "/build/" not in
-                     p.as_posix())
+    sources = sorted(
+        p.relative_to(REPO).as_posix() for p in (REPO / "designs").rglob("*.py") if "/build/" not in p.as_posix()
+    )
     assert "designs/_shared/build_helpers.py" in sources
-    forcing = [s for s in sources if s not in PINNED_RELEASE_SOURCES and FORCES_IDENT_VERSION.search(
-        (REPO / s).read_text())]
+    forcing = [
+        s for s in sources if s not in PINNED_RELEASE_SOURCES and FORCES_IDENT_VERSION.search((REPO / s).read_text())
+    ]
     assert forcing == []
 
 
@@ -107,8 +109,13 @@ def test_the_pinned_release_sources_are_built_by_no_workflow():
 
 
 def test_the_pattern_catches_every_way_a_script_forced_it():
-    for text in ('soc_kwargs["ident_version"] = True', "ident_version=True,", "ident_version  = True,",
-                 "soc_kwargs['ident_version']=True", '"ident_version": True'):
+    for text in (
+        'soc_kwargs["ident_version"] = True',
+        "ident_version=True,",
+        "ident_version  = True,",
+        "soc_kwargs['ident_version']=True",
+        '"ident_version": True',
+    ):
         assert FORCES_IDENT_VERSION.search(text), text
     for text in ('soc_kwargs.pop("ident_version", None)', "ident_version = False", "with_build_time=ident_version"):
         assert not FORCES_IDENT_VERSION.search(text), text
@@ -143,7 +150,7 @@ def _publish_command(workflow, out):
 @pytest.mark.parametrize("entry", MATRIX, ids=[e["design"] for e in MATRIX])
 def test_the_reproducibility_check_builds_exactly_what_is_published(entry):
     job, command = _publish_command(entry["publish"], entry["out"])
-    assert command == f'{CEILING} uv run python {entry["script"]} {entry["args"]} --build', job
+    assert command == f"{CEILING} uv run python {entry['script']} {entry['args']} --build", job
 
 
 def test_the_reproducibility_check_covers_every_published_openxc7_soc():
