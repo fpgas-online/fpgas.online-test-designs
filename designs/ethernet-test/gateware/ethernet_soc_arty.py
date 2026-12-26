@@ -21,10 +21,8 @@ Note on open-source toolchain (openxc7 / yosys+nextpnr):
   the clock frequency lowered when using the open-source toolchain.  This
   script therefore uses --sys-clk-freq=50e6 by default.
 
-  The openxc7 toolchain requires these environment variables:
-    CHIPDB                   - directory for chipdb .bin cache (may be empty)
-    NEXTPNR_XILINX_PYTHON_DIR - path to nextpnr-xilinx python scripts
-    PRJXRAY_DB_DIR           - path to prjxray-db database
+  With openXC7, CHIPDB (the chipdb .bin cache) defaults to chipdb/ at the repository's top (designs/README.md
+  "Building"); NEXTPNR_XILINX_PYTHON_DIR and PRJXRAY_DB_DIR default to the openXC7 snap's directories.
 """
 
 import pathlib

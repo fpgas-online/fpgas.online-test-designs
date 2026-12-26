@@ -9,8 +9,8 @@ Serial port on the RPi is /dev/ttyAMA0.
 Build command (from repo root):
     uv run python designs/uart/gateware/uart_soc_netv2.py --toolchain openxc7 --build
 
-Requires environment variables CHIPDB and PRJXRAY_DB_DIR pointing to the
-openxc7 toolchain directories. The bitstream is written to:
+With openXC7, CHIPDB defaults to chipdb/ at the repository's top (designs/README.md "Building"), and LiteX
+finds the prjxray database in the openXC7 snap. The bitstream is written to:
     designs/uart/build/netv2-<variant>-<flow>/gateware/kosagi_netv2.bit
 """
 
