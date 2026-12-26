@@ -270,7 +270,7 @@ def page():
         "flash, from the recorded state), `fail` (a check failed, or the board runs a design that is not ours), "
         "`error` (the check could not finish), or `missing` (it found no board). The dashboards show it as the Boot "
         "check column. A board is offered to visitors only after a `pass`: after any other result the board is off "
-        "the list, and its address says its last check did not pass, until a later check passes. "
+        "the list until a later check passes. "
         "[Reading the result](reading-the-result.md) says what each result means, and "
         "[common failures](common-failures.md#common-failures) what to do about each message.",
         "",
