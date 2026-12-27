@@ -74,6 +74,7 @@ from designs._shared.dna_reader import DNAReader
 from designs._shared.pin_check import check_build
 from designs._shared.s7pcie_clocking import feed_pclk_mux_from_mmcm
 from designs._shared.uartbone_break import BreakResetUARTBone, tuning_word
+from designs._shared.vivado_timing import check_timing
 
 UART_RESET_BAUD = 1200
 UART_FAST_BAUD = 921600
@@ -345,6 +346,7 @@ def main():
     builder.build(**parser.toolchain_argdict, run=args.build)
     if args.build and args.toolchain == "vivado":
         check_build(builder.gateware_dir, soc.platform.name)
+        check_timing(builder.gateware_dir, soc.platform.name)  # negative slack fails the build (#507)
 
     if args.driver:
         generate_litepcie_software(soc, os.path.join(builder.output_dir, "driver"))

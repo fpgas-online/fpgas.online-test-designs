@@ -18,6 +18,11 @@ their .bit files) plus `csr.json` and `csr.csv`, and writes next to them:
     runs before it erases anything: `_fallback` chain-loads 0x400000 so it
     goes at 0x000000, `_operational` has the watchdog so it goes at
     0x400000, and the plain image is for loading into SRAM over JTAG only.
+    Each file also carries `timing`: the setup, hold and pulse-width slack
+    (WNS, TNS, WHS, THS, WPWS, TPWS, in ns, with failing and total endpoint
+    counts) from its build's `gateware/sqrl_acorn_timing.rpt`, Vivado's
+    report after routing, and that report's sha256. A build whose report is
+    missing, unreadable or misses timing is refused (test-designs issue 507).
   * SHA256SUMS - `sha256sum -c` format, covering every asset and the manifest.
 
 Asset names are `<variant dir>-<file>` with `+` spelled `p`, so they are
@@ -56,6 +61,10 @@ _spec = importlib.util.spec_from_file_location(
 )
 spi_flash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(spi_flash)
+# By path, like spi_flash: this checkout's copy, not whichever one the venv's editable install points at.
+_spec = importlib.util.spec_from_file_location("vivado_timing", _REPO / "designs" / "_shared" / "vivado_timing.py")
+vivado_timing = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(vivado_timing)
 
 TAG_PREFIX = "vivado-bitstreams-acorn-pcie"
 SCHEMA_VERSION = 1
@@ -176,6 +185,24 @@ def _slot_for(path, data, variant):
     return (_slot_name(accepted[0]) if accepted else None), f"{info['idcode']:#010x}"
 
 
+def _timing_of(vdir):
+    """The build's timing summary for the manifest. Refuses a build without a report, or one that misses timing."""
+    gateware = vdir / "gateware"
+    try:
+        summary = vivado_timing.read_timing(gateware, PLATFORM)
+    except vivado_timing.TimingReportError as e:
+        raise ReleaseError(f"{vdir.name}: cannot tell whether timing was met: {e}") from None
+    found = vivado_timing.problems(summary)
+    if found:
+        raise ReleaseError(f"{vdir.name}: misses timing: " + "; ".join(found))
+    report = vivado_timing.report_path(gateware, PLATFORM)
+    return {
+        **{k: v for k, v in summary.items() if k != "met"},
+        "report": report.name,
+        "report_sha256": hashlib.sha256(report.read_bytes()).hexdigest(),
+    }
+
+
 def _variant_of(dirname):
     if not dirname.startswith("acorn-"):
         raise ReleaseError(f"{dirname}: not an acorn-<variant> build directory")
@@ -229,6 +256,7 @@ def collect(build_dir, source, variants=None):
                 f"{vdir.name}: .bit headers disagree on the Vivado version: {sorted(map(str, versions))}"
             )
         toolchain = {"name": "vivado", "version": versions.pop()}
+        timing = _timing_of(vdir)
 
         prefix = asset_prefix(vdir.name)
         for src in sources:
@@ -255,6 +283,7 @@ def collect(build_dir, source, variants=None):
                     "sha256": hashlib.sha256(data).hexdigest(),
                     "source_commit": source_commit,
                     "toolchain": toolchain,
+                    "timing": timing,
                 }
             )
             if slot is not None and golden == (slot == _slot_name(spi_flash.GOLDEN_ADDR)):
