@@ -185,9 +185,9 @@ openFPGALoader -b arty \
   `ddr-memory` on the Acorn at 80 MHz. Vivado builds of all six run at 100 MHz. `--sys-clk-freq` overrides
   either.
 - **Timing.** The `yosys-nextpnr` builds of the collected designs fail if a clock misses timing (`require_timing()`,
-  or `constrain_openxc7_clocks()` as `ddr-memory` calls it, in `designs/_shared/platform_fixups.py`; it also retries
-  nextpnr with other seeds). The `pcie-enumeration` builds do not yet: they miss timing and pass (#505). That helper does nothing
-  under Vivado, which derives the PLL clocks itself: read Vivado's timing summary in
+  or `constrain_openxc7_clocks()` as `ddr-memory` calls it, in `designs/_shared/platform_fixups.py`; it also
+  retries nextpnr with other seeds). The `pcie-enumeration` builds do not yet: they miss timing and pass (#505).
+  That helper does nothing under Vivado, which derives the PLL clocks itself: read Vivado's timing summary in
   `<build>/gateware/<platform>_timing.rpt`.
 - **Pins.** `pcie-enumeration` checks every Vivado build's placed pins against its XDC
   (`designs/_shared/pin_check.py`) and fails the build on a mismatch.

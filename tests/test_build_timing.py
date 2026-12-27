@@ -13,6 +13,7 @@ run the build.
 """
 
 import ast
+import importlib.util
 import pathlib
 import re
 
@@ -27,11 +28,32 @@ STRICT = {"require_timing", "require_litex_boards_timing", "constrain_openxc7_cl
 EXCEPTION = "timing_not_required"
 NOT_COLLECTED = "Build: PCIe Enumeration"  # tests/test_collect_bitstreams.py pins this as the one left out
 
-# Known not to be strict, and not collected: each entry is the issue that records it. Not a reason to stay so: the
-# PCIe Enumeration builds miss timing on main (#505), and each entry goes when its script calls require_timing().
+# Known not to be strict, and in no package: each entry is the issue that records it, not a reason to stay so. The
+# PCIe Enumeration builds miss timing on main (#505); the LiteFury diagnostics are somebody's debugging tools (#508).
+# An entry goes when its script is strict or names its exception.
 KNOWN_NOT_STRICT = {
     "designs/pcie-enumeration/gateware/pcie_soc_acorn.py": "#505",
     "designs/pcie-enumeration/gateware/pcie_soc_netv2.py": "#505",
+    "tmp/diag_bram.py": "#508",
+    "tmp/diag_pll.py": "#508",
+}
+
+# The artifacts the test boards' bitstreams packages carry: build_debs.py stages exactly each board's artifacts().
+_spec = importlib.util.spec_from_file_location("build_timing_build_debs", ROOT / "packaging" / "debs" / "build_debs.py")
+_build_debs = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_build_debs)
+PACKAGED = {
+    path.split("/")[0]
+    for board in _build_debs.BOARDS.values()
+    if isinstance(board, _build_debs.TestBoard)
+    for _, _, path in board.artifacts()
+}
+
+
+# Python files a "Build: " step runs that build no design; every other one is a build script, under the check.
+HELPERS = {
+    "designs/_shared/patch_gtp_sitetype.py": "patches the openXC7 chipdb's GTP site type (build_in_container.sh)",
+    "scripts/install_toolchains.py": "installs the toolchains",
 }
 
 
@@ -40,16 +62,17 @@ def _step_text(run):
     for shell in sorted(set(re.findall(r"[\w./-]+\.sh\b", run))):
         if (ROOT / shell.removeprefix("./")).is_file():
             run += "\n" + (ROOT / shell.removeprefix("./")).read_text()
-    return run
+    return run.replace("\\\n", " ")  # a command continued over lines is one line
 
 
 def _build_scripts():
-    """({script path: {workflow names}}, [problems]) for every gateware script a "Build: " workflow runs.
+    """({script: {workflow names}}, {script: {artifact names}}, [problems]) for every Python file a "Build: "
+    workflow runs to build; the artifacts are those uploaded by the jobs that run it.
 
-    A step this cannot read is a problem, not a skip: a script named through a variable, a module run with -m, or a
-    job that calls another workflow would otherwise leave its design out of the check.
+    Each `python` a step runs must name a file of this repository by its literal path: one that is not (a variable,
+    a matrix value, `-m`, a path relative to a `cd`) is a problem, not a skip, as is a job that calls another workflow.
     """
-    scripts, problems = {}, []
+    scripts, artifacts, problems = {}, {}, []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         workflow = yaml.safe_load(path.read_text())
         name = str(workflow.get("name", ""))
@@ -59,23 +82,28 @@ def _build_scripts():
         for job_id, job in workflow["jobs"].items():
             if "uses" in job:
                 problems.append(f"{path.name}: job {job_id} calls another workflow, which this test cannot read")
+            uploads = {
+                str(step.get("with", {}).get("name", ""))
+                for step in job.get("steps", [])
+                if str(step.get("uses", "")).startswith("actions/upload-artifact")
+            }
             for step in job.get("steps", []):
-                run = _step_text(step.get("run", ""))
-                for hidden in re.findall(r"designs/\S*\$\{?\S*|python3? -m designs\.\S+", run):
-                    problems.append(f"{path.name}: job {job_id} names a design it builds as {hidden!r}")
-                for script in re.findall(r"designs/[\w-]+/gateware/[\w/]+\.py", run):
-                    scripts.setdefault(script, set()).add(name)
-                    found += 1
+                for arg in re.findall(
+                    r"(?<![\w/.$-])python3?((?:[ \t]+-\S+)*[ \t]+\S+)", _step_text(step.get("run", ""))
+                ):
+                    script = arg.split()[-1].strip("\"'").removeprefix("$GITHUB_WORKSPACE/")
+                    if arg.split()[0] == "-m" or not script.endswith(".py") or not (ROOT / script).is_file():
+                        problems.append(f"{path.name}: job {job_id} runs python{arg}, which names no file of ours")
+                    elif script not in HELPERS:
+                        scripts.setdefault(script, set()).add(name)
+                        artifacts.setdefault(script, set()).update(uploads)
+                        found += 1
         if not found:
-            problems.append(f"{path.name} ({name}) builds no gateware script this test can find")
-    return scripts, problems
+            problems.append(f"{path.name} ({name}) builds no script this test can find")
+    return scripts, artifacts, problems
 
 
-SCRIPTS, PROBLEMS = _build_scripts()
-
-
-def _collected(script):
-    return any(workflow != NOT_COLLECTED for workflow in SCRIPTS[script])
+SCRIPTS, ARTIFACTS, PROBLEMS = _build_scripts()
 
 
 def _module_file(name):
@@ -111,77 +139,78 @@ def _bindings(tree):
     return bound
 
 
-def _reaches_strict(nodes, bound, seen):
-    """The file that makes a strict call, among the calls in *nodes* and the repository code they call."""
-    for node in nodes:
+def _target(func, bound):
+    """(file, name) of the repository function or class a call names, or None."""
+    if isinstance(func, ast.Name) and func.id in bound and bound[func.id][1]:
+        return bound[func.id]
+    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
+        base = bound.get(func.value.id)
+        if base and base[1] is None:
+            return (base[0], func.attr)
+    return None
+
+
+def _reach(path, roots, seen):
+    """The file that makes a strict call, among *roots* (nodes of *path*) and the code they go on to call.
+
+    Only what is called counts: a function of the script that nothing calls, or a class nothing makes, is not
+    followed. A strict helper counts only as imported from platform_fixups, not a function of the same name.
+    """
+    tree = ast.parse(path.read_text())
+    bound = _bindings(tree)
+    local = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
+    queue, done = list(roots), set()
+    while queue:
+        node = queue.pop()
+        if id(node) in done:
+            continue
+        done.add(id(node))
+        if isinstance(node, ast.ClassDef):  # a class that is made: its bases too
+            for base in node.bases:
+                if isinstance(base, ast.Name) and base.id in local:
+                    queue.append(local[base.id])
+                elif _target(base, bound):
+                    found = _defines_strict(*_target(base, bound), seen)
+                    if found:
+                        return found
         for call in (n for n in ast.walk(node) if isinstance(n, ast.Call)):
-            func = call.func
-            if isinstance(func, ast.Name):
-                if func.id in STRICT:
-                    return True
-                target = bound.get(func.id)
-            elif isinstance(func, ast.Attribute):
-                if func.attr in STRICT:
-                    return True
-                base = bound.get(func.value.id) if isinstance(func.value, ast.Name) else None
-                target = (base[0], func.attr) if base and base[1] is None else None
-            else:
-                target = None
-            hit = _defines_strict(target[0], target[1], seen) if target and target[1] else None
-            if hit:
-                return hit
+            target = _target(call.func, bound)
+            if target and target[0].name == "platform_fixups.py" and target[1] in STRICT:
+                return path
+            if isinstance(call.func, ast.Name) and call.func.id in local:
+                queue.append(local[call.func.id])
+            elif target:
+                found = _defines_strict(*target, seen)
+                if found:
+                    return found
     return None
 
 
 def _defines_strict(path, name, seen):
-    """*path* if its function or class *name*, or repository code that one calls, makes a strict call."""
+    """The file that makes a strict call when *path*'s function or class *name* is called, or None."""
     if (path, name) in seen or path.name == "platform_fixups.py":
-        # platform_fixups defines the helpers: calling one of them is caught by name, not by reading it.
-        return None
+        return None  # platform_fixups defines the helpers: a call to one is caught by name, in _reach
     seen.add((path, name))
     tree = ast.parse(path.read_text())
-    bound = _bindings(tree)
     local = {n.name: n for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
-    if name not in local:
-        if name in bound and bound[name][1]:  # re-exported from another module
-            return _defines_strict(bound[name][0], bound[name][1], seen)
-        return None
-    # A class: its methods, its bases (a subclass of a strict SoC), and calls to this module's own functions.
-    node = local[name]
-    nodes = [node]
-    if isinstance(node, ast.ClassDef):
-        for base in node.bases:
-            if isinstance(base, ast.Name) and base.id in local and _defines_strict(path, base.id, seen):
-                return path
-            imported = bound.get(base.id) if isinstance(base, ast.Name) else None
-            if imported and imported[1] and _defines_strict(imported[0], imported[1], seen):
-                return path
-    for call in (n for n in ast.walk(node) if isinstance(n, ast.Call)):
-        own = isinstance(call.func, ast.Name) and call.func.id in local and call.func.id != name
-        if own and _defines_strict(path, call.func.id, seen):
-            return path
-    return path if _reaches_strict(nodes, bound, seen) else None
+    if name in local:
+        return _reach(path, [local[name]], seen)
+    bound = _bindings(tree)
+    if name in bound and bound[name][1]:  # re-exported from another module
+        return _defines_strict(*bound[name], seen)
+    return None
 
 
 def _strict_call(path):
-    """The file whose code, called from the build script *path*, makes a strict-timing call; None if none does.
+    """The file that makes a strict-timing call when the build script *path* runs, or None.
 
-    A call counts only if the script reaches it through what it calls: importing a module that has one does not.
+    It starts from what runs: the script's top-level statements (its `if __name__ == "__main__":` block among them),
+    and follows the calls they make, through this repository's modules. Importing a module that has a strict call,
+    or defining a function that has one and never calling it, is not enough.
     """
     tree = ast.parse(path.read_text())
-    seen = set()
-    bound = _bindings(tree)
-    local = {n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.ClassDef))}
-    found = _reaches_strict([tree], bound, seen)
-    if found is True:
-        return path
-    if found:
-        return found
-    for name in local:  # the script's own functions and classes, called from main()
-        hit = _defines_strict(path, name, seen)
-        if hit:
-            return hit
-    return None
+    roots = [n for n in tree.body if not isinstance(n, (ast.FunctionDef, ast.ClassDef, ast.Import, ast.ImportFrom))]
+    return _reach(path, roots, set())
 
 
 def _exception_reasons(path):
@@ -194,18 +223,22 @@ def _exception_reasons(path):
 
 def test_the_workflows_name_the_build_scripts():
     assert not PROBLEMS, "\n".join(PROBLEMS)
+    assert (
+        "tt-display-tt-fpga" in PACKAGED
+        and "tt-display-tt-fpga" in ARTIFACTS["designs/tt-display/gateware/tt_display.py"]
+    )
     assert "designs/tt-display/gateware/tt_display.py" in SCRIPTS
     assert any(NOT_COLLECTED in workflows for workflows in SCRIPTS.values())
 
 
-@pytest.mark.parametrize("script", sorted(SCRIPTS))
+# The listed ones are checked by the test below instead: no test here skips (tests.yml fails on a skip).
+@pytest.mark.parametrize("script", sorted(set(SCRIPTS) - set(KNOWN_NOT_STRICT)))
 def test_each_build_goes_through_require_timing_or_names_its_exception(script):
-    if script in KNOWN_NOT_STRICT:
-        pytest.skip(f"known not strict: {KNOWN_NOT_STRICT[script]}")
     path = ROOT / script
     strict = _strict_call(path)
     reasons = _exception_reasons(path)
-    collected = "collected into a package" if _collected(script) else "not collected"
+    shipped = sorted(ARTIFACTS[script] & PACKAGED)
+    collected = f"a package carries {', '.join(shipped)}" if shipped else "in no package"
     workflows = ", ".join(sorted(SCRIPTS[script]))
     assert strict or reasons, (
         f"{script} ({workflows}, {collected}) builds with nextpnr's --timing-allow-fail: call require_timing()"
@@ -218,9 +251,13 @@ def test_each_build_goes_through_require_timing_or_names_its_exception(script):
 
 
 @pytest.mark.parametrize("script", sorted(KNOWN_NOT_STRICT))
-def test_a_known_non_strict_build_is_one_that_is_not_collected_and_still_not_strict(script):
-    """An entry here cannot hide a collected design, and goes once its script is strict or names an exception."""
-    assert script in SCRIPTS and not _collected(script), f"{script}: only builds no package carries may be listed"
+def test_a_known_non_strict_build_is_in_no_package_and_still_not_strict(script):
+    """An entry here cannot hide a shipped design, and goes once its script is strict or names an exception."""
+    assert script in SCRIPTS, f"{script}: no Build workflow runs it any more: remove it from the list"
+    shipped = sorted(ARTIFACTS[script] & PACKAGED)
+    unknown = sorted(a for a in ARTIFACTS[script] if not a or "${{" in a)
+    assert not shipped, f"{script}: its job uploads {shipped}, which a package carries: it must build strict"
+    assert not unknown, f"{script}: an artifact name this test cannot read: {unknown}"
     path = ROOT / script
     assert not _strict_call(path) and not _exception_reasons(path), f"{script} is fixed: remove it from the list"
 
