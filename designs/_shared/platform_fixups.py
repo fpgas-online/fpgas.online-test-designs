@@ -6,6 +6,8 @@ and the openXC7 toolchain expectations.
 
 import os
 import re
+import shlex
+import sys
 from pathlib import Path
 
 from litex.build.generic_platform import IOStandard, Subsignal
@@ -215,6 +217,59 @@ def _retry_missed_timing(toolchain):
         raise OSError(f"timing not met with any nextpnr seed {first}..{first + OPENXC7_TIMING_SEEDS - 1}")
 
     return run_script_retrying
+
+
+# Issue #98: for some placements on the XC7A200T fasm2frames looks up an INT_L tile the prjxray database does not
+# have, and stops with a KeyError naming it. Builds repeat exactly (#471), so the same tree fails the same way every
+# time: the way out is another placement, chosen by a person in the design's seed table, never by a silent retry.
+_ISSUE_98_TILE = re.compile(r"^KeyError: '(INT_L_X\d+Y\d+)'$", re.MULTILINE)
+
+
+def stop_loud_on_issue_98(toolchain, seed_table):
+    """Make an openXC7 build that hits issue #98 stop with a message naming the tile, the seed and where to change it.
+
+    fasm2frames's stderr goes to <build>_fasm2frames.log, and is printed after the build script ends, failed or not.
+    The seed named is the `--seed N` of the script this wrapper is handed. That is right when the timing retry wraps
+    this stop (install the stop first): the retry hands it each copy it runs. Installed the other way round, the
+    retry's copies never pass through here and the seed named would be the first one. No design installs both.
+    `seed_table` says where a person changes it (for example
+    "NEXTPNR_SEEDS['cle-215'] in designs/pcie-enumeration/gateware/pcie_soc_acorn.py"). Any other failure is
+    re-raised as it was.
+    """
+    run_script = toolchain.run_script
+
+    def run_script_naming_issue_98(script):
+        log = Path(f"{toolchain._build_name}_fasm2frames.log")  # run_script runs in the build directory
+        log.unlink(missing_ok=True)  # never judge this build by an older one's log
+        text = Path(script).read_text()
+        seed = re.search(r"--seed (\d+)", text)
+        seed = seed.group(1) if seed else "(none in the script)"
+        lines = text.splitlines(keepends=True)
+        fasm = [i for i, line in enumerate(lines) if line.startswith("fasm2frames ")]
+        if len(fasm) != 1:
+            raise OSError(f"{script}: expected one fasm2frames line, found {len(fasm)}")
+        redirect = f" 2> {shlex.quote(log.name)}"
+        line = lines[fasm[0]].rstrip("\n")
+        if not line.endswith(redirect):  # the timing retry copies a script this has already changed
+            lines[fasm[0]] = line + redirect + "\n"
+            Path(script).write_text("".join(lines))
+        try:
+            return run_script(script)
+        except OSError as error:
+            said = log.read_text(errors="replace") if log.exists() else ""
+            tile = _ISSUE_98_TILE.search(said)
+            if tile is None:
+                raise
+            raise OSError(
+                f"issue #98: with nextpnr seed {seed} this placement needs tile {tile.group(1)}, which the prjxray "
+                f"database does not have, so fasm2frames stopped. Choose another seed in {seed_table}, and name "
+                f"the tile and issue #98 in the comment there."
+            ) from error
+        finally:
+            if log.exists():
+                sys.stderr.write(log.read_text(errors="replace"))
+
+    toolchain.run_script = run_script_naming_issue_98
 
 
 def fix_openxc7_device_name(platform):
