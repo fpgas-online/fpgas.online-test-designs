@@ -32,10 +32,11 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 | Fomu EVT | CDONE high on the Pi's header (GPIO17), or USB `1209:5bf0` (foboot) | openFPGALoader over DFU | `/dev/serial0` | `header`, `foboot` (both load nothing), `uart`, `flash` (after a reset back into foboot through the header), and `wiring` derived from `header` and `uart` | `pmod` and `pmod-pin-id`, which cannot pass on the EVT ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)) | the flash's JEDEC ID and unique ID, read over the header |
 | TT FPGA | USB `2e8a:0005`, `2e8a:000f` (and `2e8a:0003`, the RP2's boot loader, which fails) | `openFPGALoader -b tt_fpga` (through the RP2350) | `/dev/ttyACM0` | `sdk` (loads nothing), `dip-switches`, `wiring`, `uart`, `spram`; a board with a Tiny Tapeout chip: `sdk`, then `wiring` (nothing is loaded) | `pmod` | USB serial |
 
-* The Arty and NeTV2 are left running openFPGALoader's SPI-over-JTAG bridge (used to read the flash back), the
-  Fomu its test design, and the TT FPGA a design that moves its display
+* The Arty and NeTV2 are left running openFPGALoader's SPI-over-JTAG bridge (used to read the flash back), and the
+  TT FPGA a design that moves its display
   ([what the TT FPGA is left running](tt-fpga.md#what-the-tt-fpga-is-left-running)). Each returns to its flash image at
-  its next power cycle (the TT FPGA has none: it is empty until something is loaded).
+  its next power cycle (the TT FPGA has none: it is empty until something is loaded). The Fomu's check ends by
+  resetting it back to foboot (the `foboot-after` step, below).
 * The Arty and NeTV2 have their whole JTAG IDCODE read and decoded before the tests, and the result is reported as their first test, `jtag`
   ([the JTAG IDCODE](idcode-and-dna.md#the-jtag-idcode)): a part that is not the variant's fails the board. Then their device
   DNA is read over the same JTAG ([the device DNA](idcode-and-dna.md#the-device-dna)): one that cannot be read, or is all zeros
@@ -188,6 +189,6 @@ How the check works with it:
 - **Identifying it**, before any test. The check holds the iCE40 in reset and reads the flash's JEDEC ID and 64-bit unique ID over the header with read commands only. It then sets every line back to an input and lets the iCE40 boot from its flash, into foboot, as at power-up. That stops whatever design was running, so only the check does it. The `header` test judges the reading.
 - **The board's label** is the flash's unique ID (`flash_uid`): foboot has no USB serial number.
 - **The `foboot` test** passes when foboot enumerates on USB within 10 s of the reset: a new enumeration (a new USB device number), not the foboot from before the reset, which can still be listed for a moment after it ([fpgas.online-test-designs issue 347: the Fomu foboot test can pass on the foboot from before the reset](https://github.com/fpgas-online/fpgas.online-test-designs/issues/347)).
-- **The UART test.** The check loads the UART test design with openFPGALoader over DFU and runs its host test on `/dev/serial0`. That is the only test that loads a design at boot. A DFU load replaces the bootloader until the next reset, and it writes the design into the flash's user image. So the flash's contents are not part of what `changed` compares; its IDs are.
+- **The UART test.** The check loads the UART test design with openFPGALoader over DFU and runs its host test on `/dev/serial0`. It and `flash` are the tests that load a design at boot. A DFU load replaces the bootloader until the next reset, and it writes the design into the flash's user image. So the flash's contents are not part of what `changed` compares; its IDs are.
 - **The `foboot-after` step.** When the `header` and `foboot` tests passed, the check ends by resetting the iCE40 through the header again, so foboot is back on USB for the next user. It fails when foboot does not enumerate again within 10 s.
 - `fpgas-fomu-debug` runs the `flash`, `pmod` and `pmod-pin-id` (pin identification) tests, one at a time. After each, the Fomu runs a design with no USB. `sudo fpgas-fomu-debug reset` puts foboot back, or the site operator power-cycles the Pi. The PMOD tests assume a PMOD HAT ([Fomu EVT wiring to a Raspberry Pi: not a loopback on the EVT](https://docs.fpgas.online/en/latest/boards/fomu-evt/setup/wiring.html#not-a-loopback-on-the-evt)).

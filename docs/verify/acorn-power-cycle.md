@@ -60,8 +60,9 @@ that says how to switch it on.
 * A run in which none of the tests asked for ran (`--test p2-gpio` on a Compute Blade, say) fails.
 * A kernel driver bound to the board (`litepcie.ko`) is unbound while a test that uses BAR0 runs, and bound
   again after. The events of those tests are held and sent once it is bound again.
-* Every Pi pin a test drives is put back as it was found (function, pull, and an output's level); the FPGA's
-  side is left as inputs. On a Compute Blade GPIO14 is both TMS and the UART's TX, and goes back to its UART
+* Every Pi pin a test drives is put back: the P2 pins as they were found (function, pull, and an output's level);
+  a JTAG pin found as an output goes back as an input (openFPGALoader leaves its outputs driven). A pull that could
+  not be read is left as it is. The FPGA's side is left as inputs. On a Compute Blade GPIO14 is both TMS and the UART's TX, and goes back to its UART
   function.
 * Before the JTAG tool runs, the check asks the header's GPIO chip whether each JTAG pin can be had. A kernel
   whose pin controller is strict (the RP1's on 6.18, seen on a CM5) does not lend a pin a driver has: on a

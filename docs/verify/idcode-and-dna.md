@@ -93,14 +93,16 @@ every one ([`dna.py`](../../verify/src/fpgas_online_verify/dna.py)).
   on the NeTV2 the JTAG pins are put back with `pinctrl` as after its scan.
 * The FUSE_DNA instruction goes in through TDI and the DNA comes out on TDO, so a good DNA also shows TDI
   works; the IDCODE scan does not use TDI.
-* A read that exits with an error or prints no DNA fails the board; the reason ends with its last line of
-  output. A DNA of all zeros or all ones fails it too: the DNA port is not being read.
-* A good DNA is `dna` in the `jtag` entry, the [identity](../identity.md) and the recorded state, as 16 hex digits
-  (`0x0054b48664b04854`). Otherwise the identity has `dna_error`, with why.
+* A read that exits with an error or prints no DNA fails the board. On the Arty and NeTV2 the reason of a failed read ends
+  with its last line of output; the Acorn's is `openFPGALoader --read-dna read no device DNA over P1 JTAG`, with the tool's last
+  lines in the `jtag` entry's `output`. A DNA of all zeros or all ones fails it too: the DNA port is not being read.
+* A good DNA is `dna` in the [identity](../identity.md) and the recorded state, as 16 hex digits
+  (`0x0054b48664b04854`), and in the `jtag` entry: the Arty's and NeTV2's as 16 digits too, the Acorn's without
+  leading zeros (`0x54b48664b04854`, as in the example above). Otherwise the identity has `dna_error`, with why.
 
 openFPGALoader has `--read-dna` from 0.13.0:
 
 | openFPGALoader | `--read-dna` |
 |---|---|
 | Debian bookworm's (0.10.0) | no, so the board packages need 0.13.0 or later: on bookworm, fpgas.online's |
-| 0.13.0 and later, and fpgas.online's `openfpgaloader-fpgasonline` (1.1.1) and `openfpgaloader-fpgasonline-git` | yes, over any JTAG cable: the read is in openFPGALoader's Xilinx code (`Xilinx::fuse_dna_read` in `src/xilinx.cpp`), after the cable is open. That covers `-b arty` (its `digilent` FT2232 cable), `libgpiod`, and `rp1pio` (fpgas.online's builds only) |
+| 0.13.0 and later, and fpgas.online's `openfpgaloader-fpgasonline` (1.2.0 in fpga-tools' build-0.0.post173, 25 Dec 2026) and `openfpgaloader-fpgasonline-git` | yes, over any JTAG cable: the read is in openFPGALoader's Xilinx code (`Xilinx::fuse_dna_read` in `src/xilinx.cpp`), after the cable is open. That covers `-b arty` (its `digilent` FT2232 cable), `libgpiod`, and `rp1pio` (fpgas.online's builds only) |

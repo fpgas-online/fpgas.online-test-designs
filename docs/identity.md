@@ -36,7 +36,7 @@ rpi-hwid's `FpgaBoard` fields:
 | `flash_jedec` | string | RDID bytes 1-3, 6 hex digits: `0x010219` | the flash was not read |
 | `flash_extended_id` | string | RDID bytes 4-6, 6 hex digits: `0x4d0180` | the flash was not read, or (Arty, NeTV2) its family defines no RDID bytes after the JEDEC ID |
 | `flash_sfdp` | string | the SFDP revision the flash answered Read SFDP with, `major.minor`: `1.6`; or `none` when its answer has no SFDP signature, which is what an S25FL256S gives (see [SFDP](#sfdp)) | the flash was not read; `flash_sfdp_error` says why when the flash's IDs were read but Read SFDP failed |
-| `flash_uid` | string | the flash's factory unique ID, plain hex | the flash was not read, or `flash_uid_state` is not `read` |
+| `flash_uid` | string | the flash's factory unique ID, plain hex | the flash was not read; on the Arty and NeTV2, also when `flash_uid_state` is not `read` (the Acorn and the Fomu keep a `blank` ID, all zeros or all ones) |
 | `flash_uid_bits` | number | the unique ID's length in bits: `128` | the flash was not read, or `flash_uid_state` is `none` |
 | `flash_uid_state` | string | `read`; `blank` when every byte read is `00` or `ff`; `none` (Arty, NeTV2) when no unique ID was read: with `flash_uid_note` the chip said it has none, without it openFPGALoader knows no unique ID command for the part, which says nothing about the chip (rpi-hwid makes no label then) | the flash was not read |
 | `flash_uid_note` | string | why a flash with `flash_uid_state` `none` has no unique ID, in the chip's own words: `no factory ESN: …`, as openFPGALoader gives it | `flash_uid_state` is not `none`, or openFPGALoader knows no unique ID command for the part |
@@ -57,7 +57,7 @@ fpgas-verify's own fields:
 | `idcode_version` | number | IDCODE bits 31-28, the silicon revision | as `idcode` |
 | `idcode_part_number` | string | IDCODE bits 27-12, 4 hex digits: `0x3636` | as `idcode` |
 | `idcode_manufacturer_id` | string | IDCODE bits 11-1, the JEP106 code, 3 hex digits: `0x049` | as `idcode` |
-| `idcode_manufacturer` | string | `Xilinx`, `Lattice`, or `unknown` | as `idcode` |
+| `idcode_manufacturer` | string | `Xilinx`, `Lattice`, `Altera` (no board here has one), or `unknown` | as `idcode` |
 | `idcode_device` | string | `XC7A200T`, or `unknown` | as `idcode` |
 | `flash_size_bytes` | number | the flash's size from its RDID (Arty, NeTV2: the SFDP's density, or openFPGALoader's size when it did not take it from its list of parts): `33554432` | the flash was not read, or its RDID gives no size |
 | `flash_status` | string | status register 1, 2 hex digits: `0x00` | the flash was not read |
@@ -164,7 +164,7 @@ Pi 5) with `--fpga-part xc7a35tfgg484` or `xc7a100tfgg484`. Only the fpgas.onlin
 * `-` only for a field that was read and has no value; a field that was not read is left out;
 * plus `schema=fpga-identity/1`.
 
-The Acorn sends it once PCIe and JTAG have said who it is; every other board sends it before its tests. A board
+The Acorn sends it once PCIe and JTAG have said who it is. The Arty and NeTV2 send it after their `jtag` test, which runs first, and after their flash identity read when it runs; the other boards send it before their tests. A board
 whose check stops before it says who the board is, or that is not checked at all (`--test` naming none of its
 tests), still gets one, with what finding the board showed (for the NeTV2, the IDCODE fields). In
 `fpga-verified` the same fields appear per board as `board0_identity_<field>`. A field whose value has no
@@ -218,7 +218,7 @@ When `header` is missing, nobody knows what is on the header. The site then refu
 
 A HAT with an ID EEPROM is read on the header's ID bus (GPIO0/1). A HAT without one, such as the Waveshare PoE HAT
 (B), shows only as chips on the user bus (GPIO2/3). So when the ID bus gives no header, the check runs rpi-hwid
-again with `--user-bus`. That repeats the whole read, within the same 120 s, and scans the user bus too.
+again with `--user-bus`. That repeats the whole read, with a 120 s limit of its own, and scans the user bus too.
 
 The scan runs after the check has found the boards and before it takes any board's lock. Whether it runs depends on
 the boards:
