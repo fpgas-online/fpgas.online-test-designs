@@ -775,9 +775,13 @@ def _outer(tmp_path):
     return GOLDEN
 
 
-@pytest.fixture
-def untouchable(monkeypatch):
-    """Nothing but the file may be used: any lock, board module or board method fails the test."""
+def forbid_hardware(monkeypatch):
+    """Patch every lock, board module and board method to fail the test.
+
+    The boards' methods are patched on their classes, never on the board objects (#510): Board.facts is patched
+    first, so an object's getattr would record that patch as the old value, and monkeypatch's undo would leave it
+    on the object for every later test. A class's old value is read from its own __dict__, so a method it only
+    inherits is deleted again on undo."""
 
     def no(*a, **k):
         raise AssertionError("nested --identify must not touch locks, boards or hardware")
@@ -790,9 +794,33 @@ def untouchable(monkeypatch):
                    "fpgas_online_verify.board.Board.identify", "fpgas_online_verify.board.Board.check",
                    "fpgas_online_verify.board.Board.find", "fpgas_online_verify.board.Board.facts"):  # fmt: skip
         monkeypatch.setattr(target, no)
-    for name in ("check", "identify", "find", "spot", "facts"):
-        monkeypatch.setattr(ACORN, name, no, raising=False)
-        monkeypatch.setattr(ARTY, name, no, raising=False)
+    for name in UNTOUCHABLE_METHODS:
+        for board in (ACORN, ARTY):
+            monkeypatch.setattr(type(board), name, no, raising=False)
+
+
+UNTOUCHABLE_METHODS = ("check", "identify", "find", "spot", "facts")
+
+
+@pytest.fixture
+def untouchable(monkeypatch):
+    """Nothing but the file may be used: any lock, board module or board method fails the test."""
+    forbid_hardware(monkeypatch)
+
+
+def test_forbid_hardware_leaves_nothing_behind_after_undo():
+    """#510: the patches are undone in full. They once left Board.facts's patch on the Acorn board object, and
+    tests/test_acorn_verify.py's no-PCI-bus test then failed when this file ran first."""
+    boards = (ACORN, ARTY)
+    objects = {board: dict(vars(board)) for board in boards}
+    methods = {(board, name): getattr(type(board), name, None) for board in boards for name in UNTOUCHABLE_METHODS}
+    patch = pytest.MonkeyPatch()
+    forbid_hardware(patch)
+    with pytest.raises(AssertionError, match="must not touch"):
+        ACORN.facts(None)
+    patch.undo()
+    assert {board: dict(vars(board)) for board in boards} == objects
+    assert all(getattr(type(board), name, None) is method for (board, name), method in methods.items())
 
 
 @pytest.mark.parametrize(("main", "argv", "prog"), [
