@@ -1,0 +1,80 @@
+# .github/workflows/documented-path.yml
+#
+# designs/README.md's "Building" commands, run as written on a fresh ubuntu-latest runner (#488): `make setup`
+# (mk/common.mk: the install commands every build job in CI runs), then the README's build of the Arty A7-35T UART
+# test. scripts/check_documented_build.py then compares that bitstream's configuration data with the one
+# "Build: UART Test" made for the same commit (on a pull request it did not build, main's newest), and fails if they
+# differ. tests/test_install_toolchains.py holds the build step to the README's block.
+#
+# This proves the documented path on Ubuntu, as GitHub's runner image has it. No other system is tested.
+#
+# Its name does not start with "Build: " and it uploads nothing, so Collect Bitstreams neither waits for it nor takes
+# anything from it: a red run here does not stop a publish (tests/test_collect_bitstreams.py).
+name: "Documented path: designs/README.md's build"
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    paths:
+      - "designs/README.md"
+      - "Makefile"
+      - "mk/**"
+      - "scripts/install_toolchains.py"
+      - "scripts/apt_install.py"
+      - "scripts/uv_sync_retry.sh"
+      - "scripts/check_documented_build.py"
+      - "scripts/compare_builds.py"
+      # what the Arty UART test is built from, as build-uart-test.yml lists it
+      - "designs/uart/**"
+      - "designs/_shared/**"
+      - "scripts/fix_yosys_edif_libref.py"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/build-uart-test.yml"
+      - ".github/workflows/documented-path.yml"
+  workflow_dispatch:
+
+# As the build workflows: a new push to a pull request cancels its older run; anything else is grouped by commit.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+# Timeouts as the build workflows' (#449): the set-up step holds the 45-minute openXC7 install, the 15-minute uv
+# sync and the build (about 5 minutes); the wait for "Build: UART Test" is bounded at 60, as long as its own job.
+jobs:
+  documented-path:
+    name: "make setup, then the README's Arty A7-35T build"
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        timeout-minutes: 5
+        uses: astral-sh/setup-uv@v4
+
+      - name: designs/README.md "Building", as written
+        timeout-minutes: 75
+        run: |
+          make setup
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty.py \
+            --no-ident-version \
+            --variant a7-35 \
+            --toolchain openxc7 \
+            --build
+
+      - name: 'The same configuration data as the bitstream "Build: UART Test" made'
+        timeout-minutes: 60
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python3 scripts/check_documented_build.py --repo "${{ github.repository }}" --sha "$HEAD_SHA" \
+            --event "$EVENT" designs/uart/build/arty-a7-35-yosys-nextpnr/gateware/digilent_arty.bit

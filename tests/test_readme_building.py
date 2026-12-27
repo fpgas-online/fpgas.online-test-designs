@@ -2,7 +2,8 @@
 
 Without CHIPDB, LiteX's openXC7 flow stops before place and route. designs/_shared/platform_fixups.py gives it a
 default, the repository's chipdb/, which is the path CI sets. The README's build command is held to the step of
-build-uart-test.yml's "Acorn CLE-215+" job that builds the bitstream, and its account of CHIPDB to the code.
+build-uart-test.yml's "Arty A7-35T" job that builds the bitstream, and its account of CHIPDB to the code. Its
+set-up, `make setup`, is held to CI's install commands by tests/test_install_toolchains.py.
 """
 
 import pathlib
@@ -32,16 +33,16 @@ def _commands(text):
     return [" ".join(line.split()) for line in text.replace("\\\n", " ").splitlines() if line.strip()]
 
 
-def _acorn_build_step():
-    job = WORKFLOW["jobs"]["build-acorn-cle-215plus"]
-    (step,) = [s for s in job["steps"] if s.get("name") == "Build Acorn CLE-215+ bitstream"]
+def _arty_build_step():
+    job = WORKFLOW["jobs"]["build-arty"]
+    (step,) = [s for s in job["steps"] if s.get("name") == "Build Arty UART test bitstream"]
     return step
 
 
 def test_the_readme_runs_the_same_build_commands_as_ci():
     readme = _commands(_building_block())
-    assert readme[0] == "uv sync --extra build"
-    assert readme[1:] == _commands(_acorn_build_step()["run"])  # exactly: CI does no set-up the README leaves out
+    assert readme[0] == "make setup"
+    assert readme[1:] == _commands(_arty_build_step()["run"])  # exactly: CI does no set-up the README leaves out
     assert "from the repository's top directory" in _building_section()
 
 
@@ -66,7 +67,7 @@ def test_ci_builds_take_the_documented_path():
                 if (step.get("env") or {}).get("CHIPDB") not in allowed or "CHIPDB" in step.get("run", ""):
                     found.append(f"{workflow.name} {name}: {step.get('name')}")
     assert found == []
-    assert "openxc7" in _acorn_build_step()["run"]
+    assert "openxc7" in _arty_build_step()["run"]
     assert "**`CHIPDB` defaults to `chipdb/` at the repository's top; set `CHIPDB` to use another directory.**" in (
         _building_section()
     )

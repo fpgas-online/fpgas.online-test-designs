@@ -94,6 +94,10 @@ jobs:
 
 ## Toolchain Installation in CI
 
+This repository's own workflows install every toolchain with
+`python3 scripts/install_toolchains.py KIND...` (`openxc7`, `ice40`, `riscv`). The options below are general
+background.
+
 ### openXC7 (Xilinx 7-Series)
 
 Two approaches:

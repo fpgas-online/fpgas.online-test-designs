@@ -68,6 +68,10 @@ Verilog / SystemVerilog
 
 ## Installation
 
+This repository's builds do not use the methods below: `make install-toolchains` installs the openXC7 snap,
+version 0.8.2, with `scripts/install_toolchains.py`, the script every CI build job runs (see
+[designs/README.md](../../designs/README.md#building)).
+
 ### From Source (toolchain-installer)
 
 The recommended approach is the openXC7 toolchain installer, which builds and

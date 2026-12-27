@@ -19,6 +19,7 @@ on:
       - ".github/workflows/tt-display-build.yml"
       - "scripts/uv_sync_retry.sh"
       - "scripts/apt_install.py"
+      - "scripts/install_toolchains.py"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -47,8 +48,7 @@ jobs:
 
       - name: Install iCE40 toolchain
         timeout-minutes: 15
-        run: |
-          python3 "$GITHUB_WORKSPACE/scripts/apt_install.py" yosys nextpnr-ice40 fpga-icestorm
+        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" ice40
 
       - name: Install uv
         timeout-minutes: 5

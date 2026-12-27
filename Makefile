@@ -3,12 +3,11 @@
 # Top-level Makefile for building and testing all FPGA designs.
 #
 # Quick start:
-#   make setup          # Create venv, install LiteX, download toolchains
+#   make setup          # Install LiteX and the toolchains, with CI's commands
 #   make build-uart     # Build UART test bitstreams (requires setup)
 #
-# The 'setup' target creates a .venv/ directory containing:
-#   - Python packages (LiteX, litex-boards, etc.) managed by uv
-#   - FPGA toolchains (openXC7, OSS CAD Suite) in .venv/toolchains/
+# 'setup' runs install-litex (uv sync --extra build, into .venv/) and install-toolchains
+# (scripts/install_toolchains.py: apt packages and the openXC7 snap, system-wide). See mk/common.mk.
 
 REPO_ROOT := $(realpath $(dir $(firstword $(MAKEFILE_LIST))))
 include mk/common.mk
@@ -24,10 +23,9 @@ help:
 	@echo "fpgas-online test designs"
 	@echo ""
 	@echo "Setup:"
-	@echo "  make setup              Full setup (venv + LiteX + toolchains)"
-	@echo "  make venv               Create Python virtualenv only"
-	@echo "  make install-litex      Install LiteX packages into venv"
-	@echo "  make install-toolchains Download openXC7 + OSS CAD Suite"
+	@echo "  make setup              Full setup (LiteX + toolchains)"
+	@echo "  make install-litex      uv sync --extra build, as CI does"
+	@echo "  make install-toolchains openXC7, iCE40 and the RISC-V compiler, as CI does (sudo)"
 	@echo ""
 	@echo "Build (requires 'make setup' first):"
 	@echo "  make build-<design>     Build bitstreams for a design"
@@ -40,7 +38,7 @@ help:
 	done
 	@echo ""
 	@echo "Utilities:"
-	@echo "  make clean-venv         Remove venv and toolchains"
+	@echo "  make clean-venv         Remove the venv"
 	@echo "  make clean-builds       Remove all build artifacts"
 
 # ---------------------------------------------------------------------------
