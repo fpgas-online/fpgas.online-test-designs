@@ -558,7 +558,7 @@ def test_the_guides_pages_hold_every_step_of_the_procedure_once_each_numbered_fr
     assert all(s.get("carrier") in (None, *wiring.CARRIERS) for s in wiring.SOURCES)
     for part in ("jtag-1", "uart-1", "bench", "fit"):  # the photo credit is not left to be the last line of a page
         assert pages[steps.guide_name(c, part)].count("Photos: ") == 1
-        assert not pages[steps.guide_name(c, part)].rstrip().endswith("standing in for the Acorn).")
+        assert "Photos: " not in pages[steps.guide_name(c, part)].rstrip().splitlines()[-1]
     # a fitted card comes out, with the power off, before a cable's first step; the cuts the guide does make are named
     for part in ("jtag-1", "uart-1"):
         first_step = dict(step_blocks(pages[steps.guide_name(c, part)]))[1]
@@ -1289,3 +1289,17 @@ def test_the_pages_cite_the_schematic_for_wire_6_and_not_the_wikis_legend(key):
         assert "LiteX wiki's legend" not in flat, name
         if name.endswith("-1.md"):  # each cable's first page says it in the wire 1 check and in the cut step
             assert flat.count(link) == 2, name
+
+
+def test_no_page_says_the_acorn_and_the_pictured_card_are_one_board():
+    """No source says the LiteFury in the photograph, or the NiteFury, is the Acorn's PCB or card: wiring.toml's
+    [[sources]] record says what the sources do say, and what is not verified. The generated pages, the README and
+    the parts list must not say more."""
+    import pathlib
+
+    here = pathlib.Path(__file__).resolve().parent
+    texts = {p.name: p.read_text() for p in sorted((here / "generated").glob("*.md"))}
+    texts["README.md"] = (here / "README.md").read_text()
+    texts["parts"] = " ".join(f"{p['part']} {p.get('note', '')}" for p in wiring.DATA["parts"])
+    said = re.compile(r"same (PCB|card|board)", re.IGNORECASE)
+    assert [name for name, text in texts.items() if said.search(text)] == []

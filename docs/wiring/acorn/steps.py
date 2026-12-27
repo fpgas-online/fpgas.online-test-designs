@@ -1573,7 +1573,8 @@ def procedure_parts(c, restart=False):
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
             f"Wire {len(pins)} is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic]"
-            f"({SCHEMATIC}); LiteX's Acorn wiki says the CLE-215+ is the NiteFury board with more memory). "
+            f"({SCHEMATIC}); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the "
+            f"LiteFury). "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )

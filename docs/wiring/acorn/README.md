@@ -100,8 +100,8 @@ them; the docs enable it). The printed booklet keeps the light one.
 this repository (put them in `ref/` to run it again): the Compute Blade top view
 is Uptime Lab's (docs.computeblade.com), the HAT is Waveshare's dimension
 drawing of the PoE M.2 HAT+ (B), and the card underside is RHS Research's
-LiteFury photo, standing in for the Acorn (`wiring.toml`'s `[[sources]]` give the grounds, and what is not
-verified). Each sheet credits them.
+LiteFury photo, standing in for the Acorn (`wiring.toml`'s `[[sources]]`
+give the grounds, and what is not verified). Each sheet credits them.
 
 The HAT is the one table `[carriers.pi5.hat]` in `wiring.toml`: its name, the
 product string of its HAT EEPROM, Waveshare's page and drawing, the largest card
