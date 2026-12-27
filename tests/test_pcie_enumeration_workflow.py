@@ -252,8 +252,12 @@ def test_prepare_patches_the_site_types_and_clears_the_chipdb_for_the_netv2_only
 
 def test_the_stages_after_install_have_uv_and_the_prjxray_tools_on_path_in_the_old_order():
     text = CONTAINER_SCRIPT.read_text()
-    assert 'export PATH="/prjxray/env/bin:$HOME/.local/bin:$PATH"' in text
-    assert 'if [ "$stage" != install ]' in text
+    guarded = (
+        '    if [ "$stage" != install ] && [ -z "$on_path" ]; then\n'
+        '        export PATH="/prjxray/env/bin:$HOME/.local/bin:$PATH"\n'
+    )
+    assert guarded in text
+    assert text.count("export PATH=") == 1
 
 
 def test_run_with_no_stage_it_does_all_four_in_order():
@@ -270,7 +274,10 @@ def test_the_build_stage_passes_only_the_variant_and_the_toolchain():
     )
 
 
-@pytest.mark.parametrize(("board", "variant"), [("acorn", "a7-35"), ("netv2", "cle-101"), ("acorn", "cle-215p")])
+@pytest.mark.parametrize(
+    ("board", "variant"),
+    [("acorn", "a7-35"), ("netv2", "cle-101"), ("acorn", "cle-215p"), ("netv2", "a7-35 a7-100"), ("acorn", "")],
+)
 def test_a_variant_of_another_board_is_refused_before_anything_runs(board, variant, tmp_path):
     import subprocess
 

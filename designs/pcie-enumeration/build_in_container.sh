@@ -34,10 +34,11 @@ case "$board" in
     acorn) variants="cle-215+ cle-215 cle-101" ;;
     *) usage ;;
 esac
-case " $variants " in
-    *" $variant "*) ;;
-    *) usage ;;
-esac
+known=
+for v in $variants; do
+    [ "$variant" = "$v" ] && known=1
+done
+[ -n "$known" ] || usage
 stages=("$@")
 [ ${#stages[@]} -gt 0 ] || stages=(install deps prepare build)
 for stage in "${stages[@]}"; do
