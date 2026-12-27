@@ -174,8 +174,14 @@ def test_make_install_litex_runs_cis_python_install():
         for s in j.get("steps", [])
         if s.get("name") == "Install Python dependencies"
     }
-    assert ci == {"bash scripts/uv_sync_retry.sh --extra build"}
-    assert _make_recipe("install-litex") == ["cd $(REPO_ROOT) && " + ci.pop()]
+    install = "bash scripts/uv_sync_retry.sh --extra build"
+    # The PCIe Enumeration jobs run it in the container, as the script's deps stage (#487): the stage is this command.
+    container = {s for s in ci if s.startswith("bash designs/pcie-enumeration/build_in_container.sh ")}
+    assert all(s.endswith(" deps") for s in container), container
+    script = (REPO / "designs" / "pcie-enumeration" / "build_in_container.sh").read_text()
+    assert re.search(r"^\s+deps\)\n\s+" + re.escape(install) + r"\n", script, re.MULTILINE)
+    assert ci - container == {install}
+    assert _make_recipe("install-litex") == ["cd $(REPO_ROOT) && " + install]
 
 
 def test_make_setup_is_the_two_installs_and_puts_nothing_on_path():

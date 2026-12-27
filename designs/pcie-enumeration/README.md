@@ -16,10 +16,21 @@ enumeration, and BAR allocation on the host.
 
 ## Building
 
+CI builds these in the `regymm/openxc7` image, with the two workarounds below, by running
+`build_in_container.sh`. This runs the same script in the same image, from the repository's top directory, for the
+Acorn CLE-215+ (give another board and variant from the table above):
+
 ```sh
-uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
-    --variant cle-215+ --toolchain openxc7 --build
+docker run --rm -v "$PWD":/w -w /w regymm/openxc7@sha256:35c910739e3a4b40850b85de31ebc8954985a66e982009f09123b70dbb0e75da \
+  bash designs/pcie-enumeration/build_in_container.sh acorn cle-215+
 ```
+
+`make build-pcie-enumeration PCIE_BOARD=acorn PCIE_VARIANT=cle-215+` runs the same command. The script works as
+root inside the container: it installs the cross compiler and uv there, writes `.venv/` and `build/` into the
+checkout, owned by root, and patches files of the image's toolchain (which `--rm` throws away). Run it in a clone
+kept for it, cloned with `--recurse-submodules` (the pcie_7x core is a submodule), not in the checkout you build
+other designs in: its `.venv/` replaces yours. The bitstream is in
+`designs/pcie-enumeration/build/<board>-<variant>-yosys-nextpnr/gateware/` (`cle-215p` for `cle-215+`).
 
 Each variant is placed with the nextpnr seed in its script's `NEXTPNR_SEEDS` table (1 for all of them). An openXC7
 build whose placement hits issue #98 stops with a message naming the tile fasm2frames could not find and the
@@ -42,8 +53,8 @@ them the test stops rather than guess.
 
 ## openXC7 Toolchain Workarounds
 
-The CI workflow applies two workarounds for bugs in the `regymm/openxc7`
-Docker image:
+`build_in_container.sh` (its `prepare` stage) applies two workarounds for bugs in the `regymm/openxc7`
+Docker image: the first to every board, the second to the NeTV2 only (the Acorn builds keep the image's chipdb):
 
 1. **FASM IBUFDS_GTE2 tile names** (all boards): nextpnr emits bare
    `IBUFDS_GTE2_Y0.feature` FASM lines, but fasm2frames needs the
