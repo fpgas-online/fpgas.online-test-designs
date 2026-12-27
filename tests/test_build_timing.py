@@ -64,7 +64,25 @@ def _step_text(run):
     for shell in sorted(set(re.findall(r"[\w./-]+\.sh\b", run))):
         if (ROOT / shell.removeprefix("./")).is_file():
             run += "\n" + (ROOT / shell.removeprefix("./")).read_text()
-    return run.replace("\\\n", " ")  # a command continued over lines is one line
+    joined = []
+    for line in run.split("\n"):
+        if joined and _continues(joined[-1]):
+            joined[-1] = joined[-1][:-1] + " " + line  # a command continued over lines is one line
+        else:
+            joined.append(line)
+    return "\n".join(joined)
+
+
+def _continues(line):
+    """Whether a line goes on in the next one: it ends in an unescaped backslash that no comment holds. In bash a
+    comment ends at the newline even after a backslash, so `# build the bitstream \\` does not swallow the build
+    on the next line. A line this cannot read is joined, and _commands then says so."""
+    if (len(line) - len(line.rstrip("\\"))) % 2 == 0:
+        return False
+    try:
+        return _comment_start(line[:-1]) is None
+    except ValueError:  # a quote open across lines: bash goes on too
+        return True
 
 
 # uv run options that take a value as the next word.
@@ -86,21 +104,55 @@ _UV_VALUE_OPTIONS = {
 
 
 def _comment_start(line):
-    """Where bash's comment starts in a line, or None: at an unquoted, unescaped # that begins a word (after the
-    line's start, a blank, or one of ;&|()<>). Read from the raw text, before shlex takes the quotes away, so
-    `"#1"` and `'### x'` are words, as are `$#`, `${#x}` and `a#b` (#511)."""
-    quote, escaped = None, False
-    for i, c in enumerate(line):
-        if escaped:
-            escaped = False
-        elif c == "\\" and quote != "'":
-            escaped = True
-        elif quote:
-            quote = None if c == quote else quote
-        elif c in "'\"":
-            quote = c
-        elif c == "#" and (i == 0 or line[i - 1] in " \t;&|()<>"):
+    """Where bash's comment starts in a line, or None. Read from the raw text, before shlex takes the quotes away
+    (#511): a comment starts only at an unquoted, unescaped # at the start of a word, and a word starts only after
+    the line's start or an unquoted, unescaped blank or one of ;&|<>(). So `"#1"`, `'### x'`, `$'it\\'s #1'`, `\\#1`,
+    `a\\ #b`, `$#`, `${#x}`, `a#b`, `$(date)#1` and `$((1+1))#x` are words, while `(cmd)#c` is a comment, as in
+    bash. Raises ValueError for a quote, `$(`, `${` or backtick left open, so the caller reports the line.
+    """
+    stack = []  # what is open: ' " $' (quotes), $( ( (substitution, parentheses inside it), ` and ${
+    at_start, i = True, 0
+    while i < len(line):
+        c, top = line[i], stack[-1] if stack else None
+        if top == "'":
+            if c == "'":
+                stack.pop()
+            i += 1
+            continue
+        if c == "\\":  # escapes the next character everywhere but in '...'; an escaped character is part of a word
+            at_start, i = False, i + 2
+            continue
+        if top == "$'":
+            if c == "'":
+                stack.pop()
+        elif top == '"':
+            if c == '"':
+                stack.pop()
+            elif line.startswith(("$(", "${"), i):
+                stack.append(line[i : i + 2])
+                i += 1
+            elif c == "`":
+                stack.append(c)
+        elif c == "#" and at_start and not stack:
             return i
+        elif line.startswith(("$'", "$(", "${"), i):
+            stack.append(line[i : i + 2])
+            at_start, i = False, i + 1
+        elif c in "'\"" or (c == "`" and top != "`"):
+            stack.append(c)
+            at_start = False
+        elif (c == "`" and top == "`") or (c == "}" and top == "${"):
+            stack.pop()
+            at_start = False
+        elif c == "(" and top in ("$(", "("):
+            stack.append(c)
+        elif c == ")" and top in ("$(", "("):
+            at_start = stack.pop() == "("  # the end of $(...) is inside a word; a ( ... ) inside it is not
+        else:
+            at_start = c in " \t;&|<>()"
+        i += 1
+    if stack:
+        raise ValueError(f"no closing for {stack[-1]!r}")
     return None
 
 
@@ -398,9 +450,37 @@ def test_the_exception_needs_a_reason(reason):
         ("python x.py  # tested by pytest later", [["python", "x.py"]]),
         ("python x.py;# a comment after a separator", [["python", "x.py"]]),
         ("# a whole-line comment && python x.py", []),
+        ("echo build-$(date +%s)#1 && python x.py", [["echo", "build-$(date", "+%s)#1"], ["python", "x.py"]]),
+        ("echo $((1+1))#x `echo y`#z ${x}#y {a,#b} && python x.py",
+         [["echo", "$((1+1))#x", "`echo", "y`#z", "${x}#y", "{a,#b}"], ["python", "x.py"]]),
+        (r"echo step\ #1 && python x.py", [["echo", "step #1"], ["python", "x.py"]]),
+        (r"echo a\;#b && python x.py", [["echo", "a;#b"], ["python", "x.py"]]),
+        ("echo \"$(echo \"#\")\" && python x.py", [["echo", "$(echo #)"], ["python", "x.py"]]),
+        ("(cd build)#a comment && python x.py", [["(cd", "build)"]]),
     ],
 )  # fmt: skip
 def test_a_hash_starts_a_comment_only_where_bash_starts_one(line, commands):
     """#511: a quoted or escaped # is a word, as in bash; so are $#, ${#x} and a#b. Only an unquoted # that begins
     a word starts a comment, so nothing after a quoted "#1" goes unchecked."""
     assert _commands(line) == commands
+
+
+def test_ansi_c_quotes_and_open_substitutions_are_read_or_refused():
+    """$'...' is a quote in which a backslash escapes, so `$'it\\'s #1'` holds no comment; a $( left open on its
+    line cannot be read, and says so rather than hiding what follows (#511 review)."""
+    assert _comment_start("echo $'it\\'s #1' && python x.py") is None
+    with pytest.raises(ValueError):
+        _comment_start("echo $(date && python x.py")
+
+
+@pytest.mark.parametrize(
+    ("run", "lines"),
+    [
+        ("# build the bitstream \\\npython x.py", ["# build the bitstream \\", "python x.py"]),
+        ("python x.py \\\n  --build", ["python x.py    --build"]),
+        ("echo a\\\\\npython x.py", ["echo a\\\\", "python x.py"]),
+    ],
+)
+def test_a_backslash_ends_a_comment_line_not_continues_it(run, lines):
+    """In bash a comment ends at the newline, even after a backslash: the next line runs, so it is read."""
+    assert _step_text(run).splitlines() == lines
