@@ -44,10 +44,15 @@ FORCES_IDENT_VERSION = re.compile(
 PINNED_RELEASE_SOURCES = {"designs/acorn-pcie/gateware/acorn_pcie_soc.py"}
 
 
+# The PCIe Enumeration jobs build through this script (#487): its build commands are read as a workflow's.
+CONTAINER_SCRIPT = REPO / "designs" / "pcie-enumeration" / "build_in_container.sh"
+
+
 def build_commands():
-    """(workflow, script, the command's lines joined) for every `uv run python designs/...` in a workflow."""
+    """(workflow, script, the command's lines joined) for every `uv run python designs/...` in a workflow, or in
+    the PCIe Enumeration jobs' container script."""
     found = []
-    for wf in sorted(WORKFLOWS.glob("*.yml")):
+    for wf in [*sorted(WORKFLOWS.glob("*.yml")), CONTAINER_SCRIPT]:
         lines = wf.read_text().splitlines()
         for i, line in enumerate(lines):
             m = BUILD.match(line)
@@ -78,6 +83,8 @@ SOC_BUILDS = [c for c in build_commands() if is_soc(c[1])]
 
 def test_there_are_soc_builds_to_check():
     assert len(SOC_BUILDS) >= 20
+    pcie = {script for wf, script, _ in SOC_BUILDS if wf == CONTAINER_SCRIPT.name}
+    assert pcie == {f"designs/pcie-enumeration/gateware/pcie_soc_{b}.py" for b in ("netv2", "acorn")}
 
 
 @pytest.mark.parametrize(("workflow", "script", "command"), SOC_BUILDS)

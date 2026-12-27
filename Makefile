@@ -27,7 +27,7 @@ help:
 	@echo "  make install-litex      uv sync --extra build, as CI does"
 	@echo "  make install-toolchains openXC7, iCE40 and the RISC-V compiler, as CI does (sudo)"
 	@echo ""
-	@echo "Build (requires 'make setup' first):"
+	@echo "Build (requires 'make setup' first; build-pcie-enumeration needs docker instead):"
 	@echo "  make build-<design>     Build bitstreams for a design"
 	@echo "  make test-<design>      Run host-side tests for a design"
 	@echo ""
@@ -100,8 +100,16 @@ test-pmod-loopback:
 # ---------------------------------------------------------------------------
 
 .PHONY: build-pcie-enumeration test-pcie-enumeration
+# Built as CI builds it (#487): designs/pcie-enumeration/build_in_container.sh in the toolchain image, at the digest
+# .github/workflows/pcie-enumeration-build.yml pins. Choose the board with PCIE_BOARD (netv2, acorn) and PCIE_VARIANT
+# (designs/pcie-enumeration/README.md lists them). It runs as root in the container, so .venv/ and build/ come out
+# owned by root: use a clone kept for it.
+PCIE_IMAGE   := regymm/openxc7@sha256:35c910739e3a4b40850b85de31ebc8954985a66e982009f09123b70dbb0e75da
+PCIE_BOARD   ?= netv2
+PCIE_VARIANT ?= a7-35
 build-pcie-enumeration:
-	$(MAKE) -C designs/pcie-enumeration gateware
+	docker run --rm -v "$(REPO_ROOT)":/w -w /w $(PCIE_IMAGE) \
+		bash designs/pcie-enumeration/build_in_container.sh $(PCIE_BOARD) $(PCIE_VARIANT)
 test-pcie-enumeration:
 	sudo $(MAKE) -C designs/pcie-enumeration test
 
