@@ -1130,7 +1130,8 @@ def test_the_cards_size_is_in_the_parts_note_and_its_source_gives_the_size_and_t
     (part,) = (p for p in wiring.DATA["parts"] if p["part"].startswith("SQRL Acorn CLE-215+"))
     (source,) = (s for s in wiring.SOURCES if s["claim"] == "The card's form, M.2 2280 with an M key")
     # The size is RHS Research's for the LiteFury and NiteFury; the note and the record say how that reaches the
-    # Acorn (LiteX's "equivalent") and that nobody measured an Acorn. The M key rests on the ps1 record alone.
+    # Acorn (LiteX's "equivalent"), and the record that we have not measured an Acorn's size (a building page states
+    # nothing unproven). The M key rests on the ps1 record alone.
     assert "22 × 80 mm is RHS Research's figure for the LiteFury and NiteFury" in source["source"]
     assert "calls the 101's and the 215's equivalents; we have not measured an Acorn's size" in source["source"]
     assert "Compute Blades' M.2 M-key slots" in source["source"]
