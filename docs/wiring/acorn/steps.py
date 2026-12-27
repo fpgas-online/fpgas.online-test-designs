@@ -1098,7 +1098,11 @@ def ground_check(connector):
 def card():
     """The connector end of the card's underside, labelled: what the device-info page shows of the card itself."""
     sh = Sheet(W, 100)
-    title(sh, "The Acorn's connector end, seen from the underside", "a LiteFury in the photograph, standing in for the Acorn")
+    title(
+        sh,
+        "The Acorn's connector end, seen from the underside",
+        "a LiteFury in the photograph, standing in for the Acorn",
+    )
     crop = (0, 0, 522, 640)
     _sockets, (px, py, pw, ph) = acorn_photo_down(sh, 30, 132, W - 60, T, crop=crop)
     k = pw / (crop[3] - crop[1])
