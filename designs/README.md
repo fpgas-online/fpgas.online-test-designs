@@ -35,17 +35,30 @@ and only need the FPGA toolchain (openXC7 or Yosys+nextpnr-ice40).
 
 ## Building
 
-All designs are built with `uv`. For the Xilinx boards (openXC7), this is the build CI runs for the Acorn
-CLE-215+ (`.github/workflows/build-uart-test.yml`, job "Acorn CLE-215+"), from the repository's top directory:
+All designs are built with `uv`. For the Xilinx boards (openXC7), run this from the repository's top directory: it
+sets up the tools as CI does, then runs the build CI runs for the Arty A7-35T (`.github/workflows/build-uart-test.yml`,
+job "Arty A7-35T"):
 
 ```sh
-uv sync --extra build
-GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acorn.py \
+make setup
+GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty.py \
   --no-ident-version \
-  --variant cle-215+ \
+  --variant a7-35 \
   --toolchain openxc7 \
   --build
 ```
+
+- **Checked on GitHub's ubuntu-latest image; on no other system.** The `Documented path` workflow runs these
+  commands as written there, and fails unless they make the bitstream CI ships: the same configuration data as job
+  "Arty A7-35T" made for the same commit (or, on a pull request that build skipped, main's newest). Nothing here has
+  run on another Ubuntu release, on Debian or on any other system.
+- **`make setup`** runs CI's own install commands (`mk/common.mk`):
+  - `scripts/uv_sync_retry.sh --extra build`, CI's `uv sync --extra build`, into `.venv/`;
+  - `scripts/install_toolchains.py openxc7 ice40 riscv`, the script CI's build jobs run (all but the PCIe
+    Enumeration build, which uses a container image). It installs, with
+    sudo, the apt packages `yosys`, `nextpnr-ice40`, `fpga-icestorm`, `gcc-riscv64-unknown-elf` and
+    `picolibc-riscv64-unknown-elf`, then the openXC7 snap, version 0.8.2, and its aliases `nextpnr-xilinx`,
+    `fasm2frames`, `xc7frames2bit` and `bbasm`. It needs snapd.
 
 - **`CHIPDB` defaults to `chipdb/` at the repository's top; set `CHIPDB` to use another directory.** It names the
   directory of nextpnr-xilinx's chip databases. LiteX needs it: without it, LiteX stops before place and route
@@ -62,10 +75,6 @@ GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_acor
 - **`--no-ident-version`** keeps the build's date and time out of the SoC identifier. With them in it, every build
   makes a different netlist, so nextpnr places and routes the design anew each time and its timing can change
   between builds of the same code (issue #471). A build without it works.
-- **The tools CI installs first:**
-  - the apt packages `yosys`, `gcc-riscv64-unknown-elf` and `picolibc-riscv64-unknown-elf`;
-  - the openXC7 snap, version 0.8.2;
-  - the snap aliases `nextpnr-xilinx`, `fasm2frames`, `xc7frames2bit` and `bbasm`.
 
 The other openXC7 builds in CI take the same form, `designs/<design>/gateware/<script>.py --toolchain openxc7
 --build`, with one exception: pcie-enumeration is built in the `regymm/openxc7` container with more

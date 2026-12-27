@@ -94,6 +94,10 @@ jobs:
 
 ## Toolchain Installation in CI
 
+This repository's build workflows install their FPGA toolchains with
+`python3 scripts/install_toolchains.py KIND...` (`openxc7`, `ice40`, `riscv`), except the PCIe Enumeration
+build, which runs in the pinned `regymm/openxc7` image. The options below are general background.
+
 ### openXC7 (Xilinx 7-Series)
 
 Two approaches:
