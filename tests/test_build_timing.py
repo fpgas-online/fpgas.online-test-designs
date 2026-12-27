@@ -5,11 +5,14 @@ LiteX runs nextpnr with --timing-allow-fail unless told otherwise: a design that
 Warning, its job stays green, and its bitstream ships. require_timing() (or require_litex_boards_timing(), or
 constrain_openxc7_clocks() on openXC7) makes nextpnr strict; the probe in test-designs PR 503 showed both forms.
 
-The scripts are read from the workflows, as raw text: every line of every step, comments included, with no shell
-parsing, so no quoting or comment rule can hide a build (#511). Each .py named on a line is checked; a line that
-names one but builds nothing (a pytest run, a comment) is listed by its exact text, with its reason, in
-NOT_BUILD_LINES. A step that names a design in a way this cannot read (a variable, python -m, a job that calls
-another workflow), or a "Build: " workflow with no script found, fails the test rather than leave a design out.
+The scripts are read from the workflows, as raw text: every line of every step, and of every .sh of ours that a
+step runs, comments included, with no shell parsing, so no quoting or comment rule can hide a build (#511). Each
+.py named on a line is checked. A line fails the test, rather than leave a design out, when it runs a program
+(uv run, python, sh, bash or a ./ script) with no literal .py or .sh of ours before the command ends (a variable,
+a matrix value, a path relative to a cd), names a .py or .sh that is no file of ours, or runs a module (-m); so
+does a job that calls another workflow, and a "Build: " workflow with no script found (#520). A line that does any
+of these but builds nothing (a pytest run, ruff, a comment, a message) is listed by its exact text, with its
+reason, in NOT_BUILD_LINES.
 The check is static: it follows what each script calls, through this repository's modules (a function, a class
 and its bases), to a strict call. Importing a module that has one is not enough. It does not
 run the build.
@@ -75,41 +78,78 @@ NOT_BUILD_LINES = {
     "# BOARD netv2 (gateware/pcie_soc_netv2.py) or acorn (gateware/pcie_soc_acorn.py)": (
         "a comment in build_in_container.sh, with paths from its own folder; the builds are on other lines"
     ),
+    "#!/usr/bin/env bash": "a shell script's first line",
+    "uv run --extra dev ruff check designs/ddr-memory/gateware/": "runs ruff",
+    "uv run --extra dev ruff check designs/spi-flash-id/gateware/": "runs ruff",
+    "uv run --extra dev ruff check designs/uart/gateware/": "runs ruff",
+    "uv run --extra dev ruff check designs/ethernet-test/gateware/ designs/ethernet-test/host/": "runs ruff",
+    "uv run --extra dev ruff check designs/pcie-enumeration/gateware/ designs/pcie-enumeration/host/": "runs ruff",
+    "curl -LsSf https://astral.sh/uv/install.sh | sh": "installs uv",
+    'echo "uv_sync_retry.sh: uv sync succeeded, but writing its log failed (tee exit status ${codes[1]})" >&2': (
+        "a message of scripts/uv_sync_retry.sh that names itself"
+    ),
+    'echo "uv_sync_retry.sh: uv sync failed (exit status $status), and not on a stalled git fetch: not retrying'
+    ' (issue #465)" >&2': "a message of scripts/uv_sync_retry.sh that names itself",
 }
 
 
 def _step_text(run):
-    """A step's commands, with each shell script of ours it runs appended (the PCIe builds' build_in_container.sh)."""
-    for shell in sorted(set(re.findall(r"[\w./-]+\.sh\b", run))):
-        if (ROOT / shell.removeprefix("./")).is_file():
-            run += "\n" + (ROOT / shell.removeprefix("./")).read_text()
-    return run.replace("\\\n", " ")  # a command continued over lines is one line
+    """A step's commands, with each shell script of ours it runs appended, and each one those run, and so on (the
+    PCIe builds' build_in_container.sh, scripts/uv_sync_retry.sh through $GITHUB_WORKSPACE)."""
+    text, seen, todo = run, set(), [run]
+    while todo:
+        for token in _FILE.findall(_clean(todo.pop())):
+            path = _ours(token)
+            if path and path.endswith(".sh") and path not in seen:
+                seen.add(path)
+                todo.append((ROOT / path).read_text())
+                text += "\n" + todo[-1]
+    return text.replace("\\\n", " ")  # a command continued over lines is one line
 
 
-def _line_words(line):
-    """A raw line's words: split at blanks, quotes and shell punctuation, with no shell reading, so a quote or a #
-    hides nothing."""
-    return [word for word in re.split(r"[\s;&|()<>`'\"]+", line) if word]
+_FILE = re.compile(r"[\w./${}+-]+\.(?:py|sh)\b")  # a .py or .sh named in a word
+_RUNNER = re.compile(r"(?:[^=\s]*/)?(?:python[\d.]*|bash|sh)")  # a program that runs the file after it
+
+
+def _clean(text):
+    """Quotes and backslashes taken out, as the shell joins `"designs/x".py` and `x\\.py` into one word."""
+    return re.sub(r"[\\'\"]", "", text)
+
+
+def _ours(token):
+    """The repository path a .py or .sh names, if it is a file of ours at that literal path, else None."""
+    path = token.removeprefix("$GITHUB_WORKSPACE/").removeprefix("${GITHUB_WORKSPACE}/").removeprefix("./")
+    return path if "$" not in path and (ROOT / path).is_file() else None
 
 
 def _check_line(line, workflow, job_id, problems):
-    """The .py files of ours a raw line names. Each .py must be ours at that literal path, each python interpreter
-    must be given one, and no module may be run (-m): anything else is a problem."""
-    named, words = set(), _line_words(line)
-    for i, word in enumerate(words):
-        if re.fullmatch(r"(?:[^=\s]*/)?python[\d.]*", word):
-            rest = [w for w in words[i + 1 :] if not w.startswith("-")]
-            if not rest or not rest[0].endswith(".py"):
-                problems.append(f"{workflow}: job {job_id} runs {word} with no file of ours: {line.strip()}")
-        if word in ("-m", "--module") or word.startswith("--module="):
-            problems.append(f"{workflow}: job {job_id} runs a module: {line.strip()}")
-        for token in re.findall(r"[\w./${}-]+\.py\b", word):
-            script = token.removeprefix("$GITHUB_WORKSPACE/").removeprefix("${GITHUB_WORKSPACE}/").removeprefix("./")
-            if "$" in script or not (ROOT / script).is_file():
-                problems.append(f"{workflow}: job {job_id} names {token}, which is no file of ours")
+    """The .py files of ours a raw line names, with no shell parsing. The line is cut into commands at runs of ;&|
+    (so `&&`, `||` and pipes too). In each command, a program that runs a file (uv run, python, sh, bash, a ./
+    script) must be followed by a literal .py or .sh of ours before the command ends; runners in a row (`uv run
+    --with x python`) share it. Every .py or .sh named must be ours, and no module may be run (-m). Each miss is a
+    problem that names the line."""
+    named, pending = set(), None
+    parts = [part for part in re.split(r"(\s+|[;&|]+|[()<>`]+)", line) if part and not part.isspace()]
+    for i, part in enumerate([*parts, ";"]):
+        if re.fullmatch(r"[;&|]+", part):
+            if pending:
+                problems.append(f"{workflow}: job {job_id} runs {pending} with no file of ours: {line.strip()}")
+            pending = None
+            continue
+        word = _clean(part)
+        files = _FILE.findall(word)
+        for token in files:
+            if _ours(token):
+                named.add(_ours(token))
             else:
-                named.add(script)
-    return named
+                problems.append(f"{workflow}: job {job_id} names {token}, which is no file of ours: {line.strip()}")
+        if files:
+            pending = None
+        elif word in ("-m", "--module") or word.startswith("--module="):
+            problems.append(f"{workflow}: job {job_id} runs a module: {line.strip()}")
+        elif _RUNNER.fullmatch(word) or word.startswith("./") or (word == "run" and _clean(parts[i - 1]) == "uv"):
+            pending = pending or word
+    return {path for path in named if path.endswith(".py")}
 
 
 def _build_workflows():
@@ -138,10 +178,10 @@ def _build_scripts():
     """({script: {workflow names}}, {script: {artifact names}}, [problems]) for every Python file a "Build: "
     workflow runs to build; the artifacts are those uploaded by the jobs that run it.
 
-    Every raw line of a step is read (_check_line), comments included, unless NOT_BUILD_LINES lists it: every .py it
-    names must be a file of this repository at that literal path, and every python interpreter it runs must be given
-    one. Anything else (a variable, a matrix value, `-m`, a path relative to a `cd`) is a problem, not a skip, as is
-    a job that calls another workflow.
+    Every raw line of a step (and of the .sh files of ours it runs) is read by _check_line, comments included,
+    unless NOT_BUILD_LINES lists it. A program run with no literal file of ours (a variable, a matrix value, a path
+    relative to a `cd`), a .py or .sh that is no file of ours, and `-m` are problems, not skips, as is a job that
+    calls another workflow.
     """
     scripts, artifacts, problems = {}, {}, []
     for path, name, workflow in _build_workflows():
@@ -361,6 +401,10 @@ def test_the_exception_needs_a_reason(reason):
         r"echo $'it\'s #1' && uv run python designs/uart/gateware/uart_soc_tt.py",
         "# the TT bitstream uv run python designs/uart/gateware/uart_soc_tt.py",
         "out=`uv run designs/uart/gateware/uart_soc_tt.py`>build.log",
+        r"uv run python designs/uart/gateware/uart_soc_tt\.py",
+        'uv run "designs/uart/gateware/uart_soc_tt".py',
+        "uv run python -W ignore designs/uart/gateware/uart_soc_tt.py",
+        "uv run --with pytest python designs/uart/gateware/uart_soc_tt.py --build | tee build.log",
     ],
 )
 def test_no_quote_or_comment_hides_a_build(line):
@@ -379,6 +423,14 @@ def test_no_quote_or_comment_hides_a_build(line):
         ("uv run python ${{ matrix.script }}", "with no file of ours"),
         ("uv run python -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("cd designs/uart/gateware && uv run python uart_soc_tt.py", "no file of ours"),
+        ('uv run "$SCRIPT" --build', "runs run with no file of ours"),
+        ("uv run ${{ matrix.script }}", "runs run with no file of ours"),
+        ('bash "$BUILD"', "runs bash with no file of ours"),
+        ('sh -c "$CMD"', "runs sh with no file of ours"),
+        ("./$SCRIPT --build", "runs ./$SCRIPT with no file of ours"),
+        ('uv run python designs/spram/gateware/spram_soc_tt.py && uv run "$S"', "runs run with no file of ours"),
+        ("cd designs/pcie-enumeration && bash ./build_in_container.sh acorn cle-101 build", "no file of ours"),
+        ("bash designs/pcie-enumeration/build_in_containr.sh", "no file of ours"),
     ],
 )
 def test_a_build_this_cannot_read_is_a_problem(line, problem):
@@ -392,3 +444,10 @@ def test_a_listed_line_is_in_a_build_step_and_has_a_reason(line, reason):
     """An entry goes when its line does: a stale one cannot wait for a build to be written that matches it."""
     assert reason.strip(), f"{line!r}: an empty reason"
     assert line in _build_lines(), f"{line!r}: no Build step has this line any more"
+
+
+def test_a_shell_script_of_ours_is_followed_through_github_workspace_and_inside_another():
+    """#520: a .sh reached through $GITHUB_WORKSPACE, or run by another .sh, is read too, not skipped."""
+    text = _step_text('bash "$GITHUB_WORKSPACE/designs/pcie-enumeration/build_in_container.sh" acorn cle-101 build')
+    assert "designs/pcie-enumeration/gateware/pcie_soc_acorn.py" in text
+    assert _step_text('"$GITHUB_WORKSPACE/scripts/uv_sync_retry.sh" --extra build').count("\n") > 10
