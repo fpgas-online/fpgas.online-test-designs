@@ -1,6 +1,6 @@
 # designs/uart/Makefile
 #
-# Requires: openXC7 toolchain on PATH (/opt/openxc7/bin)
+# Requires: openXC7 toolchain (make install-toolchains)
 #           LiteX and litex-boards installed (uv sync --extra build)
 #
 # NOTE: Run 'make setup' from the repo root first to install toolchains

@@ -220,18 +220,8 @@ The last full run of both Vivado flows was on 2026-09-23 with Vivado 2025.2, bef
 onto `main`: all 88 builds (44 design/board/variant combinations in `vivado-vivado` and `yosys-vivado`)
 produced bitstreams and met timing. They have not been rerun since the rebase.
 
-### `make install-litex` is incomplete for CPU-based SoCs
+### `make install-litex` installs what CI installs
 
-`make install-litex` installs the LiteX Python packages but not the
-separately-packaged CPU and software pythondata modules. Before
-building any SoC with a CPU (everything except `pmod-loopback`), run:
-
-```sh
-uv pip install --python .venv/bin/python \
-    git+https://github.com/litex-hub/pythondata-cpu-vexriscv.git \
-    git+https://github.com/litex-hub/pythondata-software-picolibc.git \
-    git+https://github.com/litex-hub/pythondata-software-compiler_rt.git
-```
-
-This is pre-existing and should probably be folded into `install-litex`
-in a follow-up PR.
+`make install-litex` runs CI's own command, `bash scripts/uv_sync_retry.sh --extra build` (`uv sync --extra build`),
+so the CPU and software pythondata packages a SoC with a CPU needs come with it (issue #488). Until then it ran
+`uv pip install` of the LiteX packages from PyPI without them.
