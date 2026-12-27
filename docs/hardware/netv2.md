@@ -184,9 +184,9 @@ Load a NeTV2 by hand with `libgpiod` (above) until a NeTV2 load is measured with
 
 The cable comes from [mithro/openFPGALoader (`feature/rp1pio-cable`)](https://github.com/mithro/openFPGALoader/tree/feature/rp1pio-cable) and the RP1 JTAG library [mithro/rp1-jtag](https://github.com/mithro/rp1-jtag).
 
-#### Future: NeTV2 board definition in openFPGALoader
+#### NeTV2 board definition in openFPGALoader
 
-Once the NeTV2 board definition is landed upstream in openFPGALoader, the pin mapping will be built-in and the command simplifies to:
+The fpgas.online build of openFPGALoader already defines the NeTV2. Both commits of mithro/openFPGALoader that [fpgas.online-fpga-tools](https://github.com/fpgas-online/fpgas.online-fpga-tools) builds, `2cb8947` and `2e5bcf3`, have two boards in `src/board.hpp`, lines 243 to 245: `netv2`, part `xc7a35tfgg484`, and `netv2_100`, part `xc7a100tfgg484`. Both have the JTAG pins TMS 17, TCK 4, TDI 27 and TDO 22, and no cable of their own. Given no cable, a build with both cables picks `rp1pio` where `/dev/pio0` exists, as on a Pi 5, and `libgpiod` elsewhere; the board also gives the part that a flash write needs (`src/main.cpp`). We have not run `-b netv2` on a NeTV2. On an XC7A100T board the name is `netv2_100`:
 
 ```bash
 openFPGALoader -b netv2 design.bit
@@ -361,6 +361,8 @@ Quad SPI mode supported via `spiflash4x`.
 
 See the [JTAG via RPi GPIO](#jtag-via-rpi-gpio) section above for the full openFPGALoader commands for volatile load and persistent SPI flash programming on RPi 3B+ and RPi 5.
 
+> **Warning:** on a Raspberry Pi 5, loading openFPGALoader's SPI bridge, as a flash write does, while the PCIe endpoint is enumerated is a surprise removal. It crashes the BCM2712 root complex. That is recorded with the Acorn; for the NeTV2 it is not sourced. On a Pi 5, write the flash as the docs page [How to write a design into a NeTV2's flash](https://docs.fpgas.online/en/latest/boards/netv2/setup/write-flash.html) gives it: its steps 1, 2 and 6 detach the endpoint.
+
 ### Quick Reference
 
 ```bash
@@ -371,12 +373,13 @@ sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0
 openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
 
 # Persistent SPI flash (RPi 3B+ or RPi 5, GPIO bitbang); PART: xc7a35tfgg484 or xc7a100tfgg484
+# On a Pi 5, read the warning above first
 openFPGALoader --cable libgpiod --pins 27:22:4:17 --fpga-part PART --write-flash design.bit
 
 # Afterwards: the JTAG pins back to inputs, a precaution
 for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
 
-# Future: with NeTV2 board definition upstream
+# The fpgas.online build's board definition (netv2_100 on an XC7A100T); not run by us on a NeTV2
 openFPGALoader -b netv2 design.bit
 ```
 
