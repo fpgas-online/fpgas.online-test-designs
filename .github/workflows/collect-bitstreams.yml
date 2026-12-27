@@ -54,6 +54,13 @@ env:
     designs/spram/host/test_spram.py tests/test_spram.py
     scripts/gen_checks_doc.py tests/test_checks_doc.py
 
+# Not waited for: "Build: PCIe Enumeration". Its bitstreams are in no package and no release asset, and no board check
+# loads them, so a red PCIe run on main does not stop this publish; it still shows as a failed check on the commit, and
+# is still to be fixed. They are not in all-bitstreams either: they stay on the PCIe workflow's own runs. Its jobs are
+# named "PCIe enumeration: ..." because the check-name wait below matches job names, which it shares with other builds
+# (NiteFury, LiteFury, Acorn CLE); each run selection below leaves it out by its workflow name.
+# tests/test_collect_bitstreams.py checks both.
+
 jobs:
   collect:
     name: "Bundle all bitstreams"
@@ -95,7 +102,7 @@ jobs:
             # Nothing left to wait for: no build run is unfinished, and Lint's run exists. GitHub makes a pull
             # request's runs together and Lint has no paths filter, so before its run is there a build's may be missing.
             left="$(gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" \
-              --jq 'if any(.workflow_runs[]; .name == "Lint") then [.workflow_runs[] | select(.status != "completed" and (.name | startswith("Build: ")))] | length else 1 end' || echo 1)"
+              --jq 'if any(.workflow_runs[]; .name == "Lint") then [.workflow_runs[] | select(.status != "completed" and (.name | startswith("Build: ")) and .name != "Build: PCIe Enumeration")] | length else 1 end' || echo 1)"
             if [ "$EVENT" = pull_request ] && [ "$left" -eq 0 ]; then idle=$((idle + 1)); else idle=0; fi
             if [ "$idle" -ge 2 ]; then
               echo "no board build ran on ${HEAD_SHA} (paths filters) and no build workflow is left to start one"
@@ -116,9 +123,9 @@ jobs:
           # Match all build job names (but not Lint, this workflow, or
           # "Acorn wiring: ..." in wiring.yml, hence "Acorn CLE"), including
           # the Acorn/NiteFury/LiteFury jobs added when the CI matrix was
-          # expanded to every board variant. The NeTV2 PCIe endpoint jobs
-          # are ordinary jobs again (issue #30), so they gate like every
-          # other build.
+          # expanded to every board variant. The PCIe Enumeration jobs are
+          # named "PCIe enumeration: ..." so that this does not match them:
+          # see "Not waited for" at the top of this file.
           check-regexp: "^(Arty|NeTV2|Fomu|TT FPGA|netv2|Acorn CLE|NiteFury|LiteFury)"
           wait-interval: 30
           allowed-conclusions: success
@@ -126,7 +133,8 @@ jobs:
       # The check names above are the board jobs', but an artifact is only downloaded from a workflow run
       # that has completed, and the DDR, SPI flash and PCIe runs also have Acorn/NiteFury/LiteFury jobs that
       # finish later: on main at cb8191e the bundle was made at 01:24:01 and missed the SPI flash (01:24:04),
-      # DDR (01:25:18) and PCIe (01:26:42) runs entirely. So wait for every "Build: " run on this commit.
+      # DDR (01:25:18) and PCIe (01:26:42) runs entirely. So wait for every "Build: " run on this commit (but
+      # "Build: PCIe Enumeration": see "Not waited for" at the top of this file).
       # Only those: the bundle takes nothing from the others, and on 12 Dec 2026, with the organisation's runners
       # busy, a pull request that builds no bitstream failed here because the Acorn driver's jobs had been
       # queued for an hour.
@@ -138,7 +146,7 @@ jobs:
           set -euo pipefail
           for _ in $(seq 120); do
             left="$(gh api "repos/${REPO}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" \
-              --jq '[.workflow_runs[] | select(.status != "completed" and (.name | startswith("Build: "))) | .name] | join(", ")' || echo "?")"
+              --jq '[.workflow_runs[] | select(.status != "completed" and (.name | startswith("Build: ")) and .name != "Build: PCIe Enumeration") | .name] | join(", ")' || echo "?")"
             if [ -z "$left" ]; then echo "every build run on ${HEAD_SHA} has finished"; exit 0; fi
             echo "still running: $left"
             sleep 30
@@ -177,7 +185,7 @@ jobs:
           # list, which the step above had just polled, showed everything finished), so the release was not
           # made (#133).
           runs=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" \
-            --jq '.workflow_runs[] | select((.name | startswith("Build: ")) and .status == "completed" and .conclusion == "success") | .id')
+            --jq '.workflow_runs[] | select((.name | startswith("Build: ")) and .name != "Build: PCIe Enumeration" and .status == "completed" and .conclusion == "success") | .id')
 
           for run_id in $runs; do
             download_run "$run_id"
@@ -187,7 +195,7 @@ jobs:
             ran=$(gh api "repos/${{ github.repository }}/actions/runs?head_sha=${HEAD_SHA}&per_page=100" \
               --jq '.workflow_runs[].workflow_id')
             for wf in $(gh api "repos/${{ github.repository }}/actions/workflows?per_page=100" \
-              --jq '.workflows[] | select(.state == "active" and (.name | startswith("Build: "))) | .id'); do
+              --jq '.workflows[] | select(.state == "active" and (.name | startswith("Build: ")) and .name != "Build: PCIe Enumeration") | .id'); do
               grep -qx "$wf" <<< "$ran" && continue
               # Main's newest SUCCESSFUL run of this workflow, chosen from the plain list of its newest runs,
               # with main's pushes picked out here. No filter in the query at all: for some minutes after

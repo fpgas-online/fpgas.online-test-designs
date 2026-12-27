@@ -40,3 +40,45 @@ def test_the_wait_ends_without_a_build_only_once_lints_run_exists():
     trigger = lint[True]["pull_request"]  # YAML 1.1 reads the key `on` as true
     assert lint["name"] == "Lint" and not (trigger or {}).get("paths") and not (trigger or {}).get("paths-ignore")
     assert 'if any(.workflow_runs[]; .name == "Lint") then' in COLLECT
+
+
+# A red PCIe Enumeration run on main does not stop the publish: its bitstreams are in no package (#98, #497).
+NOT_WAITED_FOR = "Build: PCIe Enumeration"
+PCIE = WORKFLOWS / "pcie-enumeration-build.yml"
+
+
+def test_the_pcie_enumeration_workflow_is_the_one_left_out():
+    assert yaml.safe_load(PCIE.read_text())["name"] == NOT_WAITED_FOR
+
+
+def test_every_selection_of_build_runs_or_workflows_leaves_the_pcie_build_out_by_name():
+    selections = re.findall(r'select\([^\n]*\(\.name \| startswith\("Build: "\)\)[^\n]*', COLLECT)
+    assert len(selections) == 4  # the two waits, the download, and a pull request's fallback to main's builds
+    assert all(f'(.name | startswith("Build: ")) and .name != "{NOT_WAITED_FOR}"' in s for s in selections)
+
+
+def _check_regexp():
+    (pattern,) = re.findall(r'check-regexp: "([^"]+)"', COLLECT)
+    return re.compile(pattern)
+
+
+def test_the_check_name_wait_matches_no_pcie_enumeration_job():
+    jobs = yaml.safe_load(PCIE.read_text())["jobs"].values()
+    assert [job["name"] for job in jobs if _check_regexp().search(job["name"])] == []
+
+
+def test_the_check_name_wait_still_matches_a_job_of_every_other_build():
+    """Each other "Build: " workflow keeps at least one job whose name the wait matches, so it still gates."""
+    ungated = []
+    for path in WORKFLOWS.glob("*.yml"):
+        workflow = yaml.safe_load(path.read_text())
+        if not workflow["name"].startswith("Build: ") or workflow["name"] == NOT_WAITED_FOR:
+            continue
+        if not any(_check_regexp().search(job.get("name", "")) for job in workflow["jobs"].values()):
+            ungated.append(workflow["name"])
+    assert ungated == []
+
+
+def test_the_start_check_and_the_wait_use_the_same_job_names():
+    """The first step counts board checks with the same pattern, so a PCIe-only change waits for nothing."""
+    assert f'select(test("{_check_regexp().pattern}"))' in COLLECT
