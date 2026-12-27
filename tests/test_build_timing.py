@@ -5,10 +5,13 @@ LiteX runs nextpnr with --timing-allow-fail unless told otherwise: a design that
 Warning, its job stays green, and its bitstream ships. require_timing() (or require_litex_boards_timing(), or
 constrain_openxc7_clocks() on openXC7) makes nextpnr strict; the probe in test-designs PR 503 showed both forms.
 
-The scripts are read from the workflows. A step that names a design in a way this cannot read (a variable, python
--m, a job that calls another workflow), or a "Build: " workflow with no script found, fails the test rather than
-leave a design out. The check is static: it follows what each script calls, through this repository's modules
-(a function, a class and its bases), to a strict call. Importing a module that has one is not enough. It does not
+The scripts are read from the workflows, as raw text: every line of every step, comments included, with no shell
+parsing, so no quoting or comment rule can hide a build (#511). Each .py named on a line is checked; a line that
+names one but builds nothing (a pytest run, a comment) is listed by its exact text, with its reason, in
+NOT_BUILD_LINES. A step that names a design in a way this cannot read (a variable, python -m, a job that calls
+another workflow), or a "Build: " workflow with no script found, fails the test rather than leave a design out.
+The check is static: it follows what each script calls, through this repository's modules (a function, a class
+and its bases), to a strict call. Importing a module that has one is not enough. It does not
 run the build.
 """
 
@@ -16,7 +19,6 @@ import ast
 import importlib.util
 import pathlib
 import re
-import shlex
 
 import pytest
 import yaml
@@ -58,6 +60,23 @@ HELPERS = {
     "designs/_shared/fasm2frames_wrapper.py": "copied into the openXC7 container as fasm2frames",
 }
 
+# Lines of "Build: " steps that name a .py but build nothing, by their exact text (blanks squeezed), each with its
+# reason. A listed line is not read; a changed one no longer matches, and is read again.
+NOT_BUILD_LINES = {
+    "uv run --extra build --with pytest pytest -v -rs tests/test_spram.py tests/test_up5k_spram.py": "runs tests",
+    "uv run --extra build --with pytest pytest -v -rs tests/test_pmod_pin_id_turns.py"
+    " tests/test_pmod_pin_id_elaborate.py designs/pmod-pin-id/host/test_identify_pmod_pins.py": "runs tests",
+    "uv run --extra build --with pytest pytest -v -rs tests/test_tt_display.py": "runs tests",
+    "# `docker run` of the image at the digest the workflow pins (tests/test_pcie_enumeration_workflow.py checks"
+    " that the": "a comment in build_in_container.sh that names a test",
+    "# own lines, as in a workflow, so tests/test_reproducible_builds.py reads them as it reads the workflows'.": (
+        "a comment in build_in_container.sh that names a test"
+    ),
+    "# BOARD netv2 (gateware/pcie_soc_netv2.py) or acorn (gateware/pcie_soc_acorn.py)": (
+        "a comment in build_in_container.sh, with paths from its own folder; the builds are on other lines"
+    ),
+}
+
 
 def _step_text(run):
     """A step's commands, with each shell script of ours it runs appended (the PCIe builds' build_in_container.sh)."""
@@ -67,69 +86,23 @@ def _step_text(run):
     return run.replace("\\\n", " ")  # a command continued over lines is one line
 
 
-# uv run options that take a value as the next word.
-_UV_VALUE_OPTIONS = {
-    "--with",
-    "--extra",
-    "--python",
-    "-p",
-    "--group",
-    "--env-file",
-    "--directory",
-    "--project",
-    "--with-requirements",
-    "--index",
-    "--index-url",
-    "--package",
-    "--only-group",
-}
+def _line_words(line):
+    """A raw line's words: split at blanks, quotes and shell punctuation, with no shell reading, so a quote or a #
+    hides nothing."""
+    return [word for word in re.split(r"[\s;&|()<>`'\"]+", line) if word]
 
 
-def _commands(line):
-    """The commands of one shell line, each a list of words: split at &&, ||, ;, | outside quotes.
-
-    As in bash, a comment starts only at a word that begins with #: `$#`, `${#x}` and `a#b` are words, not comments.
-    """
-    lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    commands, words = [], []
-    for word in lexer:
-        if word.startswith("#"):
-            break
-        if word and set(word) <= set(";&|"):
-            commands.append(words)
-            words = []
-        else:
-            words.append(word)
-    return [c for c in [*commands, words] if c]
-
-
-def _program(words):
-    """The program a command runs: past VAR=value, `uv run` and its options, and `python -m`."""
-    words = [w for w in words]
-    while words and re.match(r"^\w+=", words[0]):
-        words.pop(0)
-    if words[:2] == ["uv", "run"]:
-        words = words[2:]
-        while words and words[0].startswith("-"):
-            option = words.pop(0)
-            if option in _UV_VALUE_OPTIONS and words:
-                words.pop(0)
-    if words and re.fullmatch(r"(?:[^=\s]*/)?python[\d.]*", words[0]) and words[1:2] == ["-m"] and len(words) > 2:
-        return words[2]
-    return words[0].rsplit("/", 1)[-1] if words else None
-
-
-def _check_command(words, workflow, job_id, problems):
-    """The .py files of ours a command names; each interpreter must be given one, and each .py must be ours."""
-    named = set()
+def _check_line(line, workflow, job_id, problems):
+    """The .py files of ours a raw line names. Each .py must be ours at that literal path, each python interpreter
+    must be given one, and no module may be run (-m): anything else is a problem."""
+    named, words = set(), _line_words(line)
     for i, word in enumerate(words):
         if re.fullmatch(r"(?:[^=\s]*/)?python[\d.]*", word):
             rest = [w for w in words[i + 1 :] if not w.startswith("-")]
             if not rest or not rest[0].endswith(".py"):
-                problems.append(f"{workflow}: job {job_id} runs {word} with no file of ours: {' '.join(words)}")
-        # A .py anywhere in a word: `(uv run x.py)`, `x.py>log`, `` `uv run x.py` ``.
+                problems.append(f"{workflow}: job {job_id} runs {word} with no file of ours: {line.strip()}")
+        if word in ("-m", "--module") or word.startswith("--module="):
+            problems.append(f"{workflow}: job {job_id} runs a module: {line.strip()}")
         for token in re.findall(r"[\w./${}-]+\.py\b", word):
             script = token.removeprefix("$GITHUB_WORKSPACE/").removeprefix("${GITHUB_WORKSPACE}/").removeprefix("./")
             if "$" in script or not (ROOT / script).is_file():
@@ -139,20 +112,39 @@ def _check_command(words, workflow, job_id, problems):
     return named
 
 
+def _build_workflows():
+    """(path, name, workflow) of every "Build: " workflow."""
+    for path in sorted(WORKFLOWS.glob("*.yml")):
+        workflow = yaml.safe_load(path.read_text())
+        if str(workflow.get("name", "")).startswith("Build: "):
+            yield path, str(workflow["name"]), workflow
+
+
+def _job_lines(job):
+    """Every raw line of a job's steps, blanks squeezed: comments included, nothing parsed."""
+    for step in job.get("steps", []):
+        for line in _step_text(step.get("run", "")).splitlines():
+            yield " ".join(line.split())
+
+
+def _build_lines():
+    """Every line of every "Build: " step."""
+    return {
+        line for _, _, workflow in _build_workflows() for job in workflow["jobs"].values() for line in _job_lines(job)
+    }
+
+
 def _build_scripts():
     """({script: {workflow names}}, {script: {artifact names}}, [problems]) for every Python file a "Build: "
     workflow runs to build; the artifacts are those uploaded by the jobs that run it.
 
-    Every .py a step names (outside a comment and the files a pytest there runs) must be a file of this repository
-    at that literal path, and every python interpreter it runs must be given one: anything else (a variable, a matrix
-    value, `-m`, a path relative to a `cd`) is a problem, not a skip, as is a job that calls another workflow.
+    Every raw line of a step is read (_check_line), comments included, unless NOT_BUILD_LINES lists it: every .py it
+    names must be a file of this repository at that literal path, and every python interpreter it runs must be given
+    one. Anything else (a variable, a matrix value, `-m`, a path relative to a `cd`) is a problem, not a skip, as is
+    a job that calls another workflow.
     """
     scripts, artifacts, problems = {}, {}, []
-    for path in sorted(WORKFLOWS.glob("*.yml")):
-        workflow = yaml.safe_load(path.read_text())
-        name = str(workflow.get("name", ""))
-        if not name.startswith("Build: "):
-            continue
+    for path, name, workflow in _build_workflows():
         found = 0
         for job_id, job in workflow["jobs"].items():
             if "uses" in job:
@@ -162,25 +154,13 @@ def _build_scripts():
                 for step in job.get("steps", [])
                 if str(step.get("uses", "")).startswith("actions/upload-artifact")
             }
-            for step in job.get("steps", []):
-                for line in _step_text(step.get("run", "")).splitlines():
-                    try:
-                        commands = _commands(line)
-                    except ValueError as e:  # a quote this test cannot pair: it cannot say what runs
-                        problems.append(f"{path.name}: job {job_id}: cannot read {line.strip()!r} ({e})")
-                        continue
-                    for words in commands:
-                        if _program(words) == "pytest":  # runs tests, not builds
-                            continue
-                        if {"-m", "--module"} & set(words) or any(w.startswith("--module=") for w in words):
-                            problems.append(
-                                f"{path.name}: job {job_id} runs a module ({' '.join(words)}): no file of ours"
-                            )
-                        self_named = _check_command(words, path.name, job_id, problems)
-                        for script in self_named - set(HELPERS):
-                            scripts.setdefault(script, set()).add(name)
-                            artifacts.setdefault(script, set()).update(uploads)
-                            found += 1
+            for line in _job_lines(job):
+                if line in NOT_BUILD_LINES:
+                    continue
+                for script in _check_line(line, path.name, job_id, problems) - set(HELPERS):
+                    scripts.setdefault(script, set()).add(name)
+                    artifacts.setdefault(script, set()).update(uploads)
+                    found += 1
         if not found:
             problems.append(f"{path.name} ({name}) builds no script this test can find")
     return scripts, artifacts, problems
@@ -368,3 +348,47 @@ def test_the_exception_needs_a_reason(reason):
 
     with pytest.raises(ValueError):
         platform_fixups.timing_not_required(Platform(), reason)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'echo "#1" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        "echo '### Build' >> $GITHUB_STEP_SUMMARY && uv run python designs/uart/gateware/uart_soc_tt.py",
+        r"echo \#1 && uv run python designs/uart/gateware/uart_soc_tt.py",
+        "echo build-$(date +%s)#1 && uv run python designs/uart/gateware/uart_soc_tt.py",
+        r"echo step\ #1 && uv run python designs/uart/gateware/uart_soc_tt.py",
+        r"echo $'it\'s #1' && uv run python designs/uart/gateware/uart_soc_tt.py",
+        "# the TT bitstream uv run python designs/uart/gateware/uart_soc_tt.py",
+        "out=`uv run designs/uart/gateware/uart_soc_tt.py`>build.log",
+    ],
+)
+def test_no_quote_or_comment_hides_a_build(line):
+    """#511: the line is read raw, so a build after a quoted or escaped #, inside $'...', after a comment that a
+    backslash continued, or in a comment, is still named, and checked."""
+    problems = []
+    assert _check_line(line, "w.yml", "j", problems) == {"designs/uart/gateware/uart_soc_tt.py"}
+    assert not problems
+
+
+@pytest.mark.parametrize(
+    ("line", "problem"),
+    [
+        ("uv run python designs/uart/gateware/${SCRIPT}.py", "no file of ours"),
+        ('uv run python "$SCRIPT" --build', "with no file of ours"),
+        ("uv run python ${{ matrix.script }}", "with no file of ours"),
+        ("uv run python -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("cd designs/uart/gateware && uv run python uart_soc_tt.py", "no file of ours"),
+    ],
+)
+def test_a_build_this_cannot_read_is_a_problem(line, problem):
+    problems = []
+    _check_line(line, "w.yml", "j", problems)
+    assert any(problem in p for p in problems), problems
+
+
+@pytest.mark.parametrize(("line", "reason"), sorted(NOT_BUILD_LINES.items()))
+def test_a_listed_line_is_in_a_build_step_and_has_a_reason(line, reason):
+    """An entry goes when its line does: a stale one cannot wait for a build to be written that matches it."""
+    assert reason.strip(), f"{line!r}: an empty reason"
+    assert line in _build_lines(), f"{line!r}: no Build step has this line any more"
