@@ -51,9 +51,11 @@ concurrency:
 #   carries no build time, and LiteX also leaves the "BIOS built on" date out of the BIOS (BIOS_NO_BUILD_TIME).
 #   No script sets ident_version in its own code, where the flag could not turn it off (#471).
 # tests/test_reproducible_builds.py checks this.
-# The cross compiler is pinned to the versions in noble's release pocket (the logs of 26 Dec 2026 got both from
-# noble/universe), so an update to Ubuntu's archive cannot change the BIOS, and with it perhaps the placement, of a
-# commit that changed nothing (#98). If the archive ever drops them, apt-get stops here, red and named.
+# Every job runs designs/pcie-enumeration/build_in_container.sh, one stage per step (#487): the pcie-enumeration
+# README and `make build-pcie-enumeration` run the same script in the same image. The cross compiler (in that script)
+# is pinned to the versions in noble's release pocket (the logs of 26 Dec 2026 got both from noble/universe), so an
+# update to Ubuntu's archive cannot change the BIOS, and with it perhaps the placement, of a commit that changed
+# nothing (#98). If the archive ever drops them, apt-get stops there, red and named.
 # Known inputs still unpinned (#98): uv (installed newest), Python's patch release (.python-version says 3.14, and
 # pinning it there would give the Acorn driver a new version) and the runner's CPU count.
 # tests/test_pcie_enumeration_workflow.py checks the pins, and that the pull_request paths cover every file of this
@@ -70,45 +72,19 @@ jobs:
         with:
           submodules: true
 
-      - name: Install cross compiler and Python tooling
+      - name: Install cross compiler and uv
         timeout-minutes: 15
-        run: |
-          apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
-            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          echo "/prjxray/env/bin" >> $GITHUB_PATH
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-35 install
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: bash scripts/uv_sync_retry.sh --extra build
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-35 deps
 
-      - name: Patch GTP site types for bracket-form port names
-        run: |
-          uv run python designs/_shared/patch_gtp_sitetype.py \
-            /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_CHANNEL.json \
-            /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_COMMON.json
-
-      - name: Clear stale chipdb cache
-        run: rm -f /chipdb/*.bin
-
-      - name: Install FASM GTP fixup wrapper
-        run: |
-          [ -f /prjxray/env/bin/fasm2frames.real ] || mv /prjxray/env/bin/fasm2frames /prjxray/env/bin/fasm2frames.real
-          cp designs/_shared/fasm2frames_wrapper.py /prjxray/env/bin/fasm2frames
-          chmod +x /prjxray/env/bin/fasm2frames
+      - name: Apply the openXC7 image workarounds
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-35 prepare
 
       - name: Build NeTV2 A7-35T PCIe SoC bitstream
-        env:
-          CHIPDB: /chipdb
-          PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
-          NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
-        run: |
-          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_netv2.py \
-            --variant a7-35 \
-            --toolchain openxc7 \
-            --build
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-35 build
 
       - name: Upload bitstream
         uses: actions/upload-artifact@v4
@@ -127,45 +103,19 @@ jobs:
         with:
           submodules: true
 
-      - name: Install cross compiler and Python tooling
+      - name: Install cross compiler and uv
         timeout-minutes: 15
-        run: |
-          apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
-            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          echo "/prjxray/env/bin" >> $GITHUB_PATH
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-100 install
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: bash scripts/uv_sync_retry.sh --extra build
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-100 deps
 
-      - name: Patch GTP site types for bracket-form port names
-        run: |
-          uv run python designs/_shared/patch_gtp_sitetype.py \
-            /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_CHANNEL.json \
-            /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_COMMON.json
-
-      - name: Clear stale chipdb cache
-        run: rm -f /chipdb/*.bin
-
-      - name: Install FASM GTP fixup wrapper
-        run: |
-          [ -f /prjxray/env/bin/fasm2frames.real ] || mv /prjxray/env/bin/fasm2frames /prjxray/env/bin/fasm2frames.real
-          cp designs/_shared/fasm2frames_wrapper.py /prjxray/env/bin/fasm2frames
-          chmod +x /prjxray/env/bin/fasm2frames
+      - name: Apply the openXC7 image workarounds
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-100 prepare
 
       - name: Build NeTV2 A7-100T PCIe SoC bitstream
-        env:
-          CHIPDB: /chipdb
-          PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
-          NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
-        run: |
-          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_netv2.py \
-            --variant a7-100 \
-            --toolchain openxc7 \
-            --build
+        run: bash designs/pcie-enumeration/build_in_container.sh netv2 a7-100 build
 
       - name: Upload bitstream
         uses: actions/upload-artifact@v4
@@ -198,36 +148,19 @@ jobs:
         with:
           submodules: true
 
-      - name: Install cross compiler and Python tooling
+      - name: Install cross compiler and uv
         timeout-minutes: 15
-        run: |
-          apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
-            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          echo "/prjxray/env/bin" >> $GITHUB_PATH
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215+ install
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: bash scripts/uv_sync_retry.sh --extra build
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215+ deps
 
-      - name: Install FASM GTP fixup wrapper
-        run: |
-          [ -f /prjxray/env/bin/fasm2frames.real ] || mv /prjxray/env/bin/fasm2frames /prjxray/env/bin/fasm2frames.real
-          cp designs/_shared/fasm2frames_wrapper.py /prjxray/env/bin/fasm2frames
-          chmod +x /prjxray/env/bin/fasm2frames
+      - name: Apply the openXC7 image workarounds
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215+ prepare
 
       - name: Build Acorn CLE-215+ bitstream
-        env:
-          CHIPDB: /chipdb
-          PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
-          NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
-        run: |
-          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
-            --variant cle-215+ \
-            --toolchain openxc7 \
-            --build
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215+ build
 
       - name: Upload bitstream
         uses: actions/upload-artifact@v4
@@ -248,36 +181,19 @@ jobs:
         with:
           submodules: true
 
-      - name: Install cross compiler and Python tooling
+      - name: Install cross compiler and uv
         timeout-minutes: 15
-        run: |
-          apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
-            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          echo "/prjxray/env/bin" >> $GITHUB_PATH
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215 install
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: bash scripts/uv_sync_retry.sh --extra build
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215 deps
 
-      - name: Install FASM GTP fixup wrapper
-        run: |
-          [ -f /prjxray/env/bin/fasm2frames.real ] || mv /prjxray/env/bin/fasm2frames /prjxray/env/bin/fasm2frames.real
-          cp designs/_shared/fasm2frames_wrapper.py /prjxray/env/bin/fasm2frames
-          chmod +x /prjxray/env/bin/fasm2frames
+      - name: Apply the openXC7 image workarounds
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215 prepare
 
       - name: Build NiteFury (CLE-215) bitstream
-        env:
-          CHIPDB: /chipdb
-          PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
-          NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
-        run: |
-          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
-            --variant cle-215 \
-            --toolchain openxc7 \
-            --build
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-215 build
 
       - name: Upload bitstream
         uses: actions/upload-artifact@v4
@@ -298,36 +214,19 @@ jobs:
         with:
           submodules: true
 
-      - name: Install cross compiler and Python tooling
+      - name: Install cross compiler and uv
         timeout-minutes: 15
-        run: |
-          apt-get update
-          apt-get install -y gcc-riscv64-unknown-elf=13.2.0-11ubuntu1+12 \
-            binutils-riscv64-unknown-elf=2.42-1ubuntu1+6 curl git
-          curl -LsSf https://astral.sh/uv/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
-          echo "/prjxray/env/bin" >> $GITHUB_PATH
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-101 install
 
       - name: Install Python dependencies
         timeout-minutes: 15
-        run: bash scripts/uv_sync_retry.sh --extra build
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-101 deps
 
-      - name: Install FASM GTP fixup wrapper
-        run: |
-          [ -f /prjxray/env/bin/fasm2frames.real ] || mv /prjxray/env/bin/fasm2frames /prjxray/env/bin/fasm2frames.real
-          cp designs/_shared/fasm2frames_wrapper.py /prjxray/env/bin/fasm2frames
-          chmod +x /prjxray/env/bin/fasm2frames
+      - name: Apply the openXC7 image workarounds
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-101 prepare
 
       - name: Build LiteFury (CLE-101) bitstream
-        env:
-          CHIPDB: /chipdb
-          PRJXRAY_DB_DIR: /nextpnr-xilinx/xilinx/external/prjxray-db
-          NEXTPNR_XILINX_PYTHON_DIR: /nextpnr-xilinx/xilinx/python
-        run: |
-          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
-            --variant cle-101 \
-            --toolchain openxc7 \
-            --build
+        run: bash designs/pcie-enumeration/build_in_container.sh acorn cle-101 build
 
       - name: Upload bitstream
         uses: actions/upload-artifact@v4
