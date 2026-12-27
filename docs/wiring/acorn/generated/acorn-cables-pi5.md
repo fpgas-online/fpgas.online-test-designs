@@ -22,7 +22,7 @@ The parts for **one** Raspberry Pi 5 host; for several hosts, that many of each.
 |---|---|---|---|---|
 | ☐ | 1 | Raspberry Pi 5 | — | the host |
 | ☐ | 1 | Waveshare PoE M.2 HAT+ (B) | — | the M.2 M-key PCIe HAT the pictures show: it takes cards up to 2280 and leaves the 40-pin header free |
-| ☐ | 1 | SQRL Acorn CLE-215+, CLE-215 or CLE-101 (the same card is sold as LiteFury and NiteFury) | — | M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury, the same card) |
+| ☐ | 1 | SQRL Acorn CLE-215+, CLE-215 or CLE-101 | — | M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury) |
 | ☐ | 1 | Molex Pico-EZmate cable assembly, 6 circuits, a plug at each end | Molex 0369200601 | 100 mm, as listed by DigiKey and RS Components. Cut in half: one half is the P1 cable, the other the P2 cable. All six wires are black |
 | ☐ | 1 | heat-shrink tube, about 2 mm, a few centimetres | — | over each cut-back wire end |
 | ☐ | 1 | Dupont housing, 2×3, 2.54 mm pitch | — | over 40-pin header pins 5 to 10; 1 of its 6 cavities stays empty |
@@ -93,7 +93,7 @@ If a run is longer, stop before you cut: this guide uses each half at the length
 
 **6.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
 
-Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); the NiteFury is the same board as the Acorn). Leave wires 1 to 5 at full length.
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1 to 5 at full length.
 
 ![The P1 cable: its wires prepared](acorn-cable-pi5-p1-prepare.png){.only-light}
 ![The P1 cable: its wires prepared](acorn-cable-pi5-p1-prepare-dark.png){.only-dark}
@@ -163,7 +163,7 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 
 **15.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
 
-Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); the NiteFury is the same board as the Acorn). Leave wires 1 to 5 at full length.
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1 to 5 at full length.
 
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare.png){.only-light}
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare-dark.png){.only-dark}
@@ -245,4 +245,4 @@ Then contact 6 of each plug (VCC, the wire you cut back): against pin 14 and aga
 ![Fitting on a Raspberry Pi 5, actions 4 to 6](acorn-cable-pi5-fit-2.png){.only-light}
 ![Fitting on a Raspberry Pi 5, actions 4 to 6](acorn-cable-pi5-fit-2-dark.png){.only-dark}
 
-Photos: Waveshare (PoE M.2 HAT+ (B)), RHS Research (LiteFury underside; the Acorn is the same PCB).
+Photos: Waveshare (PoE M.2 HAT+ (B)), RHS Research (a LiteFury's underside, standing in for the Acorn).
