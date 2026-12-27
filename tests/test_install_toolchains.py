@@ -276,8 +276,10 @@ def test_a_dropped_download_is_tried_again_and_the_last_failure_stops_it(tmp_pat
 
     def urlopen(url, timeout):
         tries.append(timeout)
-        if len(tries) < 3:
+        if len(tries) == 1:
             raise TimeoutError("stalled")
+        if len(tries) == 2:
+            raise install.http.client.IncompleteRead(b"half a snap")
         return io.BytesIO(b"snap")
 
     monkeypatch.setattr(install.urllib.request, "urlopen", urlopen)

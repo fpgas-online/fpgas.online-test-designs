@@ -24,6 +24,7 @@ as root. CI proves it on GitHub's ubuntu-latest image; no other system is tested
 Standard library only, so it runs before uv or any Python environment exists.
 """
 
+import http.client
 import os
 import pathlib
 import shutil
@@ -79,7 +80,8 @@ def download(url, to, attempts=DOWNLOAD_ATTEMPTS, sleep=time.sleep):
             with urllib.request.urlopen(url, timeout=READ_TIMEOUT) as response, to.open("wb") as out:
                 shutil.copyfileobj(response, out)
             return
-        except OSError as e:  # URLError, a timeout and a reset are all OSErrors
+        # URLError, a timeout and a reset are OSErrors; a body cut short is http.client.IncompleteRead.
+        except (OSError, http.client.HTTPException) as e:
             if attempt == attempts:
                 raise
             print(f"download failed: {e}; trying again in {attempt * 10} s", flush=True)
