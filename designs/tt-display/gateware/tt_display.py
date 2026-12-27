@@ -89,7 +89,7 @@ def main():
 
     platform = Platform(toolchain="icestorm")
     module = Display(platform)
-    platform.add_period_constraint(module.cd_sys.clk, 1e9 / LFOSC_HZ)
+    platform.add_period_constraint(module.cd_sys.clk, 1e9 / 500e6)  # DO NOT MERGE: 500 MHz
     if args.build:
         # build/tt-fpga-yosys-nextpnr/gateware/<platform>.bin, the layout of the other designs.
         board = board_dir("tt", "fpga") + flow_suffix("icestorm")

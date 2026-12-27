@@ -44,6 +44,7 @@ def main():
         integrated_main_ram_size=0,  # The SPRAM is the region under test.
     )
 
+    soc.platform.toolchain.clocks[soc.crg.cd_sys.clk][0] = 2.0  # DO NOT MERGE: 500 MHz
     output_dir = default_build_dir(__file__, board_dir("tt", "fpga") + flow_suffix("icestorm"))
     # No LiteX BIOS (it does not fit the iCE40's block RAM, and it would use the SPRAM): the test firmware only.
     builder = Builder(soc, output_dir=output_dir, compile_software=False)
