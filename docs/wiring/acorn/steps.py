@@ -1098,7 +1098,11 @@ def ground_check(connector):
 def card():
     """The connector end of the card's underside, labelled: what the device-info page shows of the card itself."""
     sh = Sheet(W, 100)
-    title(sh, "The Acorn's connector end, seen from the underside", "a LiteFury in the photograph: the same PCB")
+    title(
+        sh,
+        "The Acorn's connector end, seen from the underside",
+        "a LiteFury in the photograph, standing in for the Acorn",
+    )
     crop = (0, 0, 522, 640)
     _sockets, (px, py, pw, ph) = acorn_photo_down(sh, 30, 132, W - 60, T, crop=crop)
     k = pw / (crop[3] - crop[1])
@@ -1126,7 +1130,7 @@ def card():
         sh,
         30,
         y + 2,
-        f"Photo: RHS Research (LiteFury underside; the Acorn is the same PCB). {PHOTO_CABLE}",
+        f"Photo: RHS Research (a LiteFury's underside, standing in for the Acorn). {PHOTO_CABLE}",
         W - 40,
         fill=MUTED,
     )
@@ -1573,7 +1577,8 @@ def procedure_parts(c, restart=False):
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
             f"Wire {len(pins)} is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic]"
-            f"({SCHEMATIC}); the NiteFury is the same board as the Acorn). "
+            f"({SCHEMATIC}); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the "
+            f"LiteFury). "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )

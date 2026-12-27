@@ -3,7 +3,7 @@
 
 This procedure is waiting for its bench run: [issue #219](https://github.com/fpgas-online/fpgas.online-test-designs/issues/219).
 
-Photos: Uptime Lab (Compute Blade), RHS Research (LiteFury underside; the Acorn is the same PCB).
+Photos: Uptime Lab (Compute Blade), RHS Research (a LiteFury's underside, standing in for the Acorn).
 
 ## What you need
 
@@ -58,7 +58,7 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 
 **4.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wires 4, 5 and 6 are the wires at the end of the plug farthest from wire 1. They carry flags 4, 5 and 6: if not, cut nothing and do the meter check again.
 
-Cut wires 4, 5 and 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over each cut end, with the hot air kept off the plug. These wires go in no cavity. The flags go with the offcuts: the stubs are the only wires at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); the NiteFury is the same board as the Acorn). Leave wires 1, 2 and 3 at full length.
+Cut wires 4, 5 and 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over each cut end, with the hot air kept off the plug. These wires go in no cavity. The flags go with the offcuts: the stubs are the only wires at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1, 2 and 3 at full length.
 
 ![The P2 cable: its wires prepared](acorn-cable-blade-p2-prepare.png){.only-light}
 ![The P2 cable: its wires prepared](acorn-cable-blade-p2-prepare-dark.png){.only-dark}

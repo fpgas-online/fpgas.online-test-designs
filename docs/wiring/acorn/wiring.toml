@@ -66,8 +66,8 @@ VCC = { label = "VCC", what = "3.3 V from the Acorn" }
 # Needed whatever the carrier.
 [[parts]]
 qty = 1
-part = "SQRL Acorn CLE-215+, CLE-215 or CLE-101 (the same card is sold as LiteFury and NiteFury)"
-note = "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury, the same card)"
+part = "SQRL Acorn CLE-215+, CLE-215 or CLE-101"
+note = "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury)"
 
 [[parts]]
 qty = 1
@@ -163,8 +163,8 @@ claim = "That a distributor lists the Molex cable (part 0369200601) as socket to
 source = "DigiKey's page for the part (https://www.digikey.fi/en/products/detail/molex/0369200601/10233018): \"Connector type: Socket to Socket\". Which word Molex's own drawing uses for the cable's end has not been read by us"
 
 [[sources]]
-claim = "That an Acorn CLE-215+, CLE-215 and CLE-101 are the same card, also sold as NiteFury and LiteFury, so that a LiteFury photo can stand for an Acorn"
-source = "the LiteX Acorn CLE-215 wiki (\"The Acorn CLE215+ is in fact the NiteFury board with more memory\"), and RHS Research's NiteFury-and-LiteFury repository, which gives the two boards' FPGAs (NiteFury-II XC7A200T, LiteFury XC7A100T) and their size, 22 × 80 mm, but does not name the Acorn. That the CLE-101 is the LiteFury's card: its FPGA answers as an XC7A100T (pi20 at ps1, 7 October 2026). That the CLE-215 is the same card as the CLE-215+: not verified by us. Not verified by us card against card"
+claim = "That a LiteFury photo can stand for an Acorn in these pictures, which show only the card's connector end"
+source = "the LiteX Acorn CLE-215 wiki, as quoted here when this record was first written: \"The Acorn CLE215+ is in fact the NiteFury board with more memory\" (the CLE-215+ and the NiteFury, nothing more). LiteX's platform file (litex_boards/platforms/sqrl_acorn.py, lines 11-12 at litex-boards dc89d11, the commit uv.lock pins) gives cle-101, cle-215 and cle-215+ one pin list and says \"The 101 variant is eguivalent [sic] to the LiteFury and 215 variant equivalent to the NiteFury\". RHS Research's NiteFury-and-LiteFury repository gives the two boards' FPGAs (NiteFury-II XC7A200T, LiteFury XC7A100T) and their size, 22 × 80 mm, and documents neither as an Acorn. Our CLE-101's FPGA answers as an XC7A100T (pi20 at ps1, 7 October 2026). Not verified by us card against card, or that the LiteFury and the NiteFury share a PCB"
 
 [[sources]]
 claim = "The card's form, M.2 2280 with an M key"
