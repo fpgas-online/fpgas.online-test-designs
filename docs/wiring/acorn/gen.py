@@ -662,8 +662,8 @@ def blade_photos(sh, x, y, w, inset, only=None, title=12.5, beside=False):
 
 # The photo credits of each carrier's pictures: the sheets' footers and the step pictures.
 CREDITS = {
-    "pi5": f"Photos: {wiring.CARRIERS['pi5'].hat.credit}, RHS Research (LiteFury underside; the Acorn is the same PCB)",
-    "blade": "Photos: Uptime Lab (Compute Blade), RHS Research (LiteFury underside; the Acorn is the same PCB)",
+    "pi5": f"Photos: {wiring.CARRIERS['pi5'].hat.credit}, RHS Research (a LiteFury's underside, standing in for the Acorn)",
+    "blade": "Photos: Uptime Lab (Compute Blade), RHS Research (a LiteFury's underside, standing in for the Acorn)",
 }
 
 

@@ -558,7 +558,7 @@ def test_the_guides_pages_hold_every_step_of_the_procedure_once_each_numbered_fr
     assert all(s.get("carrier") in (None, *wiring.CARRIERS) for s in wiring.SOURCES)
     for part in ("jtag-1", "uart-1", "bench", "fit"):  # the photo credit is not left to be the last line of a page
         assert pages[steps.guide_name(c, part)].count("Photos: ") == 1
-        assert not pages[steps.guide_name(c, part)].rstrip().endswith("same PCB).")
+        assert not pages[steps.guide_name(c, part)].rstrip().endswith("standing in for the Acorn).")
     # a fitted card comes out, with the power off, before a cable's first step; the cuts the guide does make are named
     for part in ("jtag-1", "uart-1"):
         first_step = dict(step_blocks(pages[steps.guide_name(c, part)]))[1]
