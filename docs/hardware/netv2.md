@@ -143,8 +143,10 @@ On a Raspberry Pi 3B+, openFPGALoader uses `libgpiod` to drive the JTAG signals 
 # Volatile load
 openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
 
-# Persistent SPI flash
-openFPGALoader --cable libgpiod --pins 27:22:4:17 --write-flash design.bit
+# Persistent SPI flash. PART is xc7a35tfgg484 on an XC7A35T board, xc7a100tfgg484 on an XC7A100T
+# (FPGA_PART in verify/src/fpgas_online_verify/boards/netv2.py). Without --fpga-part openFPGALoader
+# cannot load its SPI bridge, and writes nothing.
+openFPGALoader --cable libgpiod --pins 27:22:4:17 --fpga-part PART --write-flash design.bit
 
 # Afterwards: the JTAG pins back to inputs, a precaution (see below)
 for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
@@ -368,8 +370,8 @@ sudo ln -sfn /dev/gpiochip15 /dev/gpiochip0
 # Volatile load (RPi 3B+ or RPi 5, GPIO bitbang)
 openFPGALoader --cable libgpiod --pins 27:22:4:17 design.bit
 
-# Persistent SPI flash (RPi 3B+ or RPi 5, GPIO bitbang)
-openFPGALoader --cable libgpiod --pins 27:22:4:17 --write-flash design.bit
+# Persistent SPI flash (RPi 3B+ or RPi 5, GPIO bitbang); PART: xc7a35tfgg484 or xc7a100tfgg484
+openFPGALoader --cable libgpiod --pins 27:22:4:17 --fpga-part PART --write-flash design.bit
 
 # Afterwards: the JTAG pins back to inputs, a precaution
 for p in 4 17 27 22; do sudo pinctrl set $p ip pd; done
