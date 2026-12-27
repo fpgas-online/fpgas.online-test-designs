@@ -216,12 +216,25 @@ def test_make_runs_the_readme_command():
     assert " ".join(out.replace("\\\n", " ").split()) == _readme_command().replace('"$PWD"', f'"{REPO}"')
 
 
-@pytest.mark.parametrize("argv", [[], ["acorn"], ["vivado", "a7-35"], ["acorn", "cle-101", "flash"]])
-def test_the_script_refuses_what_it_does_not_know_before_doing_anything(argv, tmp_path):
+def _refused(argv, tmp_path):
+    """Run the script with stand-ins, first on PATH, for every command a stage runs: each fails loudly. A broken
+    argument check then fails the test at once instead of running apt-get or uv on the machine running the tests."""
+    import os
     import subprocess
 
-    done = subprocess.run(["bash", str(CONTAINER_SCRIPT), *argv], cwd=tmp_path, capture_output=True, text=True)
-    assert done.returncode == 2 and done.stderr.startswith("usage:") and done.stdout == ""
+    stubs = tmp_path / "stubs"
+    stubs.mkdir()
+    for name in ("apt-get", "curl", "sh", "uv", "rm", "mv", "cp", "chmod"):
+        (stubs / name).write_text('#!/bin/bash\necho "a stage ran $0" >&2\nexit 99\n')
+        (stubs / name).chmod(0o755)
+    env = dict(os.environ, PATH=f"{stubs}:{os.environ['PATH']}")
+    done = subprocess.run(["bash", str(CONTAINER_SCRIPT), *argv], cwd=tmp_path, capture_output=True, text=True, env=env)
+    assert done.returncode == 2 and done.stderr.startswith("usage:") and done.stdout == "", done.stderr
+
+
+@pytest.mark.parametrize("argv", [[], ["acorn"], ["vivado", "a7-35"], ["acorn", "cle-101", "flash"]])
+def test_the_script_refuses_what_it_does_not_know_before_doing_anything(argv, tmp_path):
+    _refused(argv, tmp_path)
 
 
 def _stage(name):
@@ -279,7 +292,4 @@ def test_the_build_stage_passes_only_the_variant_and_the_toolchain():
     [("acorn", "a7-35"), ("netv2", "cle-101"), ("acorn", "cle-215p"), ("netv2", "a7-35 a7-100"), ("acorn", "")],
 )
 def test_a_variant_of_another_board_is_refused_before_anything_runs(board, variant, tmp_path):
-    import subprocess
-
-    done = subprocess.run(["bash", str(CONTAINER_SCRIPT), board, variant], cwd=tmp_path, capture_output=True, text=True)
-    assert done.returncode == 2 and done.stderr.startswith("usage:") and done.stdout == ""
+    _refused([board, variant], tmp_path)
