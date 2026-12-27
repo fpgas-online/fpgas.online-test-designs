@@ -85,18 +85,34 @@ _UV_VALUE_OPTIONS = {
 }
 
 
-def _commands(line):
-    """The commands of one shell line, each a list of words: split at &&, ||, ;, | outside quotes.
+def _comment_start(line):
+    """Where bash's comment starts in a line, or None: at an unquoted, unescaped # that begins a word (after the
+    line's start, a blank, or one of ;&|()<>). Read from the raw text, before shlex takes the quotes away, so
+    `"#1"` and `'### x'` are words, as are `$#`, `${#x}` and `a#b` (#511)."""
+    quote, escaped = None, False
+    for i, c in enumerate(line):
+        if escaped:
+            escaped = False
+        elif c == "\\" and quote != "'":
+            escaped = True
+        elif quote:
+            quote = None if c == quote else quote
+        elif c in "'\"":
+            quote = c
+        elif c == "#" and (i == 0 or line[i - 1] in " \t;&|()<>"):
+            return i
+    return None
 
-    As in bash, a comment starts only at a word that begins with #: `$#`, `${#x}` and `a#b` are words, not comments.
-    """
-    lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
+
+def _commands(line):
+    """The commands of one shell line, each a list of words: split at &&, ||, ;, | outside quotes, with bash's
+    comment (_comment_start) cut off first."""
+    cut = _comment_start(line)
+    lexer = shlex.shlex(line if cut is None else line[:cut], posix=True, punctuation_chars=";&|")
     lexer.whitespace_split = True
     lexer.commenters = ""
     commands, words = [], []
     for word in lexer:
-        if word.startswith("#"):
-            break
         if word and set(word) <= set(";&|"):
             commands.append(words)
             words = []
@@ -368,3 +384,23 @@ def test_the_exception_needs_a_reason(reason):
 
     with pytest.raises(ValueError):
         platform_fixups.timing_not_required(Platform(), reason)
+
+
+@pytest.mark.parametrize(
+    ("line", "commands"),
+    [
+        ('echo "#1" && uv run python x.py', [["echo", "#1"], ["uv", "run", "python", "x.py"]]),
+        ("echo '### Build' >> $GITHUB_STEP_SUMMARY && python x.py",
+         [["echo", "### Build", ">>", "$GITHUB_STEP_SUMMARY"], ["python", "x.py"]]),
+        (r"echo \#1 && python x.py", [["echo", "#1"], ["python", "x.py"]]),
+        ("[ $# -ge 0 ] && python x.py", [["[", "$#", "-ge", "0", "]"], ["python", "x.py"]]),
+        ("echo ${#a[@]} step#1 && python x.py", [["echo", "${#a[@]}", "step#1"], ["python", "x.py"]]),
+        ("python x.py  # tested by pytest later", [["python", "x.py"]]),
+        ("python x.py;# a comment after a separator", [["python", "x.py"]]),
+        ("# a whole-line comment && python x.py", []),
+    ],
+)  # fmt: skip
+def test_a_hash_starts_a_comment_only_where_bash_starts_one(line, commands):
+    """#511: a quoted or escaped # is a word, as in bash; so are $#, ${#x} and a#b. Only an unquoted # that begins
+    a word starts a comment, so nothing after a quoted "#1" goes unchecked."""
+    assert _commands(line) == commands
