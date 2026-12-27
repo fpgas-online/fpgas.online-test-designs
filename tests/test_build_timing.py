@@ -54,6 +54,7 @@ PACKAGED = {
 HELPERS = {
     "designs/_shared/patch_gtp_sitetype.py": "patches the openXC7 chipdb's GTP site type (build_in_container.sh)",
     "scripts/install_toolchains.py": "installs the toolchains",
+    "designs/_shared/fasm2frames_wrapper.py": "copied into the openXC7 container as fasm2frames",
 }
 
 
@@ -69,8 +70,9 @@ def _build_scripts():
     """({script: {workflow names}}, {script: {artifact names}}, [problems]) for every Python file a "Build: "
     workflow runs to build; the artifacts are those uploaded by the jobs that run it.
 
-    Each `python` a step runs must name a file of this repository by its literal path: one that is not (a variable,
-    a matrix value, `-m`, a path relative to a `cd`) is a problem, not a skip, as is a job that calls another workflow.
+    Every .py a step names (outside a comment and the files a pytest there runs) must be a file of this repository
+    at that literal path, and every python interpreter it runs must be given one: anything else (a variable, a matrix
+    value, `-m`, a path relative to a `cd`) is a problem, not a skip, as is a job that calls another workflow.
     """
     scripts, artifacts, problems = {}, {}, []
     for path in sorted(WORKFLOWS.glob("*.yml")):
@@ -88,16 +90,25 @@ def _build_scripts():
                 if str(step.get("uses", "")).startswith("actions/upload-artifact")
             }
             for step in job.get("steps", []):
-                for arg in re.findall(
-                    r"(?<![\w/.$-])python3?((?:[ \t]+-\S+)*[ \t]+\S+)", _step_text(step.get("run", ""))
-                ):
-                    script = arg.split()[-1].strip("\"'").removeprefix("$GITHUB_WORKSPACE/")
-                    if arg.split()[0] == "-m" or not script.endswith(".py") or not (ROOT / script).is_file():
-                        problems.append(f"{path.name}: job {job_id} runs python{arg}, which names no file of ours")
-                    elif script not in HELPERS:
-                        scripts.setdefault(script, set()).add(name)
-                        artifacts.setdefault(script, set()).update(uploads)
-                        found += 1
+                for line in _step_text(step.get("run", "")).splitlines():
+                    line = re.sub(r"(^|\s)#.*", "", line)  # a shell comment
+                    if re.search(r"\bpytest\b", line):  # the test files a step runs are not builds
+                        line = line[: re.search(r"\bpytest\b", line).start()]
+                    named = set()
+                    # Each interpreter (python, python3.12, .venv/bin/python, ...) must be given a file of ours.
+                    for flags, arg in re.findall(r"(?:^|[\s;&|(/])python[\d.]*((?:[ \t]+-\S+)*)[ \t]+(\S+)", line):
+                        if "-m" in flags.split() or not arg.strip("\"'").endswith(".py"):
+                            problems.append(f"{path.name}: job {job_id} runs python{flags} {arg}: no file of ours")
+                    # Each .py the step names, however it is run (uv run x.py, ./x.py, python x.py).
+                    for token in re.findall(r"[^\s'\"=(]*\.py\b", line):
+                        script = token.removeprefix("$GITHUB_WORKSPACE/").removeprefix("./")
+                        if not (ROOT / script).is_file() or "$" in script:
+                            problems.append(f"{path.name}: job {job_id} names {token}, which is no file of ours")
+                        elif script not in HELPERS and script not in named:
+                            named.add(script)
+                            scripts.setdefault(script, set()).add(name)
+                            artifacts.setdefault(script, set()).update(uploads)
+                            found += 1
         if not found:
             problems.append(f"{path.name} ({name}) builds no script this test can find")
     return scripts, artifacts, problems
