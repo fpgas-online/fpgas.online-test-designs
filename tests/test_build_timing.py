@@ -90,10 +90,16 @@ def _build_scripts():
                 if str(step.get("uses", "")).startswith("actions/upload-artifact")
             }
             for step in job.get("steps", []):
-                for line in _step_text(step.get("run", "")).splitlines():
-                    line = re.sub(r"(^|\s)#.*", "", line)  # a shell comment
-                    if re.search(r"\bpytest\b", line):  # the test files a step runs are not builds
-                        line = line[: re.search(r"\bpytest\b", line).start()]
+                lines = _step_text(step.get("run", "")).splitlines()
+                # One command at a time; a whole-line shell comment is no command (a # inside one is kept).
+                commands = [c for ln in lines if not ln.lstrip().startswith("#") for c in re.split(r"&&|\|\||;|\|", ln)]
+                for line in commands:
+                    # A command that runs pytest runs tests, not builds; `--with pytest` only installs it.
+                    if re.search(r"(?<!--with )(?<!--with=)(?<![\w-])pytest(?![\w-])", line):
+                        continue
+                    # A module run with -m or --module (python or uv run) names no file this test can follow.
+                    if re.search(r"(?:^|\s)(?:-m|--module)(?:\s|=)", line):
+                        problems.append(f"{path.name}: job {job_id} runs a module ({line.strip()}): no file of ours")
                     named = set()
                     # Each interpreter (python, python3.12, .venv/bin/python, ...) must be given a file of ours.
                     for flags, arg in re.findall(r"(?:^|[\s;&|(/])python[\d.]*((?:[ \t]+-\S+)*)[ \t]+(\S+)", line):
