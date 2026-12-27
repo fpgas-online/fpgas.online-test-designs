@@ -33,11 +33,12 @@ concurrency:
 # the one every job log that prints a digest showed from 2 to 16 Oct 2026. It still has the fasm2frames rule behind
 # #98 (a GFAN0 glue bit 10 rows above an INT_L_X62 GND tie, which fails at the top of the XC7A200T): pinning does not
 # fix that; #98 does.
-# Timeouts (#449): each step that downloads a toolchain or packages, and each job, has a limit, so a slow mirror
-# fails the job, red and named, instead of holding the publish (Collect Bitstreams waits for every build job) for
-# GitHub's six-hour default. A step's limit is set by what it downloads: openXC7 and cross compiler (about 332 MB)
-# 45 min, iCE40 and cross compiler (220 MB) or openXC7 alone (188 MB) 30 min, uv (17 MB) 5 min, the rest
-# (115 MB or less) 15 min. A job's limit is 45 min, or 60 with the 45-minute install. Every limit must:
+# Timeouts (#449): each step that downloads a toolchain or packages, and each job, has a limit, so a slow mirror fails
+# the job, red and named, instead of running on for GitHub's six-hour default. (Collect Bitstreams does not wait for
+# this workflow: see "Not waited for" in collect-bitstreams.yml.) A step's limit is set by what it downloads: openXC7
+# and cross compiler (about 332 MB) 45 min, iCE40 and cross compiler (220 MB) or openXC7 alone (188 MB) 30 min,
+# uv (17 MB) 5 min, the rest (115 MB or less) 15 min. A job's limit is 45 min, or 60 with the 45-minute install.
+# Every limit must:
 # - be at least three times the longest normal time seen on recent main runs;
 # - pass a download at the slowest speed seen working (about 150 kB/s, 23 Dec 2026) and fail one at the speed
 #   that stalled us (about 30 kB/s, 23 Dec 2026).
@@ -59,7 +60,7 @@ concurrency:
 # repository the two scripts import or the jobs run.
 jobs:
   build-netv2-a7-35:
-    name: "NeTV2 A7-35T PCIe endpoint"
+    name: "PCIe enumeration: NeTV2 A7-35T"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
@@ -116,7 +117,7 @@ jobs:
           path: designs/pcie-enumeration/build/netv2-a7-35-yosys-nextpnr/gateware/kosagi_netv2.bit
 
   build-netv2-a7-100:
-    name: "NeTV2 A7-100T PCIe endpoint"
+    name: "PCIe enumeration: NeTV2 A7-100T"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
@@ -187,7 +188,7 @@ jobs:
         run: uv run --extra dev ruff check designs/pcie-enumeration/gateware/ designs/pcie-enumeration/host/
 
   build-acorn-cle-215plus:
-    name: "Acorn CLE-215+"
+    name: "PCIe enumeration: Acorn CLE-215+"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
@@ -237,7 +238,7 @@ jobs:
           if-no-files-found: error
 
   build-acorn-cle-215:
-    name: "NiteFury (CLE-215)"
+    name: "PCIe enumeration: NiteFury (CLE-215)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
@@ -287,7 +288,7 @@ jobs:
           if-no-files-found: error
 
   build-acorn-cle-101:
-    name: "LiteFury (CLE-101)"
+    name: "PCIe enumeration: LiteFury (CLE-101)"
     runs-on: ubuntu-latest
     timeout-minutes: 45
     container:
