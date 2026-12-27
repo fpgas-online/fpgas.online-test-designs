@@ -314,7 +314,6 @@ def main():
         if args.toolchain == "openxc7":
             stop_loud_on_issue_98(
                 soc.platform.toolchain,
-                seed,
                 f"NEXTPNR_SEEDS['{args.variant}'] in designs/pcie-enumeration/gateware/pcie_soc_netv2.py",
             )
         builder.build(run=args.build, seed=seed)

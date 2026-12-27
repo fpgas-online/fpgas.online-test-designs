@@ -60,7 +60,7 @@ def _build(tmp_path, monkeypatch, fasm2frames_stderr="", fasm2frames_code=0, nex
     monkeypatch.chdir(tmp_path)
     (tmp_path / "build_top.sh").write_text(script)
     tc = _BashToolchain()
-    stop_loud_on_issue_98(tc, 1, TABLE)
+    stop_loud_on_issue_98(tc, TABLE)
     return tc
 
 
@@ -138,3 +138,17 @@ def test_each_pcie_script_builds_with_its_tables_seed_and_the_stop(name):
     assert "        builder.build(run=args.build, seed=seed)\n" in text
     assert "        seed = NEXTPNR_SEEDS[args.variant]\n" in text
     assert f"NEXTPNR_SEEDS['{{args.variant}}'] in designs/pcie-enumeration/gateware/{name}.py" in text
+
+
+def test_the_seed_named_is_the_one_in_the_script_that_ran(tmp_path, monkeypatch):
+    """The timing retry runs a copy of the script with the next seed: the message must name that seed, not 1."""
+    tc = _build(tmp_path, monkeypatch, KEYERROR_98, 1, script=SCRIPT.replace("--seed 1", "--seed 2"))
+    with pytest.raises(OSError, match=r"with nextpnr seed 2 this placement"):
+        tc.run_script("build_top.sh")
+
+
+def test_a_script_already_changed_is_not_changed_again(tmp_path, monkeypatch):
+    tc = _build(tmp_path, monkeypatch)
+    tc.run_script("build_top.sh")
+    tc.run_script("build_top.sh")
+    assert (tmp_path / "build_top.sh").read_text().count("2> top_fasm2frames.log") == 1

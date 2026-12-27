@@ -225,11 +225,12 @@ def _retry_missed_timing(toolchain):
 _ISSUE_98_TILE = re.compile(r"^KeyError: '(INT_L_X\d+Y\d+)'$", re.MULTILINE)
 
 
-def stop_loud_on_issue_98(toolchain, seed, seed_table):
+def stop_loud_on_issue_98(toolchain, seed_table):
     """Make an openXC7 build that hits issue #98 stop with a message naming the tile, the seed and where to change it.
 
     fasm2frames's stderr goes to <build>_fasm2frames.log, and is printed after the build script ends, failed or not.
-    `seed` is the nextpnr seed this build uses; `seed_table` says where a person changes it (for example
+    The seed named is the one in the script that ran (`--seed N`), so it is right even when another wrapper, such as
+    the timing retry, runs a script with a different seed. `seed_table` says where a person changes it (for example
     "NEXTPNR_SEEDS['cle-215'] in designs/pcie-enumeration/gateware/pcie_soc_acorn.py"). Any other failure is
     re-raised as it was.
     """
@@ -238,18 +239,23 @@ def stop_loud_on_issue_98(toolchain, seed, seed_table):
     def run_script_naming_issue_98(script):
         log = Path(f"{toolchain._build_name}_fasm2frames.log")  # run_script runs in the build directory
         log.unlink(missing_ok=True)  # never judge this build by an older one's log
-        lines = Path(script).read_text().splitlines(keepends=True)
+        text = Path(script).read_text()
+        seed = re.search(r"--seed (\d+)", text)
+        seed = seed.group(1) if seed else "(none in the script)"
+        lines = text.splitlines(keepends=True)
         fasm = [i for i, line in enumerate(lines) if line.startswith("fasm2frames ")]
         if len(fasm) != 1:
             raise OSError(f"{script}: expected one fasm2frames line, found {len(fasm)}")
-        line = lines[fasm[0]]
-        lines[fasm[0]] = line.rstrip("\n") + f" 2> {shlex.quote(log.name)}\n"
-        Path(script).write_text("".join(lines))
+        redirect = f" 2> {shlex.quote(log.name)}"
+        line = lines[fasm[0]].rstrip("\n")
+        if not line.endswith(redirect):  # the timing retry copies a script this has already changed
+            lines[fasm[0]] = line + redirect + "\n"
+            Path(script).write_text("".join(lines))
         try:
             return run_script(script)
         except OSError as error:
-            text = log.read_text(errors="replace") if log.exists() else ""
-            tile = _ISSUE_98_TILE.search(text)
+            said = log.read_text(errors="replace") if log.exists() else ""
+            tile = _ISSUE_98_TILE.search(said)
             if tile is None:
                 raise
             raise OSError(
