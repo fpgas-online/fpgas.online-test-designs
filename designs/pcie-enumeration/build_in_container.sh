@@ -11,9 +11,9 @@
 #   VARIANT  the script's --variant: a7-35 or a7-100 (netv2); cle-215+, cle-215 or cle-101 (acorn)
 #   STAGE    install  the pinned cross compiler, curl and git from Ubuntu's archive, then uv
 #            deps     the Python packages: scripts/uv_sync_retry.sh --extra build
-#            prepare  the image's two workarounds (README, "openXC7 Toolchain Workarounds"): patch the GTP site types,
-#                     clear the chipdb cache so it is made again from them, and put the FASM fixup wrapper in front of
-#                     fasm2frames
+#            prepare  the image's workarounds (README, "openXC7 Toolchain Workarounds"): for every board, put the
+#                     FASM fixup wrapper in front of fasm2frames; for the NeTV2 only, patch the GTP site types and clear
+#                     the chipdb cache so it is made again from them
 #            build    the bitstream, with the image's chipdb, prjxray database and nextpnr-xilinx Python directories
 #
 # It runs as root (apt-get), in the image's Ubuntu, from the repository's top directory, which it finds from its own
@@ -30,8 +30,12 @@ board=$1
 variant=$2
 shift 2
 case "$board" in
-    netv2) script=designs/pcie-enumeration/gateware/pcie_soc_netv2.py ;;
-    acorn) script=designs/pcie-enumeration/gateware/pcie_soc_acorn.py ;;
+    netv2) variants="a7-35 a7-100" ;;
+    acorn) variants="cle-215+ cle-215 cle-101" ;;
+    *) usage ;;
+esac
+case " $variants " in
+    *" $variant "*) ;;
     *) usage ;;
 esac
 stages=("$@")
@@ -42,11 +46,15 @@ done
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 # uv's installer puts uv in ~/.local/bin; the image's prjxray tools (fasm2frames among them) are in /prjxray/env/bin.
-# The order is the one the workflow's $GITHUB_PATH lines gave before #487 (each new line went in front).
-export PATH="/prjxray/env/bin:$HOME/.local/bin:$PATH"
-
+# Before #487 the install step wrote both to $GITHUB_PATH, so they were on PATH from the next step on, in this order
+# (each new line went in front): the same here, for every stage after install.
+on_path=
 for stage in "${stages[@]}"; do
     echo "== $stage: $board $variant"
+    if [ "$stage" != install ] && [ -z "$on_path" ]; then
+        export PATH="/prjxray/env/bin:$HOME/.local/bin:$PATH"
+        on_path=1
+    fi
     case "$stage" in
         install)
             # Pinned to noble's release pocket (#98): an update to the archive cannot change the BIOS of a commit that
@@ -60,10 +68,15 @@ for stage in "${stages[@]}"; do
             bash scripts/uv_sync_retry.sh --extra build
             ;;
         prepare)
-            uv run python designs/_shared/patch_gtp_sitetype.py \
-                /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_CHANNEL.json \
-                /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_COMMON.json
-            rm -f /chipdb/*.bin
+            if [ "$board" = netv2 ]; then
+                # NeTV2 only (384d5fc): its transceiver ports need the bracket-form names. 213ba91 had taken the patch
+                # and the clear out for every board because the chipdb made again from the patched site types made
+                # nextpnr-xilinx segfault in "Packing Gigabit Transceivers"; the Acorn builds keep the image's chipdb.
+                uv run python designs/_shared/patch_gtp_sitetype.py \
+                    /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_CHANNEL.json \
+                    /nextpnr-xilinx/xilinx/external/nextpnr-xilinx-meta/artix7/site_type_GTPE2_COMMON.json
+                rm -f /chipdb/*.bin
+            fi
             if [ ! -f /prjxray/env/bin/fasm2frames.real ]; then
                 mv /prjxray/env/bin/fasm2frames /prjxray/env/bin/fasm2frames.real
             fi
@@ -71,11 +84,21 @@ for stage in "${stages[@]}"; do
             chmod +x /prjxray/env/bin/fasm2frames
             ;;
         build)
-            CHIPDB=/chipdb \
-                PRJXRAY_DB_DIR=/nextpnr-xilinx/xilinx/external/prjxray-db \
-                NEXTPNR_XILINX_PYTHON_DIR=/nextpnr-xilinx/xilinx/python \
-                GIT_CEILING_DIRECTORIES="$PWD" \
-                uv run python "$script" --variant "$variant" --toolchain openxc7 --build
+            # The image's chip databases, prjxray database and nextpnr-xilinx Python directory. Each command is on its
+            # own lines, as in a workflow, so tests/test_reproducible_builds.py reads them as it reads the workflows'.
+            export CHIPDB=/chipdb
+            export PRJXRAY_DB_DIR=/nextpnr-xilinx/xilinx/external/prjxray-db
+            export NEXTPNR_XILINX_PYTHON_DIR=/nextpnr-xilinx/xilinx/python
+            case "$board" in
+                netv2)
+                    GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_netv2.py \
+                        --variant "$variant" --toolchain openxc7 --build
+                    ;;
+                acorn)
+                    GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_acorn.py \
+                        --variant "$variant" --toolchain openxc7 --build
+                    ;;
+            esac
             ;;
     esac
 done

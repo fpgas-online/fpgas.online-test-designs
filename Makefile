@@ -29,7 +29,7 @@ help:
 	@echo "  make install-litex      Install LiteX packages into venv"
 	@echo "  make install-toolchains Download openXC7 + OSS CAD Suite"
 	@echo ""
-	@echo "Build (requires 'make setup' first):"
+	@echo "Build (requires 'make setup' first; build-pcie-enumeration needs docker instead):"
 	@echo "  make build-<design>     Build bitstreams for a design"
 	@echo "  make test-<design>      Run host-side tests for a design"
 	@echo ""

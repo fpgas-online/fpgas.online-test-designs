@@ -222,3 +222,57 @@ def test_the_script_refuses_what_it_does_not_know_before_doing_anything(argv, tm
 
     done = subprocess.run(["bash", str(CONTAINER_SCRIPT), *argv], cwd=tmp_path, capture_output=True, text=True)
     assert done.returncode == 2 and done.stderr.startswith("usage:") and done.stdout == ""
+
+
+def _stage(name):
+    """The body of one stage of the script's case statement."""
+    text = CONTAINER_SCRIPT.read_text()
+    start = text.index(f"        {name})\n")
+    return text[
+        start : text.index("            ;;\n        ", start) if name != "build" else text.index("\n    esac", start)
+    ]
+
+
+def test_prepare_patches_the_site_types_and_clears_the_chipdb_for_the_netv2_only():
+    """As before #487 (384d5fc): every board gets the FASM wrapper; only the NeTV2's jobs patched the GTP site types
+    and cleared the chipdb, and the Acorn builds keep the image's chipdb (213ba91: one made again from the patched
+    site types made nextpnr-xilinx segfault)."""
+    prepare = _stage("prepare")
+    netv2, rest = prepare.split('if [ "$board" = netv2 ]; then', 1)[1].split("            fi\n", 1)
+    assert "patch_gtp_sitetype.py" in netv2 and "rm -f /chipdb/*.bin" in netv2
+    assert "patch_gtp_sitetype.py" not in rest and "/chipdb" not in rest
+    assert "patch_gtp_sitetype.py" not in prepare.split("if [", 1)[0]
+    for line in (
+        "mv /prjxray/env/bin/fasm2frames /prjxray/env/bin/fasm2frames.real",
+        "cp designs/_shared/fasm2frames_wrapper.py /prjxray/env/bin/fasm2frames",
+        "chmod +x /prjxray/env/bin/fasm2frames",
+    ):
+        assert line in rest, line
+
+
+def test_the_stages_after_install_have_uv_and_the_prjxray_tools_on_path_in_the_old_order():
+    text = CONTAINER_SCRIPT.read_text()
+    assert 'export PATH="/prjxray/env/bin:$HOME/.local/bin:$PATH"' in text
+    assert 'if [ "$stage" != install ]' in text
+
+
+def test_run_with_no_stage_it_does_all_four_in_order():
+    assert "stages=(install deps prepare build)" in CONTAINER_SCRIPT.read_text()
+
+
+def test_the_build_stage_passes_only_the_variant_and_the_toolchain():
+    build = _stage("build")
+    lines = [" ".join(c.split()) for c in build.replace("\\\n", " ").splitlines() if "uv run python" in c]
+    assert sorted(lines) == sorted(
+        f'GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/pcie-enumeration/gateware/pcie_soc_{b}.py '
+        '--variant "$variant" --toolchain openxc7 --build'
+        for b in ("acorn", "netv2")
+    )
+
+
+@pytest.mark.parametrize(("board", "variant"), [("acorn", "a7-35"), ("netv2", "cle-101"), ("acorn", "cle-215p")])
+def test_a_variant_of_another_board_is_refused_before_anything_runs(board, variant, tmp_path):
+    import subprocess
+
+    done = subprocess.run(["bash", str(CONTAINER_SCRIPT), board, variant], cwd=tmp_path, capture_output=True, text=True)
+    assert done.returncode == 2 and done.stderr.startswith("usage:") and done.stdout == ""

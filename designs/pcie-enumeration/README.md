@@ -54,7 +54,7 @@ them the test stops rather than guess.
 ## openXC7 Toolchain Workarounds
 
 `build_in_container.sh` (its `prepare` stage) applies two workarounds for bugs in the `regymm/openxc7`
-Docker image, to every board:
+Docker image: the first to every board, the second to the NeTV2 only (the Acorn builds keep the image's chipdb):
 
 1. **FASM IBUFDS_GTE2 tile names** (all boards): nextpnr emits bare
    `IBUFDS_GTE2_Y0.feature` FASM lines, but fasm2frames needs the
