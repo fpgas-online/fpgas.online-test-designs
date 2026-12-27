@@ -25,7 +25,7 @@ The parts for **one** Compute Blade host; for several hosts, that many of each.
 | ☐ | 1 | M2x2.5 standoff, from the Compute Blade's box | — | the screw goes into it; it is fitted only if its threaded insert has none (the fitting, action 4) |
 | ☐ | 1 | M2 nylon washer, from the Compute Blade's box | — | it goes on the screw (the fitting, action 4) |
 | ☐ | 1 | Raspberry Pi Compute Module 4 or 5 | — | the host: it sits on the Compute Blade |
-| ☐ | 1 | SQRL Acorn CLE-215+, CLE-215 or CLE-101 | — | M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury) |
+| ☐ | 1 | SQRL Acorn CLE-215+, CLE-215 or CLE-101 | — | M.2 M-key, 2280. 22 × 80 mm is RHS Research's size for the LiteFury and NiteFury. LiteX's Acorn platform file calls them the 101's and the 215's equivalents. Nobody has measured an Acorn. |
 | ☐ | 1 | Molex Pico-EZmate cable assembly, 6 circuits, a plug at each end | Molex 0369200601 | 100 mm, as listed by DigiKey and RS Components. Cut in half: one half is the P1 cable, the other the P2 cable. All six wires are black |
 | ☐ | 1 | heat-shrink tube, about 2 mm, a few centimetres | — | over each cut-back wire end |
 | ☐ | 1 | Dupont housing, 2×5, 2.54 mm pitch | — | over Extension Port pins 1 to 10; 5 of its 10 cavities stay empty |
@@ -101,7 +101,7 @@ If a run is longer, stop before you cut: this guide uses each half at the length
 
 **6.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
 
-Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1 to 5 at full length.
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host. The 3.3 V is from the NiteFury schematic. LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury. Leave wires 1 to 5 at full length.
 
 ![The P1 cable: its wires prepared](acorn-cable-blade-p1-prepare.png){.only-light}
 ![The P1 cable: its wires prepared](acorn-cable-blade-p1-prepare-dark.png){.only-dark}
@@ -144,7 +144,7 @@ The P1 cavity picture is shown again below, to read each wire's cavity from.
 
 **12.** Have the Acorn out of its slot. If it is fitted, the Compute Blade must be off first. Ask the site operator, then power off the Compute Blade: unplug its PoE cable, and a USB-C cable if one is plugged in.
 
-Then take the card out. Take its screw out first: an M2x2.5 screw with an M2 nylon washer, which takes a PH1 driver ([the Compute Blade's assembly guide](https://github.com/uptime-lab/compute-blade/blob/main/docs/docs/blade/getting-started/assembly.mdx)). Leave the M2x2.5 standoff in its threaded insert.
+Then take the card out. Take its screw out first: an M2x2.5 screw with an M2 nylon washer, which takes a PH1 driver (the Compute Blade's assembly guide). Leave the M2x2.5 standoff in its threaded insert.
 
 The Acorn is a bare circuit board. Before you pick it up, touch bare metal of the host, or wear an anti-static wrist strap; hold the card by its edges.
 
@@ -163,7 +163,7 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 1. With the plug still in the socket (the Acorn out of any slot), set the meter to continuity. Press the probe tip, or a pin held to it, against the cut face of the wire flagged 1 (it is not stripped yet). Put the other probe on the plated half-round mounting pad at the end of the card, not on the round holes. It must beep.
 2. Do the same with the wire flagged 6: it must stay silent.
 3. If wire 6 beeps instead, stop: the numbering is reversed; take the flags off and number from the other end. Then do items 1 and 2 of this step again, with the flags renumbered. If neither wire beeps, strip about 3 mm from wires 1 and 6 and try again. If still neither beeps, stop: the ground point is not confirmed.
-4. If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of wires 1 and 6 do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires apart. Leave the flags on and take the plug out. Wire 6 is the card's 3.3 V by [the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf). It is expected to stay silent to ground on a card with no power. Set the meter to ohms. Write down what each of the two wires reads to the pad. Send both readings to the site operator.
+4. If both wires beep, first see that the two probes do not touch each other. See also that the cut faces of wires 1 and 6 do not touch. If both still beep, stop and cut nothing: the check cannot tell the wires apart. Leave the flags on and take the plug out. Wire 6 is the card's 3.3 V by the NiteFury schematic. It is expected to stay silent to ground on a card with no power. Set the meter to ohms. Write down what each of the two wires reads to the pad. Send both readings to the site operator.
 5. Take the plug out again.
 
 ![Checking wire 1 with a meter, plug in socket P2](acorn-cable-p2-ground-check.png){.only-light}
@@ -171,7 +171,7 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 
 **15.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wires 4, 5 and 6 are the wires at the end of the plug farthest from wire 1. They carry flags 4, 5 and 6: if not, cut nothing and do the meter check again.
 
-Cut wires 4, 5 and 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over each cut end, with the hot air kept off the plug. These wires go in no cavity. The flags go with the offcuts: the stubs are the only wires at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1, 2 and 3 at full length.
+Cut wires 4, 5 and 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over each cut end, with the hot air kept off the plug. These wires go in no cavity. The flags go with the offcuts: the stubs are the only wires at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host. The 3.3 V is from the NiteFury schematic. LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury. Leave wires 1, 2 and 3 at full length.
 
 ![The P2 cable: its wires prepared](acorn-cable-blade-p2-prepare.png){.only-light}
 ![The P2 cable: its wires prepared](acorn-cable-blade-p2-prepare-dark.png){.only-dark}
@@ -227,7 +227,7 @@ The P2 cavity picture is shown again below, to read each wire's cavity from.
 
 **22.** This is a bench check; the housings come off again before the cables are fitted. If the Compute Blade is on, it must be off first. Ask the site operator, then power off the Compute Blade: unplug its PoE cable, and a USB-C cable if one is plugged in.
 
-The Acorn stays out of its slot; if it is fitted, take it out. Take its screw out first: an M2x2.5 screw with an M2 nylon washer, which takes a PH1 driver ([the Compute Blade's assembly guide](https://github.com/uptime-lab/compute-blade/blob/main/docs/docs/blade/getting-started/assembly.mdx)). Leave the M2x2.5 standoff in its threaded insert.
+The Acorn stays out of its slot; if it is fitted, take it out. Take its screw out first: an M2x2.5 screw with an M2 nylon washer, which takes a PH1 driver (the Compute Blade's assembly guide). Leave the M2x2.5 standoff in its threaded insert.
 
 Set the meter to continuity and touch its two probes together: it must beep. Put one meter probe on the metal shell of the USB socket next to the SD card on the Compute Blade and the other on the pin printed 5 (GND) of the Extension Port, as in the picture: it must beep. The checks below rely on this. If it does not beep, try the shell of another USB socket, and use the one that beeps for the rest of this page. If none beeps, stop and tell the site operator.
 
@@ -260,7 +260,7 @@ Then contact 6 of each plug (VCC, the wire you cut back): against the shell and 
 ![Fitting on a Compute Blade, actions 1 to 3](acorn-cable-blade-fit-1.png){.only-light}
 ![Fitting on a Compute Blade, actions 1 to 3](acorn-cable-blade-fit-1-dark.png){.only-dark}
 
-**27.** Fit the card, then the housings, in this order. How the card goes in (action 4) is from [the Compute Blade's assembly guide](https://github.com/uptime-lab/compute-blade/blob/main/docs/docs/blade/getting-started/assembly.mdx).
+**27.** Fit the card, then the housings, in this order. How the card goes in (action 4) is from the Compute Blade's assembly guide.
 
 4. Put the Acorn in the M.2 slot and fit its screw. If the threaded insert for the card's size has no M2x2.5 standoff in it, screw the standoff in with a 5 mm hex driver. Put the M2 nylon washer on the M2x2.5 screw, insert the card at a 30° angle and press down. Then secure the screw to the standoff with a PH1 driver.
 5. Fit the P1 housing on the Extension Port, marked corner on pin 1. Fit the P2 housing on the UART, marked corner on pin 1.

@@ -545,7 +545,12 @@ def test_the_guides_pages_hold_every_step_of_the_procedure_once_each_numbered_fr
         assert not re.search(r"^#{1,1} |^#### ", body, re.M), name  # headings from level 2; no cable heading left over
         for image in light_images(body):
             assert "/" not in image, image
-    assert paged == whole  # every step, in order, nothing twice
+
+    # every step, in order, nothing twice; the one-page procedure links an address only where it first appears
+    def unlinked(steps_):
+        return [re.sub(r"(?<!!)\[([^\[\]]+)\]\((https?://[^()\s]+)\)", r"\1", s) for s in steps_]
+
+    assert unlinked(paged) == unlinked(whole)
     # no page points at a step that is on another page
     for name, body in pages.items():
         assert "next step" not in body and "step before" not in body.replace("in the step before.", ""), name
@@ -1124,10 +1129,14 @@ def test_the_molex_cables_length_is_in_the_parts_note_and_its_source_names_both_
 def test_the_cards_size_is_in_the_parts_note_and_its_source_gives_the_size_and_the_slot():
     (part,) = (p for p in wiring.DATA["parts"] if p["part"].startswith("SQRL Acorn CLE-215+"))
     (source,) = (s for s in wiring.SOURCES if s["claim"] == "The card's form, M.2 2280 with an M key")
-    assert "22 × 80 mm from RHS Research's repository" in source["source"]
+    # The size is RHS Research's for the LiteFury and NiteFury; the note and the record say how that reaches the
+    # Acorn (LiteX's "equivalent") and that nobody measured an Acorn. The M key rests on the ps1 record alone.
+    assert "22 × 80 mm is RHS Research's figure for the LiteFury and NiteFury" in source["source"]
+    assert "calls the 101's and the 215's equivalents; nobody has measured an Acorn" in source["source"]
     assert "Compute Blades' M.2 M-key slots" in source["source"]
     assert part["note"] == (
-        "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury)"
+        "M.2 M-key, 2280. 22 × 80 mm is RHS Research's size for the LiteFury and NiteFury. LiteX's Acorn platform "
+        "file calls them the 101's and the 215's equivalents. Nobody has measured an Acorn."
     )
     for c in wiring.CARRIERS.values():
         assert part["note"] in tables.bom(c)
@@ -1303,3 +1312,26 @@ def test_no_page_says_the_acorn_and_the_pictured_card_are_one_board():
     texts["parts"] = " ".join(f"{p['part']} {p.get('note', '')}" for p in wiring.DATA["parts"])
     said = re.compile(r"same (PCB|card|board)", re.IGNORECASE)
     assert [name for name, text in texts.items() if said.search(text)] == []
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_one_page_procedure_links_each_address_once_and_keeps_every_name(key):
+    """The one-page procedure joins the pages of the guide, which each link their sources: there each address is
+    linked where it first appears, and a later mention keeps its words without the link."""
+    import re
+
+    c = wiring.CARRIERS[key]
+    page = steps.procedure(c)
+    joined = "\n".join(line for part in steps.procedure_parts(c).values() for line in part)
+    link = re.compile(r"(?<!!)\[([^\[\]]+)\]\((https?://[^()\s]+)\)")
+    urls = [m.group(2) for m in link.finditer(page)]
+    assert len(urls) == len(set(urls)), urls
+    assert {m.group(2) for m in link.finditer(joined)} == set(urls)  # no address lost its only link
+    assert len(urls) < len(link.findall(joined))  # there were repeats to drop
+    # with every web link turned into its words, the two are the same text: no name, picture or word was lost
+    assert link.sub(r"\1", page) == link.sub(r"\1", joined)
+
+
+def test_first_links_only_keeps_the_first_link_and_the_later_words():
+    text = "[a](https://x/1) and ![p](https://x/1) then [b](https://x/1), [c](https://x/2)"
+    assert steps.first_links_only(text) == "[a](https://x/1) and ![p](https://x/1) then b, [c](https://x/2)"

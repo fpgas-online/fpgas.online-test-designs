@@ -67,7 +67,7 @@ VCC = { label = "VCC", what = "3.3 V from the Acorn" }
 [[parts]]
 qty = 1
 part = "SQRL Acorn CLE-215+, CLE-215 or CLE-101"
-note = "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury)"
+note = "M.2 M-key, 2280. 22 × 80 mm is RHS Research's size for the LiteFury and NiteFury. LiteX's Acorn platform file calls them the 101's and the 215's equivalents. Nobody has measured an Acorn."
 
 [[parts]]
 qty = 1
@@ -168,7 +168,7 @@ source = "the LiteX Acorn CLE-215 wiki, as quoted here when this record was firs
 
 [[sources]]
 claim = "The card's form, M.2 2280 with an M key"
-source = "22 × 80 mm from RHS Research's repository (above); the M key: the Acorns at ps1 sit in the Compute Blades' M.2 M-key slots (Uptime Lab's M.2 guide) and their PCIe links come up (read on pi14, pi16 and pi20 at ps1, 7 October 2026)"
+source = "the size: 22 × 80 mm is RHS Research's figure for the LiteFury and NiteFury (the record above), boards LiteX's Acorn platform file calls the 101's and the 215's equivalents; nobody has measured an Acorn. The M key: the Acorns at ps1 sit in the Compute Blades' M.2 M-key slots (Uptime Lab's M.2 guide) and their PCIe links come up (read on pi14, pi16 and pi20 at ps1, 7 October 2026)"
 
 [[sources]]
 carrier = "blade"
