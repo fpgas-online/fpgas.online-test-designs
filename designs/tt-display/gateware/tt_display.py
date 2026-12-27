@@ -27,6 +27,7 @@ from migen import *
 
 import designs._shared.migen_compat  # noqa: F401  -- patches migen tracer
 from designs._shared.build_helpers import board_dir, flow_suffix
+from designs._shared.platform_fixups import require_timing
 from designs._shared.tt_fpga_platform import Platform
 
 LFOSC_HZ = 10_000  # SB_LFOSC, nominal
@@ -89,7 +90,8 @@ def main():
 
     platform = Platform(toolchain="icestorm")
     module = Display(platform)
-    platform.add_period_constraint(module.cd_sys.clk, 1e9 / LFOSC_HZ)
+    # The oscillator's nominal 10 kHz, and strict nextpnr: a build that misses it fails (#504).
+    require_timing(platform, {module.cd_sys: LFOSC_HZ})
     if args.build:
         # build/tt-fpga-yosys-nextpnr/gateware/<platform>.bin, the layout of the other designs.
         board = board_dir("tt", "fpga") + flow_suffix("icestorm")
