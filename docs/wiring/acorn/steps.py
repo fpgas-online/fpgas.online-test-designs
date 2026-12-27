@@ -1576,9 +1576,9 @@ def procedure_parts(c, restart=False):
             f"{'The wire goes' if one else 'These wires go'} in no cavity. "
             f"{'The flag goes' if one else 'The flags go'} with the offcut{'' if one else 's'}: "
             f"{'the stub is the only wire' if one else 'the stubs are the only wires'} at the plug without a flag. "
-            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic]"
-            f"({SCHEMATIC}); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the "
-            f"LiteFury). "
+            f"Wire {len(pins)} is VCC, 3.3 V from the Acorn: it must never reach the host. "
+            f"[The NiteFury schematic]({SCHEMATIC}) gives the 3.3 V. "
+            f"LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury. "
             f"Leave {number_list(kept)} at full length.",
             prep,
         )
@@ -1696,9 +1696,31 @@ def procedure_parts(c, restart=False):
     return parts
 
 
+def first_links_only(text, addresses):
+    """Keep each of `addresses` linked only where it first appears; later links to it become their words alone.
+
+    The one-page procedure joins the parts that are pages of their own, and each of those links its sources, so the
+    joined page linked the same address up to four times. Only an address whose first link no reader skips is
+    given here: a link where the reader acts (an issue to open) and a source first linked in a branch stay linked
+    wherever they are. Other links and pictures are not touched."""
+    seen = set()
+
+    def once(m):
+        words, url = m.group(1), m.group(2)
+        if url not in addresses:
+            return m.group(0)
+        if url in seen:
+            return words
+        seen.add(url)
+        return m.group(0)
+
+    return re.sub(r"(?<!!)\[([^\[\]]+)\]\((https?://[^()\s]+)\)", once, text)
+
+
 def procedure(c):
     """Building both cables for one carrier, complete in itself: every step has its picture under it."""
-    return "\n".join(line for part in procedure_parts(c).values() for line in part)
+    # The maker's page is first linked where the card comes out of its slot, which every reader does.
+    return first_links_only("\n".join(line for part in procedure_parts(c).values() for line in part), {MAKER[c.key][1]})
 
 
 # ----------------------------------------------------------------------------------------------

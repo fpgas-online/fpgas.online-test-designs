@@ -545,7 +545,12 @@ def test_the_guides_pages_hold_every_step_of_the_procedure_once_each_numbered_fr
         assert not re.search(r"^#{1,1} |^#### ", body, re.M), name  # headings from level 2; no cable heading left over
         for image in light_images(body):
             assert "/" not in image, image
-    assert paged == whole  # every step, in order, nothing twice
+
+    # every step, in order, nothing twice; the one-page procedure links an address only where it first appears
+    def unlinked(steps_):
+        return [re.sub(r"(?<!!)\[([^\[\]]+)\]\((https?://[^()\s]+)\)", r"\1", s) for s in steps_]
+
+    assert unlinked(paged) == unlinked(whole)
     # no page points at a step that is on another page
     for name, body in pages.items():
         assert "next step" not in body and "step before" not in body.replace("in the step before.", ""), name
@@ -1124,10 +1129,15 @@ def test_the_molex_cables_length_is_in_the_parts_note_and_its_source_names_both_
 def test_the_cards_size_is_in_the_parts_note_and_its_source_gives_the_size_and_the_slot():
     (part,) = (p for p in wiring.DATA["parts"] if p["part"].startswith("SQRL Acorn CLE-215+"))
     (source,) = (s for s in wiring.SOURCES if s["claim"] == "The card's form, M.2 2280 with an M key")
-    assert "22 × 80 mm from RHS Research's repository" in source["source"]
+    # The size is RHS Research's for the LiteFury and NiteFury; the note and the record say how that reaches the
+    # Acorn (LiteX's "equivalent"), and the record that we have not measured an Acorn's size (a building page states
+    # nothing unproven). The M key rests on the ps1 record alone.
+    assert "22 × 80 mm is RHS Research's figure for the LiteFury and NiteFury" in source["source"]
+    assert "calls the 101's and the 215's equivalents; we have not measured an Acorn's size" in source["source"]
     assert "Compute Blades' M.2 M-key slots" in source["source"]
     assert part["note"] == (
-        "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury)"
+        "M.2 M-key, 2280. 22 × 80 mm is RHS Research's size for the LiteFury and NiteFury. LiteX's Acorn platform "
+        "file calls them the 101's and the 215's equivalents."
     )
     for c in wiring.CARRIERS.values():
         assert part["note"] in tables.bom(c)
@@ -1282,7 +1292,7 @@ def test_the_cut_step_says_the_flag_goes_with_the_offcut_and_the_stub_has_none(k
 @pytest.mark.parametrize("key", list(wiring.CARRIERS))
 def test_the_pages_cite_the_schematic_for_wire_6_and_not_the_wikis_legend(key):
     # The wiki's legend has two pins of P2 the wrong way round (wiring.toml, the sources), so no step rests on it.
-    link = f"[the NiteFury schematic]({steps.SCHEMATIC})"
+    link = f"he NiteFury schematic]({steps.SCHEMATIC})"  # "[the …" or, starting a sentence, "[The …"
     assert steps.SCHEMATIC.endswith("/Hardware/uEVB.pdf")  # the schematic itself, not the repository that has it
     for name, body in steps.guide(wiring.CARRIERS[key]).items():
         flat = " ".join(body.split())
@@ -1303,3 +1313,37 @@ def test_no_page_says_the_acorn_and_the_pictured_card_are_one_board():
     texts["parts"] = " ".join(f"{p['part']} {p.get('note', '')}" for p in wiring.DATA["parts"])
     said = re.compile(r"same (PCB|card|board)", re.IGNORECASE)
     assert [name for name, text in texts.items() if said.search(text)] == []
+
+
+@pytest.mark.parametrize("key", list(wiring.CARRIERS))
+def test_the_one_page_procedure_links_the_makers_page_once_and_keeps_every_other_link(key):
+    """The one-page procedure joins the pages of the guide, which each link their sources. The maker's page, first
+    linked where the card comes out of its slot (which every reader does), is linked there only; every other link
+    stays where it is: where the reader acts (an issue to open) and where a branch first names a source."""
+    import re
+
+    c = wiring.CARRIERS[key]
+    maker = steps.MAKER[key][1]
+    page = steps.procedure(c)
+    joined = "\n".join(line for part in steps.procedure_parts(c).values() for line in part)
+    link = re.compile(r"(?<!!)\[([^\[\]]+)\]\((https?://[^()\s]+)\)")
+    assert [m.group(2) for m in link.finditer(joined)].count(maker) > 1  # there were repeats to drop
+    assert [m.group(2) for m in link.finditer(page)].count(maker) == 1
+    first = page.index(f"]({maker})")
+    assert "Then take the card out." in page[page.rindex("\n", 0, first) : first]  # on the removal step
+    assert [m.group(0) for m in link.finditer(page) if m.group(2) != maker] == [
+        m.group(0) for m in link.finditer(joined) if m.group(2) != maker
+    ]
+    # with every web link turned into its words, the two are the same text: no name, picture or word was lost
+    assert link.sub(r"\1", page) == link.sub(r"\1", joined)
+    # each step that asks for an issue still links where to open it
+    for line in page.splitlines():
+        if "in an issue at fpgas-online/fpgas.online-test-designs" in line:
+            raise AssertionError(f"an issue request without its link: {line[:80]}")
+
+
+def test_first_links_only_drops_later_links_of_the_named_addresses_only():
+    text = "[a](https://x/1) ![p](https://x/1) [b](https://x/1) [c](https://x/2) [d](https://x/2) [e](f.md) [g](f.md)"
+    assert steps.first_links_only(text, {"https://x/1", "f.md"}) == (
+        "[a](https://x/1) ![p](https://x/1) b [c](https://x/2) [d](https://x/2) [e](f.md) [g](f.md)"
+    )

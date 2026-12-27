@@ -55,7 +55,7 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 
 **4.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
 
-Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1 to 5 at full length.
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host. [The NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf) gives the 3.3 V. LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury. Leave wires 1 to 5 at full length.
 
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare.png){.only-light}
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare-dark.png){.only-dark}

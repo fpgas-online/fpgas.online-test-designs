@@ -22,7 +22,7 @@ The parts for **one** Raspberry Pi 5 host; for several hosts, that many of each.
 |---|---|---|---|---|
 | ☐ | 1 | Raspberry Pi 5 | — | the host |
 | ☐ | 1 | Waveshare PoE M.2 HAT+ (B) | — | the M.2 M-key PCIe HAT the pictures show: it takes cards up to 2280 and leaves the 40-pin header free |
-| ☐ | 1 | SQRL Acorn CLE-215+, CLE-215 or CLE-101 | — | M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury) |
+| ☐ | 1 | SQRL Acorn CLE-215+, CLE-215 or CLE-101 | — | M.2 M-key, 2280. 22 × 80 mm is RHS Research's size for the LiteFury and NiteFury. LiteX's Acorn platform file calls them the 101's and the 215's equivalents. |
 | ☐ | 1 | Molex Pico-EZmate cable assembly, 6 circuits, a plug at each end | Molex 0369200601 | 100 mm, as listed by DigiKey and RS Components. Cut in half: one half is the P1 cable, the other the P2 cable. All six wires are black |
 | ☐ | 1 | heat-shrink tube, about 2 mm, a few centimetres | — | over each cut-back wire end |
 | ☐ | 1 | Dupont housing, 2×3, 2.54 mm pitch | — | over 40-pin header pins 5 to 10; 1 of its 6 cavities stays empty |
@@ -93,7 +93,7 @@ If a run is longer, stop before you cut: this guide uses each half at the length
 
 **6.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
 
-Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1 to 5 at full length.
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host. [The NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf) gives the 3.3 V. LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury. Leave wires 1 to 5 at full length.
 
 ![The P1 cable: its wires prepared](acorn-cable-pi5-p1-prepare.png){.only-light}
 ![The P1 cable: its wires prepared](acorn-cable-pi5-p1-prepare-dark.png){.only-dark}
@@ -136,7 +136,7 @@ The P1 cavity picture is shown again below, to read each wire's cavity from.
 
 **12.** Have the Acorn out of its slot. If it is fitted, the Raspberry Pi 5 must be off first. Power off the Raspberry Pi 5: unplug its power, and its network cable if it is powered over PoE.
 
-Then take the card out. Take the screw at its far end out first: the SSD mounting screw the HAT ships with ([Waveshare's page for the HAT](https://www.waveshare.com/poe-m.2-hat-plus-b.htm)).
+Then take the card out. Take the screw at its far end out first: the SSD mounting screw the HAT ships with (Waveshare's page for the HAT).
 
 The Acorn is a bare circuit board. Before you pick it up, touch bare metal of the host, or wear an anti-static wrist strap; hold the card by its edges.
 
@@ -163,7 +163,7 @@ If the Molex cable is still whole, do the reach check first: step 2 of [How to p
 
 **15.** Before you cut, count along the plug from wire 1, the wire the meter check found. Wire 6 is the wire at the end of the plug farthest from wire 1. It carries flag 6: if not, cut nothing and do the meter check again.
 
-Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host ([the NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf); LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury). Leave wires 1 to 5 at full length.
+Cut wire 6 off about 10 mm from the plug. Shrink a piece of the 2 mm tube over the cut end, with the hot air kept off the plug. The wire goes in no cavity. The flag goes with the offcut: the stub is the only wire at the plug without a flag. Wire 6 is VCC, 3.3 V from the Acorn: it must never reach the host. [The NiteFury schematic](https://github.com/RHSResearchLLC/NiteFury-and-LiteFury/blob/master/Hardware/uEVB.pdf) gives the 3.3 V. LiteX's Acorn platform file calls the 215 equivalent to the NiteFury and the 101 to the LiteFury. Leave wires 1 to 5 at full length.
 
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare.png){.only-light}
 ![The P2 cable: its wires prepared](acorn-cable-pi5-p2-prepare-dark.png){.only-dark}
@@ -208,7 +208,7 @@ The P2 cavity picture is shown again below, to read each wire's cavity from.
 
 The Waveshare PoE M.2 HAT+ (B) is on the Raspberry Pi 5, with its stacking header fitted. Each housing goes on the pins that come up through the HAT.
 
-The Acorn stays out of its slot; if it is fitted, take it out. Take the screw at its far end out first: the SSD mounting screw the HAT ships with ([Waveshare's page for the HAT](https://www.waveshare.com/poe-m.2-hat-plus-b.htm)).
+The Acorn stays out of its slot; if it is fitted, take it out. Take the screw at its far end out first: the SSD mounting screw the HAT ships with (Waveshare's page for the HAT).
 
 Set the meter to continuity and touch its two probes together: it must beep. Then fit the P1 housing on the 40-pin header pins 19 to 26 with its marked corner on pin 19, counted as in the picture. The P1 cavity picture is shown again below, for which wire goes in which cavity, and which corner is marked.
 
@@ -236,7 +236,7 @@ Then contact 6 of each plug (VCC, the wire you cut back): against pin 14 and aga
 ![Fitting on a Raspberry Pi 5, actions 1 to 3](acorn-cable-pi5-fit-1.png){.only-light}
 ![Fitting on a Raspberry Pi 5, actions 1 to 3](acorn-cable-pi5-fit-1-dark.png){.only-dark}
 
-**25.** Fit the card, then the housings, in this order. The screw of action 4 is the one [Waveshare's page for the HAT](https://www.waveshare.com/poe-m.2-hat-plus-b.htm) lists.
+**25.** Fit the card, then the housings, in this order. The screw of action 4 is the one Waveshare's page for the HAT lists.
 
 4. Put the Acorn in the M.2 slot. Fit its screw, in the standoff marked 2280 at the far end of the Waveshare PoE M.2 HAT+ (B). The screw is the SSD mounting screw the HAT ships with.
 5. The Waveshare PoE M.2 HAT+ (B) is on the Raspberry Pi 5, with its stacking header fitted. Each housing goes on the pins that come up through the HAT. Fit the P1 housing on the 40-pin header pins 19 to 26, marked corner on pin 19. Fit the P2 housing on the 40-pin header pins 5 to 10, marked corner on pin 5.
