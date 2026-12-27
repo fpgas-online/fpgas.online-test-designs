@@ -229,8 +229,10 @@ def stop_loud_on_issue_98(toolchain, seed_table):
     """Make an openXC7 build that hits issue #98 stop with a message naming the tile, the seed and where to change it.
 
     fasm2frames's stderr goes to <build>_fasm2frames.log, and is printed after the build script ends, failed or not.
-    The seed named is the one in the script that ran (`--seed N`), so it is right even when another wrapper, such as
-    the timing retry, runs a script with a different seed. `seed_table` says where a person changes it (for example
+    The seed named is the `--seed N` of the script this wrapper is handed. That is right when the timing retry wraps
+    this stop (install the stop first): the retry hands it each copy it runs. Installed the other way round, the
+    retry's copies never pass through here and the seed named would be the first one. No design installs both.
+    `seed_table` says where a person changes it (for example
     "NEXTPNR_SEEDS['cle-215'] in designs/pcie-enumeration/gateware/pcie_soc_acorn.py"). Any other failure is
     re-raised as it was.
     """
