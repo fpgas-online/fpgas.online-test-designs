@@ -26,7 +26,9 @@ loopback test. Which boards exist and where they are is not kept here either: se
 
 The TTDBv3 consists of two boards:
 
-- **FPGA Breakout Board**: iCE40UP5K + clock oscillator (no SPI flash)
+- **FPGA Breakout Board**: iCE40UP5K, with no SPI flash; the place for a clock oscillator is empty (X1, a 24 MHz
+  oscillator, is marked do-not-populate in `ASIC-simulator/ttdbv3-fpga-ICE40UP5k/fpga.kicad_sch` of
+  [TinyTapeout/breakout-pcb](https://github.com/TinyTapeout/breakout-pcb), commit 6e564bd)
 - **TT Demo PCB**: RP2350B controller, PMOD headers, 7-segment display, DIP switches
 
 The RP2350 programs the iCE40 via SPI and provides a 50 MHz clock. After programming, the RP2350 releases its GPIO pins to high-impedance so the RPi can communicate with the FPGA directly through the PMOD HAT.
@@ -84,7 +86,7 @@ The TT FPGA support is in our openFPGALoader fork ([mithro/openFPGALoader](https
 - The boards run TT SDK 3.1.0 (the stock build hangs in `DemoBoard()`); the public site depends on the SDK booting, so do **not** replace `main.py` with a no-op on deployed boards (see [tt-fpga.md](tt-fpga.md#known-workarounds)).
 - The `fpgas-tt` daemon owns `/dev/ttboard` (→ `/dev/ttyACM0`) on every deployed host; stop it before using `mpremote` directly.
 - If the RP2350 is unresponsive, USB power cycle via `uhubctl` or PoE reset can recover it.
-- The stock RP2350 firmware loads `GPIOMapTT04` instead of `GPIOMapTTDBv3`, returning incorrect GPIO numbers. All pin numbers in this document are the correct TTDBv3 values (empirically confirmed), not the firmware-reported values.
+- The SDK on the RP2350 (3.x) uses the TTDBv3 pin map, `GPIOMapTTDBv3`; `GPIOMapTT04` was the default only in the RP2040 SDK, up to v2.0.4 ([the SDK's pin map](tt-fpga.md#the-sdks-pin-map)). All pin numbers in this document are TTDBv3 values.
 
 ## TinyTapeout I/O Signals
 
@@ -123,7 +125,6 @@ Which pins, headers and GPIOs the two serial signals are on:
 The RP2350 connects to the same FPGA pins via GPIO20/GPIO37 and can bridge UART data to the USB CDC serial port (`/dev/ttyACM0`). This is the recommended approach since:
 
 - RPi GPIO11 (to the FPGA's RX) and GPIO4 (from the FPGA's TX) are **not a hardware UART pair** — the BCM2711 has no UART peripheral assignable to them in these directions.
-- The NFS boot image has no device tree overlay files, and the root filesystem is read-only.
 - Software bit-bang UART at 115200 baud is unreliable under a non-RT Linux kernel.
 - The RP2350 has hardware UART peripherals that can be configured for these pins.
 
