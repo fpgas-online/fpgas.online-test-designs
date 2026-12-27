@@ -93,8 +93,8 @@ every one ([`dna.py`](../../verify/src/fpgas_online_verify/dna.py)).
   on the NeTV2 the JTAG pins are put back with `pinctrl` as after its scan.
 * The FUSE_DNA instruction goes in through TDI and the DNA comes out on TDO, so a good DNA also shows TDI
   works; the IDCODE scan does not use TDI.
-* A read that exits with an error or prints no DNA fails the board. On the Arty and NeTV2 the reason ends with its last
-  line of output; the Acorn's is `openFPGALoader --read-dna read no device DNA over P1 JTAG`, with the tool's last
+* A read that exits with an error or prints no DNA fails the board. On the Arty and NeTV2 the reason of a failed read ends
+  with its last line of output; the Acorn's is `openFPGALoader --read-dna read no device DNA over P1 JTAG`, with the tool's last
   lines in the `jtag` entry's `output`. A DNA of all zeros or all ones fails it too: the DNA port is not being read.
 * A good DNA is `dna` in the [identity](../identity.md) and the recorded state, as 16 hex digits
   (`0x0054b48664b04854`), and in the `jtag` entry: the Arty's and NeTV2's as 16 digits too, the Acorn's without

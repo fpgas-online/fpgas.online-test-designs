@@ -164,7 +164,7 @@ Pi 5) with `--fpga-part xc7a35tfgg484` or `xc7a100tfgg484`. Only the fpgas.onlin
 * `-` only for a field that was read and has no value; a field that was not read is left out;
 * plus `schema=fpga-identity/1`.
 
-The Acorn sends it once PCIe and JTAG have said who it is. The Arty and NeTV2 send it after their `jtag` test, which runs first, and after their flash identity read; the other boards send it before their tests. A board
+The Acorn sends it once PCIe and JTAG have said who it is. The Arty and NeTV2 send it after their `jtag` test, which runs first, and after their flash identity read when it runs; the other boards send it before their tests. A board
 whose check stops before it says who the board is, or that is not checked at all (`--test` naming none of its
 tests), still gets one, with what finding the board showed (for the NeTV2, the IDCODE fields). In
 `fpga-verified` the same fields appear per board as `board0_identity_<field>`. A field whose value has no
