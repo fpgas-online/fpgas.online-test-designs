@@ -12,7 +12,6 @@
 """
 
 import ast
-import functools
 import json
 import os
 import pathlib
@@ -409,8 +408,9 @@ def test_the_netv2_is_scanned_under_its_lock_and_its_pins_put_back_before_it_is_
         log.append([str(a) for a in argv][:3])
         return run(argv, timeout, **kw)
 
-    monkeypatch.setattr(NETV2, "probe", functools.partial(type(NETV2).probe, NETV2, runner=logged))
-    monkeypatch.setattr(NETV2, "facts", lambda port=None: _host(NETV2))
+    probe = type(NETV2).probe  # patched on the class, so undo leaves nothing on the board object (#510)
+    monkeypatch.setattr(type(NETV2), "probe", lambda self, *a, **k: probe(self, *a, runner=logged, **k))
+    monkeypatch.setattr(type(NETV2), "facts", lambda self, port=None: _host(NETV2))
     doc, _ = _read({"netv2": NETV2}, tmp_path)
     assert doc["boards"][0]["idcode"] == "0x03631093"
     assert log == [["lock", NETV2.lock], ["pinctrl", "get", "4,17,27,22"], ["openocd", "-c", log[2][2]],
@@ -794,6 +794,9 @@ def forbid_hardware(monkeypatch):
                    "fpgas_online_verify.board.Board.identify", "fpgas_online_verify.board.Board.check",
                    "fpgas_online_verify.board.Board.find", "fpgas_online_verify.board.Board.facts"):  # fmt: skip
         monkeypatch.setattr(target, no)
+    # A method left on a board object by an earlier test would shadow the class's patch: fail loud instead.
+    left = [f"{type(b).__name__}.{name}" for b in (ACORN, ARTY) for name in UNTOUCHABLE_METHODS if name in vars(b)]
+    assert not left, f"an earlier test left {left} on the board object: patch the board's class instead (#510)"
     for name in UNTOUCHABLE_METHODS:
         for board in (ACORN, ARTY):
             monkeypatch.setattr(type(board), name, no, raising=False)
