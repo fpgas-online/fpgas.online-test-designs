@@ -1,4 +1,5 @@
-"""collect-bitstreams.yml waits for, and takes bitstreams from, the "Build: " workflows and no others.
+"""collect-bitstreams.yml waits for, and takes bitstreams from, the "Build: " workflows and no others, except
+"Build: PCIe Enumeration", whose bitstreams are in no package (see the tests at the end).
 
 Waiting for the rest made a pull request that builds no bitstream fail: on 12 December 2026 the Acorn driver's jobs
 were queued for an hour behind the rest of the organisation, and the wait gave up.
@@ -67,15 +68,18 @@ def test_the_check_name_wait_matches_no_pcie_enumeration_job():
     assert [job["name"] for job in jobs if _check_regexp().search(job["name"])] == []
 
 
-def test_the_check_name_wait_still_matches_a_job_of_every_other_build():
-    """Each other "Build: " workflow keeps at least one job whose name the wait matches, so it still gates."""
+def test_the_check_name_wait_still_matches_every_job_of_the_other_builds_that_builds_a_bitstream():
+    """Every job of the other "Build: " workflows that uploads an artifact is one the wait matches, so each still
+    gates; renaming any one of them out of the pattern would fail here."""
     ungated = []
     for path in WORKFLOWS.glob("*.yml"):
         workflow = yaml.safe_load(path.read_text())
         if not workflow["name"].startswith("Build: ") or workflow["name"] == NOT_WAITED_FOR:
             continue
-        if not any(_check_regexp().search(job.get("name", "")) for job in workflow["jobs"].values()):
-            ungated.append(workflow["name"])
+        for key, job in workflow["jobs"].items():
+            uploads = any(step.get("uses", "").startswith("actions/upload-artifact") for step in job.get("steps", []))
+            if uploads and not _check_regexp().search(job.get("name", key)):
+                ungated.append(f"{workflow['name']}: {job.get('name', key)}")
     assert ungated == []
 
 

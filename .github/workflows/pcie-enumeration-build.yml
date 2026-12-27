@@ -34,8 +34,8 @@ concurrency:
 # #98 (a GFAN0 glue bit 10 rows above an INT_L_X62 GND tie, which fails at the top of the XC7A200T): pinning does not
 # fix that; #98 does.
 # Timeouts (#449): each step that downloads a toolchain or packages, and each job, has a limit, so a slow mirror
-# fails the job, red and named, instead of holding the publish (Collect Bitstreams waits for every build job) for
-# GitHub's six-hour default. A step's limit is set by what it downloads: openXC7 and cross compiler (about 332 MB)
+# fails the job, red and named, instead of running on for GitHub's six-hour default. (Collect Bitstreams does not
+# wait for this workflow: see "Not waited for" in collect-bitstreams.yml.) A step's limit is set by what it downloads: openXC7 and cross compiler (about 332 MB)
 # 45 min, iCE40 and cross compiler (220 MB) or openXC7 alone (188 MB) 30 min, uv (17 MB) 5 min, the rest
 # (115 MB or less) 15 min. A job's limit is 45 min, or 60 with the 45-minute install. Every limit must:
 # - be at least three times the longest normal time seen on recent main runs;

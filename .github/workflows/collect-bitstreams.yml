@@ -54,13 +54,13 @@ env:
     designs/spram/host/test_spram.py tests/test_spram.py
     scripts/gen_checks_doc.py tests/test_checks_doc.py
 
-# Not waited for: "Build: PCIe Enumeration". Its bitstreams are in no package and no release asset, and no board check
-# loads them, so a red PCIe run on main does not stop this publish; it still shows as a failed check on the commit, and
-# is still to be fixed. They are not in all-bitstreams either: they stay on the PCIe workflow's own runs. Its jobs are
-# named "PCIe enumeration: ..." because the check-name wait below matches job names, which it shares with other builds
-# (NiteFury, LiteFury, Acorn CLE); each run selection below leaves it out by its workflow name.
-# tests/test_collect_bitstreams.py checks both.
-
+# Not waited for: "Build: PCIe Enumeration". Its bitstreams are in no package and no release asset, and no check of
+# fpgas-online-verify loads them, so a red PCIe run on main does not stop this publish; it still shows as a failed
+# check on the commit, and is still to be fixed. They are not in all-bitstreams either: they stay on the PCIe
+# workflow's own runs (the old hand-run verify_hardware.py's "pcie" test reads one from a hand-filled artifacts/
+# folder: take it from there). Its jobs are named "PCIe enumeration: ..." because the check-name wait below matches
+# job names, and their old names (NiteFury, LiteFury, Acorn CLE) were other builds' job names too; each run selection
+# below leaves it out by its workflow name. tests/test_collect_bitstreams.py checks both.
 jobs:
   collect:
     name: "Bundle all bitstreams"
@@ -131,8 +131,8 @@ jobs:
           allowed-conclusions: success
 
       # The check names above are the board jobs', but an artifact is only downloaded from a workflow run
-      # that has completed, and the DDR, SPI flash and PCIe runs also have Acorn/NiteFury/LiteFury jobs that
-      # finish later: on main at cb8191e the bundle was made at 01:24:01 and missed the SPI flash (01:24:04),
+      # that has completed, and the DDR, SPI flash and PCIe runs then also had Acorn/NiteFury/LiteFury jobs that
+      # finished later: on main at cb8191e the bundle was made at 01:24:01 and missed the SPI flash (01:24:04),
       # DDR (01:25:18) and PCIe (01:26:42) runs entirely. So wait for every "Build: " run on this commit (but
       # "Build: PCIe Enumeration": see "Not waited for" at the top of this file).
       # Only those: the bundle takes nothing from the others, and on 12 Dec 2026, with the organisation's runners

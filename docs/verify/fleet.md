@@ -82,8 +82,9 @@ apply, is in [what each board type's check plans](tests.md#what-each-board-types
 
 ## How a deploy picks up new packages
 
-1. A commit lands on `main`. When CI is green, [`collect-bitstreams.yml`](../../.github/workflows/collect-bitstreams.yml)
-   uploads the packages to that build's own release, `build-<version>` (for example `build-0.0.post795`).
+1. A commit lands on `main`. When its builds pass, [`collect-bitstreams.yml`](../../.github/workflows/collect-bitstreams.yml)
+   uploads the packages to that build's own release, `build-<version>` (for example `build-0.0.post795`). It does not wait
+   for the PCIe Enumeration build, whose bitstreams are in no package: a red PCIe run does not stop the upload.
 2. [fpgas-online/apt](https://github.com/fpgas-online/apt) pulls them into <https://apt.fpgas.online> within 15 minutes.
 3. Infra CI (`nfsroot-build.yml`) builds the NFS root image with the latest packages, as
    `ghcr.io/fpgas-online/nfsroot:ci-<run>`; on infra `main` it moves `bookworm-armhf` once a virtual Pi has
