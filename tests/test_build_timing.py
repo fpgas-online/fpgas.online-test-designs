@@ -86,11 +86,17 @@ _UV_VALUE_OPTIONS = {
 
 
 def _commands(line):
-    """The commands of one shell line, each a list of words: split at &&, ||, ;, | outside quotes; # comments gone."""
+    """The commands of one shell line, each a list of words: split at &&, ||, ;, | outside quotes.
+
+    As in bash, a comment starts only at a word that begins with #: `$#`, `${#x}` and `a#b` are words, not comments.
+    """
     lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
     lexer.whitespace_split = True
+    lexer.commenters = ""
     commands, words = [], []
     for word in lexer:
+        if word.startswith("#"):
+            break
         if word and set(word) <= set(";&|"):
             commands.append(words)
             words = []
@@ -123,10 +129,11 @@ def _check_command(words, workflow, job_id, problems):
             rest = [w for w in words[i + 1 :] if not w.startswith("-")]
             if not rest or not rest[0].endswith(".py"):
                 problems.append(f"{workflow}: job {job_id} runs {word} with no file of ours: {' '.join(words)}")
-        if word.endswith(".py"):
-            script = word.removeprefix("$GITHUB_WORKSPACE/").removeprefix("${GITHUB_WORKSPACE}/").removeprefix("./")
+        # A .py anywhere in a word: `(uv run x.py)`, `x.py>log`, `` `uv run x.py` ``.
+        for token in re.findall(r"[\w./${}-]+\.py\b", word):
+            script = token.removeprefix("$GITHUB_WORKSPACE/").removeprefix("${GITHUB_WORKSPACE}/").removeprefix("./")
             if "$" in script or not (ROOT / script).is_file():
-                problems.append(f"{workflow}: job {job_id} names {word}, which is no file of ours")
+                problems.append(f"{workflow}: job {job_id} names {token}, which is no file of ours")
             else:
                 named.add(script)
     return named
