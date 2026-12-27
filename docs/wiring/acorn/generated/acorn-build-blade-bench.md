@@ -3,7 +3,7 @@
 
 This procedure is waiting for its bench run: [issue #219](https://github.com/fpgas-online/fpgas.online-test-designs/issues/219).
 
-Photos: Uptime Lab (Compute Blade), RHS Research (LiteFury underside; the Acorn is the same PCB).
+Photos: Uptime Lab (Compute Blade), RHS Research (a LiteFury's underside, standing in for the Acorn).
 
 ## What you need
 

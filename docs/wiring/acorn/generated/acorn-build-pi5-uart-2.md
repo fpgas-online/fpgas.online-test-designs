@@ -3,7 +3,7 @@
 
 This procedure is waiting for its bench run: [issue #218](https://github.com/fpgas-online/fpgas.online-test-designs/issues/218).
 
-Photos: Waveshare (PoE M.2 HAT+ (B)), RHS Research (LiteFury underside; the Acorn is the same PCB).
+Photos: Waveshare (PoE M.2 HAT+ (B)), RHS Research (a LiteFury's underside, standing in for the Acorn).
 
 ## What you need
 
