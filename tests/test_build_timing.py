@@ -16,6 +16,7 @@ import ast
 import importlib.util
 import pathlib
 import re
+import shlex
 
 import pytest
 import yaml
@@ -66,6 +67,71 @@ def _step_text(run):
     return run.replace("\\\n", " ")  # a command continued over lines is one line
 
 
+# uv run options that take a value as the next word.
+_UV_VALUE_OPTIONS = {
+    "--with",
+    "--extra",
+    "--python",
+    "-p",
+    "--group",
+    "--env-file",
+    "--directory",
+    "--project",
+    "--with-requirements",
+    "--index",
+    "--index-url",
+    "--package",
+    "--only-group",
+}
+
+
+def _commands(line):
+    """The commands of one shell line, each a list of words: split at &&, ||, ;, | outside quotes; # comments gone."""
+    lexer = shlex.shlex(line, posix=True, punctuation_chars=";&|")
+    lexer.whitespace_split = True
+    commands, words = [], []
+    for word in lexer:
+        if word and set(word) <= set(";&|"):
+            commands.append(words)
+            words = []
+        else:
+            words.append(word)
+    return [c for c in [*commands, words] if c]
+
+
+def _program(words):
+    """The program a command runs: past VAR=value, `uv run` and its options, and `python -m`."""
+    words = [w for w in words]
+    while words and re.match(r"^\w+=", words[0]):
+        words.pop(0)
+    if words[:2] == ["uv", "run"]:
+        words = words[2:]
+        while words and words[0].startswith("-"):
+            option = words.pop(0)
+            if option in _UV_VALUE_OPTIONS and words:
+                words.pop(0)
+    if words and re.fullmatch(r"(?:[^=\s]*/)?python[\d.]*", words[0]) and words[1:2] == ["-m"] and len(words) > 2:
+        return words[2]
+    return words[0].rsplit("/", 1)[-1] if words else None
+
+
+def _check_command(words, workflow, job_id, problems):
+    """The .py files of ours a command names; each interpreter must be given one, and each .py must be ours."""
+    named = set()
+    for i, word in enumerate(words):
+        if re.fullmatch(r"(?:[^=\s]*/)?python[\d.]*", word):
+            rest = [w for w in words[i + 1 :] if not w.startswith("-")]
+            if not rest or not rest[0].endswith(".py"):
+                problems.append(f"{workflow}: job {job_id} runs {word} with no file of ours: {' '.join(words)}")
+        if word.endswith(".py"):
+            script = word.removeprefix("$GITHUB_WORKSPACE/").removeprefix("${GITHUB_WORKSPACE}/").removeprefix("./")
+            if "$" in script or not (ROOT / script).is_file():
+                problems.append(f"{workflow}: job {job_id} names {word}, which is no file of ours")
+            else:
+                named.add(script)
+    return named
+
+
 def _build_scripts():
     """({script: {workflow names}}, {script: {artifact names}}, [problems]) for every Python file a "Build: "
     workflow runs to build; the artifacts are those uploaded by the jobs that run it.
@@ -90,28 +156,21 @@ def _build_scripts():
                 if str(step.get("uses", "")).startswith("actions/upload-artifact")
             }
             for step in job.get("steps", []):
-                lines = _step_text(step.get("run", "")).splitlines()
-                # One command at a time; a whole-line shell comment is no command (a # inside one is kept).
-                commands = [c for ln in lines if not ln.lstrip().startswith("#") for c in re.split(r"&&|\|\||;|\|", ln)]
-                for line in commands:
-                    # A command that runs pytest runs tests, not builds; `--with pytest` only installs it.
-                    if re.search(r"(?<!--with )(?<!--with=)(?<![\w-])pytest(?![\w-])", line):
+                for line in _step_text(step.get("run", "")).splitlines():
+                    try:
+                        commands = _commands(line)
+                    except ValueError as e:  # a quote this test cannot pair: it cannot say what runs
+                        problems.append(f"{path.name}: job {job_id}: cannot read {line.strip()!r} ({e})")
                         continue
-                    # A module run with -m or --module (python or uv run) names no file this test can follow.
-                    if re.search(r"(?:^|\s)(?:-m|--module)(?:\s|=)", line):
-                        problems.append(f"{path.name}: job {job_id} runs a module ({line.strip()}): no file of ours")
-                    named = set()
-                    # Each interpreter (python, python3.12, .venv/bin/python, ...) must be given a file of ours.
-                    for flags, arg in re.findall(r"(?:^|[\s;&|(/])python[\d.]*((?:[ \t]+-\S+)*)[ \t]+(\S+)", line):
-                        if "-m" in flags.split() or not arg.strip("\"'").endswith(".py"):
-                            problems.append(f"{path.name}: job {job_id} runs python{flags} {arg}: no file of ours")
-                    # Each .py the step names, however it is run (uv run x.py, ./x.py, python x.py).
-                    for token in re.findall(r"[^\s'\"=(]*\.py\b", line):
-                        script = token.removeprefix("$GITHUB_WORKSPACE/").removeprefix("./")
-                        if not (ROOT / script).is_file() or "$" in script:
-                            problems.append(f"{path.name}: job {job_id} names {token}, which is no file of ours")
-                        elif script not in HELPERS and script not in named:
-                            named.add(script)
+                    for words in commands:
+                        if _program(words) == "pytest":  # runs tests, not builds
+                            continue
+                        if {"-m", "--module"} & set(words) or any(w.startswith("--module=") for w in words):
+                            problems.append(
+                                f"{path.name}: job {job_id} runs a module ({' '.join(words)}): no file of ours"
+                            )
+                        self_named = _check_command(words, path.name, job_id, problems)
+                        for script in self_named - set(HELPERS):
                             scripts.setdefault(script, set()).add(name)
                             artifacts.setdefault(script, set()).update(uploads)
                             found += 1
