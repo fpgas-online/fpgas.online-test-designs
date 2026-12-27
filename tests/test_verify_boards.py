@@ -1617,7 +1617,8 @@ def test_debug_check_finds_a_damaged_bitstream(tmp_path, capsys):
 
 
 def test_debug_test_loads_then_runs_with_extra_arguments(tmp_path, monkeypatch):
-    monkeypatch.setattr(ARTY, "facts", lambda port=None: _host(ARTY))
+    # On the class: undo then leaves nothing on the board object (#510).
+    monkeypatch.setattr(type(ARTY), "facts", lambda self, port=None: _host(ARTY))
     monkeypatch.setattr(debug, "hold_lock", lambda *a: _Nothing())
     ran = []
     monkeypatch.setattr(debug, "_live", lambda argv: ran.append([str(a) for a in argv]) or 0)
@@ -1639,7 +1640,8 @@ def test_the_acorn_debug_tool_can_identify_and_has_no_test_loading():
 
 
 def _fomu_debug(monkeypatch, command, **more):
-    monkeypatch.setattr(FOMU, "facts", lambda port=None: _host(FOMU))
+    # On the class: undo then leaves nothing on the board object (#510).
+    monkeypatch.setattr(type(FOMU), "facts", lambda self, port=None: _host(FOMU))
     monkeypatch.setattr(debug, "hold_lock", lambda *a: _Nothing())
     return cli.argparse.Namespace(command=command, images=None, variant=None, port=None, **more)
 

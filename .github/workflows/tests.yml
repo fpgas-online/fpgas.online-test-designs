@@ -58,6 +58,13 @@ jobs:
             exit 1
           fi
 
+      # The full run above spreads the files over workers in no set order, and Collect Bitstreams runs
+      # test_acorn_verify.py first. This order once failed: test_identify_label.py's patches outlived its tests (#510).
+      - name: Two test files in the order that once leaked a patch
+        run: >-
+          uv run --no-sync --with pyserial pytest -q -p no:cacheprovider
+          tests/test_identify_label.py tests/test_acorn_verify.py
+
       # The line the full run above does not show: where the open-source PCIe core's device ID was read from (#446).
       - name: The pcie_7x core's device ID, as the test read it
         run: uv run --no-sync pytest -s -q -p no:cacheprovider tests/test_pcie_enumeration_ids.py -k cores_default
