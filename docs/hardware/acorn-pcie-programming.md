@@ -142,7 +142,8 @@ The two flash images use Xilinx 7-series multiboot ([XAPP1247, MultiBoot with SP
 2. **Chain-load**: Fallback's `NEXT_CONFIG_ADDR` (0x400000) tells the FPGA to immediately load the operational bitstream
 3. **Operational runs**: The operational bitstream runs the user's design with PCIe, UART, etc.
 4. **If operational fails**: The `TIMER_CFG` watchdog detects configuration failure and triggers an automatic fallback to address 0x0
-5. **Fallback recovers**: The golden image boots, PCIe comes up, and the host can reprogram the operational slot
+5. **Fallback recovers**: The golden image boots and PCIe comes up. The operational slot stays bad until a person
+   writes a good image to it: nothing rewrites it by itself
 
 ### Watchdog Timer
 
@@ -233,7 +234,8 @@ If the operational bitstream at 0x400000 is corrupted or fails to configure:
 5. Golden image boots, PCIe comes up
 6. Host can reprogram operational slot via `litepcie_util flash_write`
 
-**No manual intervention required** — the system self-recovers.
+The card comes back up on the golden image by itself. The operational slot is not rewritten by itself: it stays
+bad until a person writes a good image to it.
 
 ### SRAM Bootstrap Recovery — Golden Bitstream Bad
 
@@ -268,8 +270,8 @@ If the golden bitstream at address 0x0 is corrupted, PCIe will not come up on bo
 
 | Scenario | Golden OK? | Operational OK? | Recovery Method | Automatic? |
 |----------|-----------|----------------|-----------------|------------|
-| Bad operational | Yes | No | Watchdog fallback to golden, reprogram via PCIe | Yes |
-| Bad operational (PCIe broken) | Yes | No | Golden boots, reprogram via PCIe | Yes |
+| Bad operational | Yes | No | Watchdog fallback to golden, reprogram via PCIe | The fallback: yes. The rewrite: no, a person writes the image |
+| Bad operational (PCIe broken) | Yes | No | Golden boots, reprogram via PCIe | The fallback: yes. The rewrite: no, a person writes the image |
 | Bad golden | No | — | SRAM bootstrap: JTAG→SRAM, then PCIe→Flash | No (manual) |
 | Bad golden + no JTAG wiring | No | — | **Bricked** — requires physical JTAG reconnection | No |
 
