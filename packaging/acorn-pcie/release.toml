@@ -10,6 +10,9 @@
 # switch (built with Vivado 2025.2 from e568a40), so the boot check can test the DRAM and every P2 pin from
 # the image in flash. Its cle-215+ images were checked on pi-sw2-p48: Gen2 x1, the BIST over all 1 GiB with
 # 0 errors, every P2 pin both ways, and the UARTBone answering after the switch.
+#
+# This release carries no timing report. Its build met timing in all six images, from that build's own
+# reports, found after the fact: timing-e568a40.md (test-designs issue 507).
 repo = "fpgas-online/fpgas.online-test-designs"
 tag = "vivado-bitstreams-acorn-pcie-20261001-ge568a408e7bd"
 manifest_sha256 = "0b7a6efb23ae5ed2dbc103190bce0897c10b6c2cbb0a132c7aad47b7f0325115"

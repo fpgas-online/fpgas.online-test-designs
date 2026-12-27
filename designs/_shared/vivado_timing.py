@@ -115,7 +115,10 @@ def read_timing(gateware_dir, build_name):
 
 
 def check_timing(gateware_dir, build_name):
-    """Fail the build (SystemExit) unless its timing report says every constraint is met."""
+    """Fail the build (SystemExit) unless its timing report says every constraint is met.
+
+    The images are on disk by then: this fails the build after them, and publish_release.py keeps them out of a release.
+    """
     try:
         summary = read_timing(gateware_dir, build_name)
     except TimingReportError as e:
