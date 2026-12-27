@@ -74,7 +74,6 @@ from designs._shared.dna_reader import DNAReader
 from designs._shared.pin_check import check_build
 from designs._shared.s7pcie_clocking import feed_pclk_mux_from_mmcm
 from designs._shared.uartbone_break import BreakResetUARTBone, tuning_word
-from designs._shared.vivado_timing import check_timing
 
 UART_RESET_BAUD = 1200
 UART_FAST_BAUD = 921600
@@ -346,6 +345,10 @@ def main():
     builder.build(**parser.toolchain_argdict, run=args.build)
     if args.build and args.toolchain == "vivado":
         check_build(builder.gateware_dir, soc.platform.name)
+        # Imported here: only a Vivado build reads its timing, so the driver generation (prepare_driver.py, no
+        # --build) never loads it and it is no input of the driver packages' version (test_acorn_driver_inputs).
+        from designs._shared.vivado_timing import check_timing
+
         check_timing(builder.gateware_dir, soc.platform.name)  # negative slack fails the build (#507)
 
     if args.driver:

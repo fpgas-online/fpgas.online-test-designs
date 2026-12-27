@@ -99,5 +99,6 @@ def test_check_timing_stops_a_build_without_a_report(tmp_path):
 
 def test_the_acorn_pcie_build_runs_the_check_after_a_vivado_build():
     text = (_ROOT / "designs" / "acorn-pcie" / "gateware" / "acorn_pcie_soc.py").read_text()
-    block = text[text.index('    if args.build and args.toolchain == "vivado":') :].split("\n\n")[0]
+    start = text.index('    if args.build and args.toolchain == "vivado":')
+    block = text[start : text.index("    if args.driver:", start)]
     assert "check_timing(builder.gateware_dir, soc.platform.name)" in block
