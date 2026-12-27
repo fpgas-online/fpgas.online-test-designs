@@ -48,12 +48,14 @@ GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty
   --build
 ```
 
-- **Ubuntu is proven; other systems are not.** The `Documented path` workflow runs these commands as written, on
-  GitHub's ubuntu-latest runner, and fails unless they make the very bitstream CI ships (the same configuration
-  data as job "Arty A7-35T" for the same commit). Nothing here has run on Debian or on any other system.
+- **Checked on GitHub's ubuntu-latest image; on no other system.** The `Documented path` workflow runs these
+  commands as written there, and fails unless they make the bitstream CI ships: the same configuration data as job
+  "Arty A7-35T" made for the same commit (or, on a pull request that build skipped, main's newest). Nothing here has
+  run on another Ubuntu release, on Debian or on any other system.
 - **`make setup`** runs CI's own install commands (`mk/common.mk`):
   - `scripts/uv_sync_retry.sh --extra build`, CI's `uv sync --extra build`, into `.venv/`;
-  - `scripts/install_toolchains.py openxc7 ice40 riscv`, the script every CI build job runs. It installs, with
+  - `scripts/install_toolchains.py openxc7 ice40 riscv`, the script CI's build jobs run (all but the PCIe
+    Enumeration build, which uses a container image). It installs, with
     sudo, the apt packages `yosys`, `nextpnr-ice40`, `fpga-icestorm`, `gcc-riscv64-unknown-elf` and
     `picolibc-riscv64-unknown-elf`, then the openXC7 snap, version 0.8.2, and its aliases `nextpnr-xilinx`,
     `fasm2frames`, `xc7frames2bit` and `bbasm`. It needs snapd.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the FPGA toolchains the builds use: the one script every build job in CI and `make install-toolchains` run.
+"""Install the FPGA toolchains: the script CI's build jobs and `make install-toolchains` run.
 
     python3 scripts/install_toolchains.py KIND...
 
@@ -12,7 +12,8 @@ KIND is one or more of:
 - `riscv`: the cross compiler for the designs with a CPU, from apt: `gcc-riscv64-unknown-elf` and
   `picolibc-riscv64-unknown-elf`.
 
-`make install-toolchains` installs all three. Each CI job installs only what its design needs (issue #488: until
+`make install-toolchains` installs all three. Each CI build job installs only what its design needs; the PCIe
+Enumeration build's container jobs install none, their toolchain is the pinned regymm/openxc7 image (issue #488: until
 then the Makefile unpacked the snap into .venv/toolchains/ and pointed nothing at the data inside it, so its builds
 read the system snap anyway, and CI's install was copied into every job by hand).
 
@@ -29,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
@@ -36,6 +38,9 @@ REPO = pathlib.Path(__file__).resolve().parents[1]
 OPENXC7_VERSION = "0.8.2"
 OPENXC7_SNAP = f"openxc7_{OPENXC7_VERSION}_amd64.snap"
 OPENXC7_URL = f"https://github.com/openXC7/openXC7-snap/releases/download/{OPENXC7_VERSION}/{OPENXC7_SNAP}"
+# wget, which CI used before #488, retries a failed download (20 tries) and gives up on a read that stalls for 900 s.
+DOWNLOAD_ATTEMPTS = 5
+READ_TIMEOUT = 300
 # The snap's commands, by the names LiteX's openXC7 flow runs them under.
 OPENXC7_ALIASES = ("nextpnr-xilinx", "fasm2frames", "xc7frames2bit", "bbasm")
 
@@ -65,14 +70,28 @@ def _run(argv):
     subprocess.run(argv, check=True)
 
 
+def download(url, to, attempts=DOWNLOAD_ATTEMPTS, sleep=time.sleep):
+    """Download url to the file to, as `wget -q` did: a read that stalls for READ_TIMEOUT seconds, or a dropped
+    connection, is retried from the start, up to attempts times in all, then the error stops the install."""
+    for attempt in range(1, attempts + 1):
+        print(f"+ download {url} (attempt {attempt} of {attempts})", flush=True)
+        try:
+            with urllib.request.urlopen(url, timeout=READ_TIMEOUT) as response, to.open("wb") as out:
+                shutil.copyfileobj(response, out)
+            return
+        except OSError as e:  # URLError, a timeout and a reset are all OSErrors
+            if attempt == attempts:
+                raise
+            print(f"download failed: {e}; trying again in {attempt * 10} s", flush=True)
+            sleep(attempt * 10)
+
+
 def install_openxc7_snap():
     if shutil.which("snap") is None:
         sys.exit("install_toolchains.py: openxc7 needs snapd (the `snap` command), which is not installed")
     with tempfile.TemporaryDirectory(prefix=".openxc7-snap-", dir=pathlib.Path.cwd()) as where:
         snap = pathlib.Path(where) / OPENXC7_SNAP
-        print(f"+ download {OPENXC7_URL}", flush=True)
-        with urllib.request.urlopen(OPENXC7_URL) as response, snap.open("wb") as out:
-            shutil.copyfileobj(response, out)
+        download(OPENXC7_URL, snap)
         _run([*_sudo(), "snap", "install", "--classic", "--dangerous", str(snap)])
     for alias in OPENXC7_ALIASES:
         _run([*_sudo(), "snap", "alias", f"openxc7.{alias}", alias])

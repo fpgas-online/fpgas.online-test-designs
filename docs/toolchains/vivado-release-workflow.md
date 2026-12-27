@@ -26,7 +26,7 @@ GitHub Releases by
   you really want to publish one.
 - Repo setup complete:
   ```sh
-  make setup       # venv + LiteX + toolchains (one-time)
+  make setup       # CI's installs: uv sync --extra build, then the toolchains (one-time)
   make check-vivado
   ```
 

@@ -12,11 +12,14 @@ Which run of "Build: UART Test" it takes:
 
 - its newest run for this commit, waited for until it finishes, polling once a minute (the step's timeout bounds
   the wait);
-- on a pull request where it did not run (paths filter: nothing it is built from changed), main's newest successful
-  push run, chosen from the plain list of its newest runs as Collect Bitstreams chooses it (#133, #144), and named
-  in a notice.
+- when it has no run for this commit (a pull request it did not build: nothing it is built from changed; or a
+  workflow_dispatch), main's newest successful push run, chosen from the plain list of its newest runs as Collect
+  Bitstreams chooses it (#133, #144), and named in a notice. A pull request's checkout is main as it is now with the
+  pull request merged: if a newer main changed the Arty UART test's sources and its build has not finished, the
+  data differ and the check fails; a warning says so, and a re-run after main's build passes.
 
-It fails, saying why, when that run is not found, made no `uart-test-arty`, or when the configuration data differ.
+It fails, saying why, when that run is not found, made no `uart-test-arty`, the artifact has expired, or the
+configuration data differ.
 It calls the GitHub API through `gh`, with the job's GH_TOKEN. Standard library only.
 """
 
@@ -68,9 +71,9 @@ def mains_newest_success(runs):
 
 
 def choose_run(repo, sha, event, wait=True, get=gh_json, sleep=time.sleep):
-    path = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs?per_page=100"
+    runs_path = f"repos/{repo}/actions/workflows/{WORKFLOW}/runs"
     while True:
-        runs = get(path)["workflow_runs"]
+        runs = get(f"{runs_path}?head_sha={sha}&per_page=100")["workflow_runs"]
         mine = runs_of_commit(runs, sha)
         if not mine:
             break
@@ -82,15 +85,22 @@ def choose_run(repo, sha, event, wait=True, get=gh_json, sleep=time.sleep):
             raise Refused(f"run {run['id']} for {sha} is {run['status']}")
         print(f"Build: UART Test run {run['id']} for {sha} is {run['status']}; waiting", flush=True)
         sleep(POLL_SECONDS)
-    if event != "pull_request":
-        raise Refused(f"{WORKFLOW} has no run for {sha}, and on a {event} it always runs")
-    run, skipped = mains_newest_success(runs)
+    if event == "push":
+        raise Refused(f"{WORKFLOW} has no run for {sha}, and on a push to main it always runs")
+    # A pull request it did not build (paths filter), or a workflow_dispatch: main's newest successful build. Not
+    # filtered in the query: see mains_newest_success.
+    run, skipped = mains_newest_success(get(f"{runs_path}?per_page=100")["workflow_runs"])
     print(
-        f"::notice::Build: UART Test did not run on this pull request (paths filter): the reference is main's "
-        f"run {run['id']} at {run['head_sha']}"
+        f"::notice::Build: UART Test has no run for {sha} ({event}): the reference is main's run {run['id']} "
+        f"at {run['head_sha']}"
     )
     if skipped:
-        print(f"::warning::{skipped} newer run(s) of {WORKFLOW} on main are not finished or did not succeed")
+        # The checkout may hold a newer main than that run built; if that main changed what the Arty UART test is
+        # built from, the data differ and this check fails. Re-run it when main's build has finished.
+        print(
+            f"::warning::{skipped} newer run(s) of {WORKFLOW} on main are not finished or did not succeed: "
+            "if this check fails, re-run it after they finish"
+        )
     return run
 
 
@@ -110,9 +120,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         run = choose_run(args.repo, args.sha, args.event)
-        names = [a["name"] for a in gh_json(f"repos/{args.repo}/actions/runs/{run['id']}/artifacts")["artifacts"]]
-        if ARTIFACT not in names:
-            raise Refused(f"run {run['id']} made no {ARTIFACT} (its artifacts: {', '.join(names) or 'none'})")
+        artifacts = gh_json(f"repos/{args.repo}/actions/runs/{run['id']}/artifacts")["artifacts"]
+        mine = [a for a in artifacts if a["name"] == ARTIFACT]
+        if not mine:
+            names = ", ".join(a["name"] for a in artifacts) or "none"
+            raise Refused(f"run {run['id']} made no {ARTIFACT} (its artifacts: {names})")
+        if all(a.get("expired") for a in mine):
+            raise Refused(f"the {ARTIFACT} of run {run['id']} has expired: re-run that build")
         with tempfile.TemporaryDirectory(prefix=".reference-", dir=pathlib.Path.cwd()) as where:
             argv = ["gh", "run", "download", str(run["id"]), "--repo", args.repo, "-n", ARTIFACT, "-D", where]
             subprocess.run(argv, check=True)

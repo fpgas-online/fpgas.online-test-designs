@@ -6,7 +6,7 @@
 # "Build: UART Test" made for the same commit (on a pull request it did not build, main's newest), and fails if they
 # differ. tests/test_install_toolchains.py holds the build step to the README's block.
 #
-# This proves the documented path on Ubuntu, as GitHub's runner image has it. No other system is tested.
+# It checks the documented path on GitHub's ubuntu-latest image only. No other system is tested.
 #
 # Its name does not start with "Build: " and it uploads nothing, so Collect Bitstreams neither waits for it nor takes
 # anything from it: a red run here does not stop a publish (tests/test_collect_bitstreams.py).

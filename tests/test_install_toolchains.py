@@ -110,7 +110,7 @@ def test_the_script_installs_what_ci_installed_before():
 def test_openxc7_downloads_the_pinned_snap_installs_it_and_makes_the_four_aliases(monkeypatch, tmp_path):
     ran, fetched = [], []
 
-    def urlopen(url):
+    def urlopen(url, timeout):
         fetched.append(url)
         return io.BytesIO(b"a snap")
 
@@ -234,13 +234,59 @@ def test_the_documented_path_runs_whenever_the_arty_uart_build_would():
     mine = set(workflow[True]["pull_request"]["paths"])
     uart = set(yaml.safe_load((WORKFLOWS / check.WORKFLOW).read_text())[True]["pull_request"]["paths"])
     assert uart - {"tmp/**"} <= mine  # tmp/ holds diagnostic builds, which the README's build does not read
-    assert {"designs/README.md", "Makefile", "mk/**", "scripts/check_documented_build.py"} <= mine
+    assert {
+        "designs/README.md",
+        "Makefile",
+        "mk/**",
+        "scripts/install_toolchains.py",
+        "scripts/check_documented_build.py",
+        "scripts/compare_builds.py",
+        ".github/workflows/documented-path.yml",
+    } <= mine
 
 
 def test_the_documented_path_is_not_a_build_collect_takes_from():
+    """Collect takes artifacts only from "Build: " runs that succeeded, and waits on the check names its pattern
+    matches: neither may include this workflow, or a red documented path would stop a publish."""
     workflow, job = _documented_job()
     assert not workflow["name"].startswith("Build: ")
     assert not any(s.get("uses", "").startswith("actions/upload-artifact") for s in job["steps"])
+    collect = yaml.safe_load((WORKFLOWS / "collect-bitstreams.yml").read_text())
+    (pattern,) = [
+        s["with"]["check-regexp"]
+        for j in collect["jobs"].values()
+        for s in j.get("steps", [])
+        if "check-regexp" in s.get("with", {})
+    ]
+    assert not re.match(pattern, job["name"])
+
+
+def test_the_readme_names_what_the_script_installs():
+    readme = (REPO / "designs" / "README.md").read_text()
+    bullet = " ".join(readme.split("- **`make setup`**", 1)[1].split("\n- **", 1)[0].split())
+    for package in install.apt_packages(install.KINDS):
+        assert f"`{package}`" in bullet, package
+    assert f"version {install.OPENXC7_VERSION}" in bullet
+    for alias in install.OPENXC7_ALIASES:
+        assert f"`{alias}`" in bullet, alias
+
+
+def test_a_dropped_download_is_tried_again_and_the_last_failure_stops_it(tmp_path, monkeypatch):
+    tries, slept = [], []
+
+    def urlopen(url, timeout):
+        tries.append(timeout)
+        if len(tries) < 3:
+            raise TimeoutError("stalled")
+        return io.BytesIO(b"snap")
+
+    monkeypatch.setattr(install.urllib.request, "urlopen", urlopen)
+    install.download("https://example.invalid/s.snap", tmp_path / "s.snap", attempts=3, sleep=slept.append)
+    assert (tmp_path / "s.snap").read_bytes() == b"snap" and tries == [install.READ_TIMEOUT] * 3 and len(slept) == 2
+    tries.clear()
+    monkeypatch.setattr(install.urllib.request, "urlopen", lambda url, timeout: (_ for _ in ()).throw(OSError("reset")))
+    with pytest.raises(OSError, match="reset"):
+        install.download("https://example.invalid/s.snap", tmp_path / "t.snap", attempts=2, sleep=slept.append)
 
 
 # check_documented_build.py
@@ -285,6 +331,25 @@ def test_a_pull_request_it_did_not_build_takes_mains_newest_success(capsys):
     assert run["id"] == 27
     out = capsys.readouterr().out
     assert "::notice::" in out and "run 27 at good" in out and "2 newer run(s)" in out
+
+
+def test_this_commits_runs_are_asked_for_by_commit():
+    asked = []
+    check.choose_run("o/r", "abc", "push", get=lambda p: asked.append(p) or {"workflow_runs": [_run(1, "abc")]})
+    assert asked == ["repos/o/r/actions/workflows/build-uart-test.yml/runs?head_sha=abc&per_page=100"]
+
+
+def test_a_workflow_dispatch_with_no_run_of_this_commit_takes_mains_newest_success():
+    runs = [_run(4, "good")]
+    assert check.choose_run("o/r", "abc", "workflow_dispatch", get=lambda p: {"workflow_runs": runs})["id"] == 4
+
+
+def test_an_expired_reference_is_refused_by_name(monkeypatch, capsys):
+    monkeypatch.setattr(check, "choose_run", lambda repo, sha, event: _run(8, sha))
+    monkeypatch.setattr(check, "gh_json", lambda p: {"artifacts": [{"name": check.ARTIFACT, "expired": True}]})
+    monkeypatch.setattr(check.subprocess, "run", lambda *a, **k: pytest.fail("downloaded an expired artifact"))
+    with pytest.raises(SystemExit, match="has expired"):
+        check.main(["--repo", "o/r", "--sha", "abc", "--event", "push", "x.bit"])
 
 
 def test_a_push_with_no_run_of_this_commit_is_refused():
