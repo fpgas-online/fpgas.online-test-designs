@@ -142,6 +142,17 @@ def require_timing(platform, domains):
         toolchain.build = strict_build
 
 
+def timing_not_required(platform, reason):
+    """Name a design that builds without require_timing(), and why: it changes nothing in the build.
+
+    nextpnr then runs as LiteX leaves it, with --timing-allow-fail: a missed clock prints a Warning and the build
+    goes on. tests/test_build_timing.py fails on a build script that calls neither this nor require_timing() (#504).
+    """
+    if not reason or not reason.strip():
+        raise ValueError("timing_not_required needs the reason the design is not built strict")
+    platform.toolchain._fpgas_online_timing_exception = reason
+
+
 def require_litex_boards_timing(soc, sys_clk_freq):
     """require_timing() for a SoC built from a litex-boards target (its _CRG, and its Ethernet PHY if any).
 
