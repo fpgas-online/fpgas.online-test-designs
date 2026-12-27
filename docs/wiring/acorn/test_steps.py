@@ -1127,8 +1127,7 @@ def test_the_cards_size_is_in_the_parts_note_and_its_source_gives_the_size_and_t
     assert "22 × 80 mm from RHS Research's repository" in source["source"]
     assert "Compute Blades' M.2 M-key slots" in source["source"]
     assert part["note"] == (
-        "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it "
-        "for the LiteFury and NiteFury, the same card)"
+        "M.2 M-key, 2280 (22 × 80 mm, as RHS Research's repository gives it for the LiteFury and NiteFury)"
     )
     for c in wiring.CARRIERS.values():
         assert part["note"] in tables.bom(c)
