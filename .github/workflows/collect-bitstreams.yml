@@ -58,9 +58,11 @@ env:
 # fpgas-online-verify loads them, so a red PCIe run on main does not stop this publish; it still shows as a failed
 # check on the commit, and is still to be fixed. They are not in all-bitstreams either: they stay on the PCIe
 # workflow's own runs (the old hand-run verify_hardware.py's "pcie" test reads one from a hand-filled artifacts/
-# folder: take it from there). Its jobs are named "PCIe enumeration: ..." because the check-name wait below matches
-# job names, and their old names (NiteFury, LiteFury, Acorn CLE) were other builds' job names too; each run selection
-# below leaves it out by its workflow name. tests/test_collect_bitstreams.py checks both.
+# folder: take that file from the PCIe workflow's run). Its jobs are named "PCIe enumeration: ..." because the
+# check-name wait below matches job names, and their old names (NiteFury, LiteFury, Acorn CLE) were other builds' job
+# names too; each run selection below leaves it out by its workflow name. tests/test_collect_bitstreams.py checks
+# both.
+
 jobs:
   collect:
     name: "Bundle all bitstreams"
