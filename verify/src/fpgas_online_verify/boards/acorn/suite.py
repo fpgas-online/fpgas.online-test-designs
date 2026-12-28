@@ -59,9 +59,7 @@ ABOUT = {
     "power-cycle": (
         "the FPGA restarted since the last boot's check (scratch holds its reset value or this boot's marker)"
     ),
-    "rp1-pio": (
-        "the Pi 5's RP1 PIO is there and can be opened (the check's JTAG uses the cable in wiring.toml: libgpiod)"
-    ),
+    "rp1-pio": "the Pi 5's RP1 PIO is there and can be opened (JTAG uses the cable wiring.toml names for the setup)",
     "jtag": "over the P1 cable, the JTAG IDCODE and device DNA read, and the DNA is BAR0's",
     "flash": "both flash slots are read whole and match the release's images",
     "ddr": "the DRAM self-test over the whole DRAM: no errors, bandwidth at least the variant's minimum",
