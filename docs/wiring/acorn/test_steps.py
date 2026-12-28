@@ -887,9 +887,16 @@ def test_the_bench_run_line_names_the_carrier_s_issue(key):
     c = wiring.CARRIERS[key]
     issue = steps.BENCH_RUN[key]
     assert steps.bench_run(c) == (
-        f"This procedure is waiting for its bench run: [issue #{issue}]"
-        f"(https://github.com/fpgas-online/fpgas.online-test-designs/issues/{issue})."
+        f"Nobody has carried out this procedure as written ([test-designs issue #{issue}]"
+        f"(https://github.com/fpgas-online/fpgas.online-test-designs/issues/{issue})). "
+        f"{steps.PROVEN[key][0]} ([record]({steps.PROVEN[key][1]}))."
     )
+    # The second sentence cites a record of this carrier's reviewed entries in wiring.toml, not any link, and claims
+    # that record's scope: every entry it is the record of has the scope the sentence was written for.
+    _sentence, record, scope = steps.PROVEN[key]
+    entries = [r for r in wiring.DATA["carriers"][key]["reviewed"] if r["record"] == record]
+    assert entries and {r["scope"] for r in entries} == {scope}
+    assert set(steps.PROVEN) == set(wiring.CARRIERS)
     assert len(set(steps.BENCH_RUN.values())) == len(wiring.CARRIERS) == len(steps.BENCH_RUN)
     whole = steps.procedure(c)
     assert whole.count(steps.bench_run(c)) == 1 and "Not yet run by us on this hardware" not in whole
