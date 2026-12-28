@@ -5,6 +5,8 @@ an Acorn, two Molex Pico-EZmate cables whose six wires are ALL BLACK, Dupont hou
 
 ## Must be answerable from the picture alone, in under a minute
 
+The minute is a goal: no test times a reader.
+
 1. Which Acorn connector is P1 (JTAG) and which is P2 (I/O), where they are on the card, which end is pin 1.
 2. Where the header is on the host, and which pin is which, using the numbers PRINTED ON THAT BOARD.
 3. For each of the six wires of each cable: which header pin it goes to, or that it is cut.
@@ -16,7 +18,9 @@ an Acorn, two Molex Pico-EZmate cables whose six wires are ALL BLACK, Dupont hou
 
 ## Must be true of the drawing
 
-- Board pictures are the real boards (photos), not art from memory. Every highlight sits on the real feature.
+- Board pictures are not art from memory. Not all are photos of the real board: the HAT is
+  Waveshare's dimension drawing, the card a LiteFury photo standing in for the Acorn (`README.md`, "Photos"), and
+  views still waiting for a photo ship as line drawings (`views.toml`). Every highlight sits on the real feature.
 - The drawn header has the same orientation as the photo beside it; every pad is inside the header body.
 - Every piece of text is inside its box, inside the canvas, and overlaps no other text and no wire.
   The generator measures text with the same advances it draws the glyph outlines with, and fails the build otherwise.
