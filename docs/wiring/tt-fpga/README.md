@@ -59,10 +59,10 @@ modules have the same names as the Acorn generator's (`wiring`, `tables`), so on
   prints and it prints nothing nobody has verified on a board; otherwise the line says why not.
 - The picture is a diagram. What is printed beside each connector, and where pin 1 is, is known only from the
   two makers' documents (`[[facts]]` in `wiring.toml`, each with its source), not from a board of ours; the
-  pages say so rather than guess. The gold square is pin NUMBER 1 of the
-  Pmod numbering, not a place on the board, and `picture.PIN_1` says so on the picture and under it on every
-  page. When someone reads it off a board, record it in `wiring.toml` with its date, draw it, and take the
-  warning off.
+  pages say so rather than guess. The gold square marks pin 1 where Tiny Tapeout's KiCad files put it. The
+  picture says so, and to find each pin 1 by its marking first (`picture.PIN_1_SHORT`), and every page prints
+  the whole of `picture.PIN_1` under it. When someone reads it off a board, record it in `wiring.toml` with its
+  date, draw it, and take the warning off.
 - The rule: an FPGA on a demo board is loaded by streaming only, and no code of ours may write, replace or
   delete a file on a demo board. `tables.STREAMING` prints the rule on every page that mentions loading, and
   claims as fact only what this repository holds: its own loader and tests do not.
