@@ -102,3 +102,15 @@ def test_the_acorn_pcie_build_runs_the_check_after_a_vivado_build():
     start = text.index('    if args.build and args.toolchain == "vivado":')
     block = text[start : text.index("    if args.driver:", start)]
     assert "check_timing(builder.gateware_dir, soc.platform.name)" in block
+
+
+@pytest.mark.parametrize("value", ["nan", "inf", "-inf", "NaN", "Infinity"])
+@pytest.mark.parametrize("column, title", [(0, "WNS"), (4, "WHS"), (9, "TPWS")], ids=["wns", "whs", "tpws"])
+def test_a_slack_that_is_not_finite_is_unreadable_never_a_pass(column, title, value):
+    """float() reads these, and a nan is not below zero: before this check a nan WNS under "met" passed."""
+    lines, row = _row(MET)
+    cells = lines[row].split()
+    cells[column] = value
+    lines[row] = "      " + "  ".join(cells) + "\n"
+    with pytest.raises(vt.TimingReportError, match=rf"{title}\(ns\) is '{value}', not a finite number"):
+        vt.timing_summary("".join(lines))

@@ -14,6 +14,7 @@ refuses a build tree whose report misses timing or is absent, so such an image
 is never published.
 """
 
+import math
 import pathlib
 import re
 
@@ -74,6 +75,9 @@ def timing_summary(text):
             summary[key] = kind(cell)
         except ValueError:
             raise TimingReportError(f"{title} is {cell!r}, not a number") from None
+        # float() takes nan and inf, and a nan compares as not negative: a slack that is not finite is unreadable.
+        if kind is float and not math.isfinite(summary[key]):
+            raise TimingReportError(f"{title} is {cell!r}, not a finite number")
     if verdict not in (MET, NOT_MET):
         raise TimingReportError(f"no verdict under the Design Timing Summary: {verdict!r}")
     summary["met"] = verdict == MET
