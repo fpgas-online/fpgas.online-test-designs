@@ -23,12 +23,13 @@
 # workflows' 15-minute step. Anything else that fails, or a second stall, fails the step as before, with both logs
 # kept and uv's own exit status (124 for an attempt ended at the limit).
 set -euo pipefail
+me=uv_sync_retry.sh # the name its messages begin with
 
 export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1000}"
 export GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-60}"
 limit="${UV_SYNC_ATTEMPT_SECONDS:-300}"
 case "$limit" in
-  '' | *[!0-9]* | 0) echo "uv_sync_retry.sh: UV_SYNC_ATTEMPT_SECONDS must be a whole number of seconds above 0, not '$limit'" >&2; exit 2 ;;
+  '' | *[!0-9]* | 0) echo "$me: UV_SYNC_ATTEMPT_SECONDS must be a whole number of seconds above 0, not '$limit'" >&2; exit 2 ;;
 esac
 
 log="$(mktemp)"
@@ -58,9 +59,9 @@ show_group() {
     read -r -a fields <<< "$rest"
     pgrp="${fields[2]:-}"
     [ "$pgrp" = "$1" ] || continue
-    echo "uv_sync_retry.sh: pid $p ppid ${fields[1]} state ${fields[0]} waits in $(cat "/proc/$p/wchan" 2>&1):" \
+    echo "$me: pid $p ppid ${fields[1]} state ${fields[0]} waits in $(cat "/proc/$p/wchan" 2>&1):" \
       "$(tr '\0' ' ' < "/proc/$p/cmdline" 2>&1 | cut -c1-300)"
-    ls -l "/proc/$p/fd" 2>&1 | grep -E 'socket|pipe' | sed "s/^/uv_sync_retry.sh:   /" || true
+    ls -l "/proc/$p/fd" 2>&1 | grep -E 'socket|pipe' | sed "s/^/$me:   /" || true
   done
 }
 
@@ -71,19 +72,20 @@ attempt() {
   : > "$log"
   rm -f "$log.tee"
   set +e
-  # set -m: job control, so that the job gets a process group of its own (as setsid would, without needing it).
-  set -m
+  # Job control (monitor mode), so that the job gets a process group of its own, as setsid would, without needing
+  # setsid.
+  set -o monitor
   bash -c 'uv sync "$@" 2>&1 | tee "$0"; c=("${PIPESTATUS[@]}")
     if [ "${c[0]}" -eq 0 ] && [ "${c[1]}" -ne 0 ]; then echo "${c[1]}" > "$0.tee"; fi
     exit "${c[0]}"' "$log" "$@" &
   local pid=$! waited=0
   group="$pid"
   ended=0
-  set +m
+  set +o monitor
   while running "$pid"; do
     if [ "$waited" -ge "$limit" ]; then
-      echo "uv_sync_retry.sh: uv sync has run for ${limit} s (UV_SYNC_ATTEMPT_SECONDS), ending it (issue #465)." >&2
-      echo "uv_sync_retry.sh: the processes still running, and what each waits on:" >&2
+      echo "$me: uv sync has run for ${limit} s (UV_SYNC_ATTEMPT_SECONDS), ending it (issue #465)." >&2
+      echo "$me: the processes still running, and what each waits on:" >&2
       show_group "$pid" >&2
       kill -TERM -- "-$pid" || true
       local grace=0
@@ -112,7 +114,7 @@ attempt() {
     local tee_status
     tee_status="$(cat "$log.tee")"
     rm -f "$log.tee"
-    echo "uv_sync_retry.sh: uv sync succeeded, but writing its log failed (tee exit status $tee_status)" >&2
+    echo "$me: uv sync succeeded, but writing its log failed (tee exit status $tee_status)" >&2
     exit "$tee_status"
   fi
 }
@@ -132,13 +134,13 @@ if [ "$status" -eq 0 ]; then
   exit 0
 fi
 if ! stalled; then
-  echo "uv_sync_retry.sh: uv sync failed (exit status $status), and not on a stalled git fetch: not retrying (issue #465)" >&2
+  echo "$me: uv sync failed (exit status $status), and not on a stalled git fetch: not retrying (issue #465)" >&2
   exit "$status"
 fi
 
 echo "::warning title=uv sync retried (issue #465)::the first uv sync failed on a stalled git fetch (its log is above); running it once more"
 attempt "$@"
 if [ "$ended" -eq 1 ]; then
-  echo "uv_sync_retry.sh: the second uv sync also reached the ${limit} s limit: giving up (issue #465)" >&2
+  echo "$me: the second uv sync also reached the ${limit} s limit: giving up (issue #465)" >&2
 fi
 exit "$status"
