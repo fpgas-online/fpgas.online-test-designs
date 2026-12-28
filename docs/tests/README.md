@@ -41,11 +41,11 @@ Source: [Project README](../../README.md)
 
 ## Test Result Reporting
 
-All FPGA test designs communicate results over UART at 115200 baud (the LiteX default). The host-side test harness script:
+The UART-based test designs communicate results over UART at 115200 baud (the LiteX default); the PMOD loopback uses GPIO only, and the PCIe test reads the host's own state (below). A UART-based harness script:
 
 1. Opens the serial port connected to the FPGA (device path depends on board — see individual test specs).
-2. Waits for the FPGA to boot and emit its identification string.
-3. Sends test commands and reads responses.
+2. Reads the FPGA's boot output. The UART test looks for its identification string, unless given `--skip-banner` (`verify_hardware.py` gives it for the NeTV2, Fomu, TT and Acorn); the DDR and SPI flash tests only read.
+3. The UART test then sends bytes and reads their echo.
 4. Parses UART output for known pass/fail markers (e.g., `Memtest OK` / `Memtest KO` for DDR tests, JEDEC ID values for SPI flash, echo correctness for UART tests).
 5. Aggregates results and reports overall pass/fail status.
 
@@ -71,7 +71,7 @@ Source: [Project README Test Matrix](../../README.md#test-matrix)
 
 ### PMOD Loopback
 
-Verifies PMOD/GPIO pin connectivity between the RPi and the FPGA board using pure combinational gateware (`output = ~input`). The RPi drives known bit patterns on one set of GPIO pins and reads the inverted result on another set. No UART, no CPU, no firmware needed. Supports Arty A7 (8-bit), NeTV2 (1-bit), TT FPGA (8-bit), and Acorn (1-bit serial loopback). A Fomu EVT (4-bit) design is built, but its pins reach no pin of the Pi's header ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
+Verifies PMOD/GPIO pin connectivity between the RPi and the FPGA board using pure combinational gateware (`output = ~input`). The RPi drives known bit patterns on one set of GPIO pins and reads the inverted result on another set. No UART, no CPU, no firmware needed. Supports Arty A7 (6 of its 8 lanes in the host test), NeTV2 (1-bit), TT FPGA (8-bit), and Acorn (1-bit serial loopback). A Fomu EVT (4-bit) design is built, but its pins reach no pin of the Pi's header ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
 
 See: [pmod-loopback.md](pmod-loopback.md)
 
@@ -83,13 +83,13 @@ See: [uart.md](uart.md)
 
 ### Ethernet
 
-Verifies Ethernet connectivity by reading the MAC address, responding to ARP requests, and passing ICMP ping tests. Optionally tests TFTP data transfer integrity. Applicable to boards with Ethernet PHYs (Arty A7, NeTV2).
+Verifies Ethernet connectivity by reading the MAC address, responding to ARP requests, and passing ICMP ping tests. Applicable to boards with Ethernet PHYs (Arty A7, NeTV2).
 
 See: [ethernet.md](ethernet.md)
 
 ### PCIe Enumeration
 
-Verifies that the FPGA's PCIe endpoint is detected and enumerated by the host. Checks vendor/device ID, link training, and BAR allocation. Applicable to NeTV2 (PCIe Gen2 x1 on RPi5) and Acorn/LiteFury (PCIe Gen2 x4 via mPCIe HAT on RPi5/CM4/CM5).
+Verifies that the FPGA's PCIe endpoint is detected and enumerated by the host. Checks vendor/device ID, link training, and BAR allocation. Applicable to NeTV2 (PCIe Gen2 x1 on RPi5) and Acorn/LiteFury (PCIe x1, the one lane the design asks for; on an RPi 5 through an M.2 HAT, and on a CM4/CM5).
 
 See: [pcie-enumeration.md](pcie-enumeration.md)
 

@@ -10,7 +10,7 @@ No CPU, no UART, no firmware required on the FPGA.
 
 | Board | Interface | Pin Width | Status |
 |-------|-----------|-----------|--------|
-| [Digilent Arty A7](../hardware/arty-a7.md) | PMOD A (input) / PMOD B (output) | 4-bit (of 8) | Active |
+| [Digilent Arty A7](../hardware/arty-a7.md) | PMOD A (input) / PMOD B (output) | 6 (of the design's 8) | Active |
 | [Kosagi NeTV2](../hardware/netv2.md) | Serial pins E13 (input) / E14 (output) | 1-bit | Active |
 | [Fomu EVT](../hardware/fomu-evt.md) | Half-PMOD A (input) / Half-PMOD B (output) | 4-bit | Cannot pass on the EVT ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)) |
 | [TT FPGA Demo Board](../hardware/tt-fpga.md) | ui_in (input) / uo_out (output) | 8-bit | Active |
@@ -52,29 +52,32 @@ No clock domain, CRG, CPU, or bus infrastructure is needed.
 1. The RPi configures its "drive" GPIO pins as outputs and "read" GPIO pins as inputs.
 2. For each test pattern:
    a. RPi writes the pattern to the drive pins (connected to FPGA inputs).
-   b. Short delay for signal propagation (~1 ms).
-   c. RPi reads the read pins (connected to FPGA outputs).
-   d. Verifies: `read_value == ~pattern` (masked to pin width).
+   b. RPi reads the read pins (connected to FPGA outputs) at once; while they differ from what is expected, it reads
+      again every 1 ms, for up to about 50 ms. (Before the first pattern it waits up to 100 ms for the lines to settle.)
+   c. Verifies: `read_value == ~pattern` (masked to pin width).
 3. Reports pass/fail per pattern.
 
 ### Test Patterns
 
 Patterns are adapted to the pin width:
 
-| Pattern Type | 8-bit (Arty) | 4-bit (Fomu) | 1-bit (NeTV2) |
-|-------------|--------------|---------------|---------------|
-| All zeros | 0x00 | 0x0 | 0 |
-| All ones | 0xFF | 0xF | 1 |
-| Walking 1 | 0x01..0x80 | 0x1..0x8 | (same as all-ones) |
-| Walking 0 | 0xFE..0x7F | 0xE..0x7 | (same as all-zeros) |
-| Alternating | 0xAA, 0x55 | 0xA, 0x5 | N/A |
+The widths are those of the host test's `BOARD_CONFIGS`, and the patterns those `generate_test_patterns()` makes
+for them:
+
+| Pattern Type | 6-bit (Arty) | 8-bit (TT FPGA) | 1-bit (NeTV2, Fomu) |
+|-------------|--------------|-----------------|---------------------|
+| All zeros | 0x00 | 0x00 | 0 |
+| All ones | 0x3F | 0xFF | 1 |
+| Walking 1 | 0x01..0x20 | 0x01..0x80 | (same as all-ones) |
+| Walking 0 | 0x3E..0x1F | 0xFE..0x7F | (same as all-zeros) |
+| Alternating | 0x2A, 0x15 | 0xAA, 0x55 | N/A |
 
 ## Pass/Fail Criteria
 
 | Criterion | Pass | Fail |
 |-----------|------|------|
 | Inversion check | All patterns: `read == ~sent` | Any mismatch |
-| All pins tested | Every pin exercised individually via walking patterns | Any pin untested |
+| Walking patterns | Each pin in the board's config driven alone, by walking 1 and walking 0 | No separate failure: a mismatch fails the inversion check. A lane not in the config is not tested, and the run still passes (two of the Arty's eight) |
 
 ## FPGA Design Requirements
 
@@ -120,23 +123,25 @@ uv run python host/test_pmod_loopback.py --board fomu
 
 ### Arty A7
 
-**Cable wiring**: RPi PMOD HAT JA -> Arty PMOD A (JA), RPi PMOD HAT JC -> Arty PMOD B (JB).
+**Cable wiring**: RPi PMOD HAT JA -> Arty PMOD A (JA), RPi PMOD HAT JB -> Arty PMOD B (JB).
 
-The FPGA gateware maps all 8 bits (`pmodb[N] = ~pmoda[N]`), but only 4 of the 8
+The FPGA gateware maps all 8 bits (`pmodb[N] = ~pmoda[N]`), but only 6 of the 8
 bit lanes have confirmed end-to-end RPi-to-FPGA-to-RPi connectivity. The test
-currently exercises these 4 empirically verified pairs:
+exercises these 6 pairs, which its config records as confirmed (`BOARD_CONFIGS["arty"]` in
+`designs/pmod-loopback/host/test_pmod_loopback.py`, with the HAT ports in its comment):
 
 | Bit | Drive (RPi out) | HAT Port | Read (RPi in) | HAT Port | Verified |
 |-----|-----------------|----------|---------------|----------|----------|
-| 0 | GPIO 8 | JB8 | GPIO 7 | JB7 | Yes |
-| 1 | GPIO 19 | JA3 | GPIO 26 | JA4 | Yes |
-| 2 | GPIO 20 | JA9 | GPIO 3 | JC8 | Yes |
-| 3 | GPIO 21 | JA10 | GPIO 13 | JA2 | Yes |
+| 0 | GPIO 19 | JA7 | GPIO 26 | JB7 | Yes |
+| 1 | GPIO 12 | JC8 | GPIO 9 | JA3 | Yes |
+| 2 | GPIO 20 | JA9 | GPIO 3 | JB9 | Yes |
+| 3 | GPIO 21 | JA8 | GPIO 13 | JB8 | Yes |
+| 4 | GPIO 11 | JA4 | GPIO 10 | JA2 | Yes |
+| 5 | GPIO 8 | JA1 | GPIO 7 | JB1 | Yes |
 
-The remaining 4 pairs (to cover all 8 FPGA bit lanes) are not identified
-([fpgas.online-test-designs issue 20: the Arty A7 PMOD loopback verifies only 4 of 8 lanes](https://github.com/fpgas-online/fpgas.online-test-designs/issues/20)). A comprehensive GPIO scan (test_diag16.py) found no additional
-responding pairs, suggesting those pins may not be physically connected
-by the current cable setup.
+The remaining 2 lanes are not in the config
+([fpgas.online-test-designs issue 20: the Arty A7 PMOD loopback verifies only 4 of 8 lanes](https://github.com/fpgas-online/fpgas.online-test-designs/issues/20)).
+The config's comment notes that HAT pins 2-4 are shared between JA and JB (the SPI bus).
 
 ### NeTV2
 
