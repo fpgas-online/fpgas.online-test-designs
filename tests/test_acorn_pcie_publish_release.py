@@ -18,6 +18,10 @@ _spec = importlib.util.spec_from_file_location("publish_release", _PATH)
 pr = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(pr)
 
+# Real Vivado reports, cut to their header and Design Timing Summary (tests/test_vivado_timing.py says from where).
+TIMING_MET = (_ROOT / "tests" / "data" / "vivado_timing" / "e568a40-acorn-cle-101_timing.rpt").read_text()
+TIMING_MISSED = (_ROOT / "tests" / "data" / "vivado_timing" / "f3dce69-acorn-cle-101_timing.rpt").read_text()
+
 IDCODE_200T = 0x13636093
 IDCODE_100T = 0x13631093
 SYNC = bytes.fromhex("aa995566")
@@ -53,7 +57,7 @@ def _bit(bin_data, version="2025.2", date="2026/09/21", time="14:23:32", part="7
     return head + b"e" + len(bin_data).to_bytes(4, "big") + bin_data
 
 
-def _variant(root, name, idcode, ident, part="7a200tfbg484", with_bits=True):
+def _variant(root, name, idcode, ident, part="7a200tfbg484", with_bits=True, timing=TIMING_MET):
     v = root / name
     gw = v / "gateware"
     gw.mkdir(parents=True)
@@ -63,6 +67,8 @@ def _variant(root, name, idcode, ident, part="7a200tfbg484", with_bits=True):
         if with_bits:
             (gw / f"sqrl_acorn{suffix}.bit").write_bytes(_bit(data, part=part))
     (gw / "sqrl_acorn_route.dcp").write_bytes(b"not published")
+    if timing is not None:
+        (gw / "sqrl_acorn_timing.rpt").write_text(timing)
     (v / "csr.json").write_text(
         json.dumps(
             {
@@ -355,3 +361,48 @@ def test_a_previous_staging_is_replaced(build, tmp_path):
     small, small_staged = _collect(build, variants=["cle-101"])
     pr.stage(small, small_staged, out, build)
     assert sorted(p.name for p in out.iterdir()) == sorted([*small_staged, "manifest.json", "SHA256SUMS"])
+
+
+# Timing (#507) ------------------------------------------------------------------------------------
+
+
+def test_every_file_carries_its_builds_timing(build):
+    manifest, _ = _collect(build)
+    report = build / "acorn-cle-101" / "gateware" / "sqrl_acorn_timing.rpt"
+    for f in manifest["files"]:
+        t = f["timing"]
+        assert (t["wns"], t["tns"], t["whs"], t["ths"], t["wpws"], t["tpws"]) == (0.672, 0.0, 0.048, 0.0, 0.0, 0.0)
+        assert (t["tns_failing"], t["ths_failing"], t["tpws_failing"]) == (0, 0, 0)
+        assert t["report"] == "sqrl_acorn_timing.rpt"
+        assert t["report_sha256"] == hashlib.sha256(report.read_bytes()).hexdigest()
+
+
+def test_a_build_without_a_timing_report_is_refused(build):
+    (build / "acorn-cle-101" / "gateware" / "sqrl_acorn_timing.rpt").unlink()
+    with pytest.raises(pr.ReleaseError, match=r"acorn-cle-101: cannot tell whether timing was met: .* is missing"):
+        _collect(build)
+
+
+def test_a_build_that_missed_timing_is_refused(build):
+    (build / "acorn-cle-101-golden" / "gateware" / "sqrl_acorn_timing.rpt").write_text(TIMING_MISSED)
+    with pytest.raises(pr.ReleaseError, match=r"acorn-cle-101-golden: misses timing: WPWS -0\.019 ns"):
+        _collect(build)
+
+
+def _missed(text, column, value):
+    """TIMING_MET with one worst slack (column 0 setup, 4 hold) and its total at `value`, its failing count 1
+    and the verdict 'not met': the shape of a real miss (compare TIMING_MISSED's pulse-width row)."""
+    lines = text.splitlines(keepends=True)
+    row = next(i for i, line in enumerate(lines) if line.startswith("      0.672"))
+    cells = lines[row].split()
+    cells[column], cells[column + 1], cells[column + 2] = value, value, "1"
+    lines[row] = "      " + "  ".join(cells) + "\n"
+    return "".join(lines).replace("All user specified timing constraints are met.", "Timing constraints are not met.")
+
+
+@pytest.mark.parametrize("column, word", [(0, "WNS"), (4, "WHS")], ids=["setup", "hold"])
+def test_a_build_that_missed_setup_or_hold_is_refused(build, column, word):
+    text = _missed(TIMING_MET, column, "-0.105")
+    (build / "acorn-cle-215+" / "gateware" / "sqrl_acorn_timing.rpt").write_text(text)
+    with pytest.raises(pr.ReleaseError, match=rf"acorn-cle-215\+: misses timing: {word} -0\.105 ns"):
+        _collect(build)

@@ -345,6 +345,11 @@ def main():
     builder.build(**parser.toolchain_argdict, run=args.build)
     if args.build and args.toolchain == "vivado":
         check_build(builder.gateware_dir, soc.platform.name)
+        # Imported here: only a Vivado build reads its timing, so the driver generation (prepare_driver.py, no
+        # --build) never loads it and it is no input of the driver packages' version (test_acorn_driver_inputs).
+        from designs._shared.vivado_timing import check_timing
+
+        check_timing(builder.gateware_dir, soc.platform.name)  # negative slack fails the build (#507)
 
     if args.driver:
         generate_litepcie_software(soc, os.path.join(builder.output_dir, "driver"))
