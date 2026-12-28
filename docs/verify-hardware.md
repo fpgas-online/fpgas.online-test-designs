@@ -18,11 +18,13 @@ verify_hardware.py
                                        └── "RESULT: PASS" or "RESULT: FAIL"
 ```
 
+`<home>` is the login user's home on the RPi host (`remote_home()`): `/root` for a root login, `/home/<user>` otherwise.
+
 ## Network Topology
 
 There are two types of SSH connections:
 
-**Gateway hosts**: RPis on a private 10.21.0.0/16 network behind a site
+**Gateway hosts**: RPis on a private network (`<the site's private range>`) behind a site
 gateway (`GATEWAYS`). Every command is one OpenSSH hop through the gateway
 with `ProxyJump`, so there is no nested quoting:
 
@@ -34,7 +36,7 @@ local ──ssh -o ProxyJump=pi@tweed.welland.mithis.com──> <user>@<a Pi's a
   and `ssh-keyscan`, an sshd `ForceCommand` wrapper, no sudo), managed by
   fpgas.online-infra `roles/jump`. It only provides the TCP forward; the
   Pi authenticates your own key.
-  `tweed.welland.mithis.com` resolves to `10.21.0.1` over WireGuard and to
+  `tweed.welland.mithis.com` resolves to `<the gateway's WireGuard address>` over WireGuard and to
   tweed's public IPv6.
 - Each host entry names its **login user** (`user`, default `root`). The
   Welland Acorn Pi 5s only allow `pi` (pubkey) with passwordless sudo, so
@@ -43,10 +45,9 @@ local ──ssh -o ProxyJump=pi@tweed.welland.mithis.com──> <user>@<a Pi's a
 - Remote paths are absolute in the login user's home (`remote_home()`):
   `/home/pi/pin-id_acorn.bit`, not `~/...`, because under sudo `~` would
   resolve to `/root`.
-- Only the six Welland Acorn hosts (`welland-sw2-p29` … `p48`, i.e.
-  `10.21.2.<port>` under the [VLAN-per-port scheme](hardware/site-welland.md))
-  have current addresses. The Arty/NeTV2/Fomu/TT entries carry flat
-  `10.21.0.1NN` addresses that Welland does not use
+- Each host has an address on its site's Pi network. Only the six Welland Acorn hosts
+  are listed with current ones; the Arty, NeTV2, Fomu and TT entries carry old
+  addresses that Welland no longer uses
   ([fpgas.online-test-designs issue 17: verify_hardware.py still uses the old Welland host names and
   addresses](https://github.com/fpgas-online/fpgas.online-test-designs/issues/17)).
 
