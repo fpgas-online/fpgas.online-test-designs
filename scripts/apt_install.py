@@ -2,6 +2,7 @@
 """Install apt packages; an update failure that is only a source we install nothing from does not fail the job (#479).
 
     python3 scripts/apt_install.py PACKAGE...
+    python3 scripts/apt_install.py --from-archives DIR PACKAGE...
 
 Every package our build jobs install comes from Ubuntu's archive, but `apt-get update` refreshes every source the
 runner image ships, and fails if any one of them fails: on 25 Dec 2026 the image's Microsoft source was unreachable
@@ -22,6 +23,11 @@ It then prints a ::warning naming the sources that failed. Anything else (anothe
 attribute, an archive release not refreshed) fails the step as a plain `apt-get update` did, with apt's output kept.
 It never chooses which sources apt reads, so a runner image whose layout it does not know behaves as before.
 Standard library only; it runs apt through sudo unless it is root.
+
+With `--from-archives DIR` (CI's install-toolchains action, issue #453) it runs no `apt-get update`, because
+scripts/apt_deb_cache.py has run it (through update() here) earlier in the same step and has checked every .deb in
+DIR against the signed index; it then installs from DIR with `--no-download`, so a file missing from DIR fails the
+install instead of being fetched from a mirror.
 """
 
 import os
@@ -115,11 +121,13 @@ def excuse(output, targets, mirrors):
     return True, failed, ""
 
 
-def main(packages):
-    if not packages:
-        sys.exit("usage: apt_install.py PACKAGE...")
-    sudo = [] if os.geteuid() == 0 else ["sudo"]
-    update = subprocess.run([*sudo, "apt-get", "update"], capture_output=True, text=True)
+def sudo():
+    return [] if os.geteuid() == 0 else ["sudo"]
+
+
+def update():
+    """`apt-get update`, with its output printed; a failure stops the script unless excuse() excuses it (#479)."""
+    update = subprocess.run([*sudo(), "apt-get", "update"], capture_output=True, text=True)
     output = update.stdout + update.stderr
     print(output, end="", flush=True)
     if update.returncode != 0:
@@ -137,7 +145,36 @@ def main(packages):
             f"apt-get update failed only on {', '.join(failed)}; Ubuntu's archive was refreshed, so installing",
             flush=True,
         )
-    subprocess.run([*sudo, "apt-get", "install", "-y", *packages], check=True)
+
+
+def archive_options(archives):
+    """apt's options for keeping its .deb files in archives (a directory of the runner user's) and leaving them there
+    after an install, whatever the image's apt configuration says (issue #453)."""
+    return ["-o", f"Dir::Cache::archives={archives}", "-o", "APT::Keep-Downloaded-Packages=true"]
+
+
+def install(packages, archives=None):
+    """`apt-get install -y`; with archives, only from the .deb files in that directory (`--no-download`)."""
+    if archives is None:
+        subprocess.run([*sudo(), "apt-get", "install", "-y", *packages], check=True)
+    else:
+        subprocess.run(
+            [*sudo(), "apt-get", *archive_options(archives), "install", "-y", "--no-download", *packages], check=True
+        )
+
+
+def main(argv):
+    archives = None
+    if argv[:1] == ["--from-archives"]:
+        if len(argv) < 2:
+            sys.exit("usage: apt_install.py [--from-archives DIR] PACKAGE...")
+        archives, argv = argv[1], argv[2:]
+    packages = argv
+    if not packages or any(p.startswith("-") for p in packages):
+        sys.exit("usage: apt_install.py [--from-archives DIR] PACKAGE...")
+    if archives is None:
+        update()
+    install(packages, archives)
 
 
 if __name__ == "__main__":

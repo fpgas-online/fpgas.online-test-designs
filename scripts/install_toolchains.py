@@ -2,6 +2,7 @@
 """Install the FPGA toolchains: the script CI's build jobs and `make install-toolchains` run.
 
     python3 scripts/install_toolchains.py KIND...
+    python3 scripts/install_toolchains.py --apt-archives DIR KIND...
 
 KIND is one or more of:
 
@@ -22,6 +23,11 @@ listed here. The snap is downloaded into a fresh directory in the current direct
 install. It needs Ubuntu's apt archive (or one with the same package names), snapd, and sudo unless it is run
 as root. CI proves it on GitHub's ubuntu-latest image; no other system is tested.
 Standard library only, so it runs before uv or any Python environment exists.
+
+`--apt-archives DIR` is for CI's .github/actions/install-toolchains only (issue #453): the apt packages are installed
+from the .deb files in DIR, which scripts/apt_deb_cache.py has restored or downloaded and checked against the
+signed index in the same step, with no second `apt-get update` and nothing downloaded from a mirror
+(`apt_install.py --from-archives`). Without it, nothing changes: `make install-toolchains` uses no cache.
 """
 
 import http.client
@@ -101,10 +107,15 @@ def install_openxc7_snap():
 
 def main(argv=None):
     kinds = sys.argv[1:] if argv is None else argv
+    archives = []
+    if kinds[:1] == ["--apt-archives"]:
+        if len(kinds) < 2:
+            sys.exit("usage: install_toolchains.py [--apt-archives DIR] KIND...")
+        archives, kinds = ["--from-archives", kinds[1]], kinds[2:]
     unknown = [k for k in kinds if k not in KINDS]
     if not kinds or unknown:
         sys.exit(f"usage: install_toolchains.py KIND... (KIND: {', '.join(KINDS)}); got {' '.join(kinds) or 'none'}")
-    _run([sys.executable, str(REPO / "scripts" / "apt_install.py"), *apt_packages(kinds)])
+    _run([sys.executable, str(REPO / "scripts" / "apt_install.py"), *archives, *apt_packages(kinds)])
     if "openxc7" in kinds:
         install_openxc7_snap()
 
