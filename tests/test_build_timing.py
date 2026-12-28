@@ -97,11 +97,12 @@ NOT_BUILD_LINES = {
     "uv run --extra dev ruff check designs/ethernet-test/gateware/ designs/ethernet-test/host/": "runs ruff",
     "uv run --extra dev ruff check designs/pcie-enumeration/gateware/ designs/pcie-enumeration/host/": "runs ruff",
     "curl -LsSf https://astral.sh/uv/install.sh | sh": "installs uv",
-    'echo "uv_sync_retry.sh: uv sync succeeded, but writing its log failed (tee exit status ${codes[1]})" >&2': (
-        "a message of scripts/uv_sync_retry.sh that names itself"
+    "me=uv_sync_retry.sh # the name its messages begin with": (
+        "scripts/uv_sync_retry.sh names itself once, for its messages"
     ),
-    'echo "uv_sync_retry.sh: uv sync failed (exit status $status), and not on a stalled git fetch: not retrying'
-    ' (issue #465)" >&2': "a message of scripts/uv_sync_retry.sh that names itself",
+    """bash -c 'uv sync "$@" 2>&1 | tee "$0"; c=("${PIPESTATUS[@]}")""": (
+        "scripts/uv_sync_retry.sh runs uv sync in a process group of its own: no design is built"
+    ),
 }
 
 

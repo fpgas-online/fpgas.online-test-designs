@@ -51,6 +51,8 @@ jobs:
         timeout-minutes: 5
         env:
           GIT_HTTP_LOW_SPEED_TIME: "5"
+          # Two attempts and their time to end fit in this step's 5 minutes (tests/test_uv_sync_retry.py checks it).
+          UV_SYNC_ATTEMPT_SECONDS: "100"
         run: |
           set -euo pipefail
           server_log="$RUNNER_TEMP/server.log"
