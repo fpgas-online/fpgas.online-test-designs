@@ -59,29 +59,28 @@ tables.
 | eth-local  | 10.21.0.1/24 trunk to the switches (per-port VLAN sub-interfaces); the Pis' addresses are in 10.21.0.0/16 (fpgas.online-infra `roles/vlan_ports/templates/eth-local.network.j2`) |
 | Domain     | fpgas.welland.mithis.com                                                             |
 | NFS roots  | `/srv/nfs/rpi/bookworm/{boot,root}` (armhf + arm64 kernels, `overlayroot=tmpfs`)     |
-| SSH access | operators: `ssh tim@10.21.0.1` / `ssh carl@…` over WireGuard (infra `operators` role, passwordless sudo). Automation from ten64: `ssh -i ~/.ssh/fpgas.online-ansible -o IdentitiesOnly=yes -o IdentityAgent=none ansible@10.99.21.2`. Jump only: `pi@tweed.welland.mithis.com` (below) |
+| SSH access | operators: `ssh <user>@<host>` (infra `operators` role, passwordless sudo). Automation: `ssh -i <key path> -o IdentitiesOnly=yes -o IdentityAgent=none <user>@<host>`. Jump only: `<jump account>@<host>` (below). The accounts are in fpgas.online-infra `docs/access/tweed.md` and the commands for each starting point in its `docs/access/logging-in.md`; anything else, see the site's operator |
 
 Tweed does **not** host any FPGA boards directly. It serves as the network gateway and PXE boot server for the RPi fleet. The RPis are on the `eth-local` (10.21.0.0/16) network.
 
-**SSH to RPis**: the Pis are not routable from outside tweed (per-port VLANs;
-they do not even answer pings from ten64). Jump through tweed's restricted
-`pi` account with `ProxyJump`, then `pi@10.21.<switch>.<port>` (the shared Pi
-password is printed in the ssh banner and is public by design; your own key
-is what the Pi checks — the jump account only forwards):
+**SSH to RPis**: from upstream of tweed a Pi is reached only on its forwarded
+port; tweed's firewall drops the rest (fpgas.online-docs
+`docs/sites/welland-gateway.md`, "Reaching a Pi"). Jump through tweed's
+restricted jump account with `ProxyJump`, then `<user>@10.21.<switch>.<port>`.
+The shared Pi password is printed in the ssh banner and is public by design.
+The Pi checks your own key, and it also trusts the jump account's own key, so
+from inside the jump shell `ssh` to a Pi works without your key at the Pi
+(fpgas.online-infra `docs/access/tweed.md`):
 
 ```bash
-ssh -o ProxyJump=pi@tweed.welland.mithis.com pi@10.21.2.29
+ssh -o ProxyJump=<jump account>@<host> <user>@10.21.<switch>.<port>
 ```
 
-The jump account is `/bin/rbash` with a PATH of only `ssh` and `ssh-keyscan`,
-an sshd `ForceCommand` wrapper that refuses anything else, and no sudo. It is
-fpgas.online-infra `roles/jump`, applied to every gateway.
-Two DNS caveats (checked 2026-09-03): the name's SSHFP records do not match
-tweed's host keys, and one of its two AAAA records
-(`2404:e80:a137:9921::2`, the uplink /126) accepts TCP 22 but never answers,
-so an IPv6 client may hang; over WireGuard the `10.21.0.1` A record works.
+The jump account can run only `ssh` and `ssh-keyscan` and has no sudo. It is
+set up by fpgas.online-infra `roles/jump`; `docs/access/tweed.md` there
+describes it.
 
-**Public access** (for end users): `ssh pi@fpgas.mithis.com -p 13422` provides port-forwarded access to individual RPis. See [Getting Started](https://github.com/CarlFK/pici/wiki/Getting-Started).
+**Public access** (for end users): `ssh -p <public ssh port> <user>@<host>` provides port-forwarded access to individual RPis. tweed forwards one port to each Pi (fpgas.online-infra `docs/network.md`, the row "SSH port forwarded from outside"); which public address and port reach it is the upstream network's to set: see the site's operator. See [Getting Started](https://github.com/CarlFK/pici/wiki/Getting-Started).
 
 ## FPGA Board Inventory
 
@@ -212,10 +211,14 @@ Source: live probe 2026-09-03 (`lsusb`, `/dev/serial/by-id`, daemon `/health`).
 
 In addition to the NeTV2 boards on the tweed network above, there are two NeTV2 development hosts on a **separate network** accessible via different hostnames:
 
-| Host                              | IP (via DNS)    | RPi Model             | Board                  | Connections         | SSH                                                        |
-| --------------------------------- | --------------- | --------------------- | ---------------------- | ------------------- | ---------------------------------------------------------- |
-| rpi5-netv2.iot.welland.mithis.com | 10.1.90.210/211 | RPi 5 Model B Rev 1.0 | NeTV2 (bare developer) | GPIO + PCIe Gen2 x1 | `tim@rpi5-netv2.iot.welland.mithis.com` (via `wg-desktop`) |
-| rpi3-netv2.iot.welland.mithis.com | 10.1.90.212/213 | RPi 3                 | NeTV2 (stock packaged) | GPIO only           | `pi@rpi3-netv2.iot.welland.mithis.com` (via `wg-desktop`)  |
+| Host                              | FPGA ([netv2-pin-mapping.md](netv2-pin-mapping.md)) | Connections         | SSH               |
+| --------------------------------- | ------------------------------------------------- | ------------------- | ----------------- |
+| rpi5-netv2.iot.welland.mithis.com | XC7A100T-FGG484-2                                 | GPIO + PCIe Gen2 x1 | `<user>@<host>`   |
+| rpi3-netv2.iot.welland.mithis.com | XC7A35T-FGG484-2                                  | GPIO only           | `<user>@<host>`   |
+
+Their addresses and Pi model revisions are not recorded in this repository;
+[netv2.md](netv2.md#host-connections) describes one setup on each Pi model.
+How to reach these hosts: see the site's operator.
 
 ### PMOD HAT Hosts (separate network)
 
