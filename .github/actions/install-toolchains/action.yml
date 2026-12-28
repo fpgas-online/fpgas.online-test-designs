@@ -1,0 +1,61 @@
+# .github/actions/install-toolchains/action.yml
+#
+# CI's toolchain install (issue #453): scripts/install_toolchains.py KIND..., with its apt .deb files kept in
+# GitHub's Actions cache, so that a build job does not download them from an Ubuntu mirror on every run (slow mirrors
+# held installs until their time limits in Dec 2026: #449, #452, #453).
+#
+# - "Resolve" runs `apt-get update` once and lists the .deb files apt would download, with their size and sha256
+#   from the signed index; the cache key is made from that list (scripts/apt_deb_cache.py says how).
+# - "Restore" takes the entry with exactly that key, if there is one.
+# - "Check" checks every restored .deb against the index (a hit), or downloads them with apt and checks them (a
+#   miss). A file that does not match fails the step: there is no fallback download.
+# - "Save" runs only on a miss whose downloads all matched.
+# - "Install" installs from those files with `--no-download`, then the openXC7 snap as before (not cached).
+#
+# A workflow step runs it with `uses: ./.github/actions/install-toolchains` after actions/checkout, with its own name
+# and timeout-minutes. `make install-toolchains` does not use it. tests/test_install_toolchains.py and
+# tests/test_apt_deb_cache.py hold it to this.
+name: Install toolchains
+description: Install the FPGA toolchains with scripts/install_toolchains.py, its apt .deb files cached and checked
+
+inputs:
+  kinds:
+    description: The kinds to install, separated by spaces (openxc7, ice40, riscv)
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve the .deb files and the cache key
+      id: resolve
+      shell: bash
+      env:
+        KINDS: ${{ inputs.kinds }}
+      run: python3 "$GITHUB_WORKSPACE/scripts/apt_deb_cache.py" resolve "$RUNNER_TEMP/apt-debs" $KINDS
+
+    - name: Restore the .deb files
+      id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ runner.temp }}/apt-debs/*.deb
+        key: ${{ steps.resolve.outputs.key }}
+
+    - name: Check the .deb files against the signed index (download them on a miss)
+      id: check
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: python3 "$GITHUB_WORKSPACE/scripts/apt_deb_cache.py" check "$RUNNER_TEMP/apt-debs" "$CACHE_HIT"
+
+    - name: Save the checked .deb files
+      if: steps.check.outputs.save == 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: ${{ runner.temp }}/apt-debs/*.deb
+        key: ${{ steps.resolve.outputs.key }}
+
+    - name: Install the toolchains from the checked .deb files
+      shell: bash
+      env:
+        KINDS: ${{ inputs.kinds }}
+      run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" --apt-archives "$RUNNER_TEMP/apt-debs" $KINDS

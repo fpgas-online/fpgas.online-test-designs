@@ -20,6 +20,8 @@ on:
       - "scripts/uv_sync_retry.sh"
       - "scripts/apt_install.py"
       - "scripts/install_toolchains.py"
+      - "scripts/apt_deb_cache.py"
+      - ".github/actions/install-toolchains/**"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -56,7 +58,9 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         timeout-minutes: 45
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -91,7 +95,9 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         timeout-minutes: 45
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -126,7 +132,9 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         timeout-minutes: 45
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -161,7 +169,9 @@ jobs:
 
       - name: Install iCE40 toolchain and cross compiler
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" ice40 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: ice40 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -193,7 +203,9 @@ jobs:
 
       - name: Install iCE40 toolchain and cross compiler
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" ice40 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: ice40 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -239,7 +251,9 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         timeout-minutes: 45
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -274,7 +288,9 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         timeout-minutes: 45
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -309,7 +325,9 @@ jobs:
 
       - name: Install openXC7 toolchain and cross compiler
         timeout-minutes: 45
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7 riscv
 
       - name: Install uv
         timeout-minutes: 5

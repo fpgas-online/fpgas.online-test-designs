@@ -21,6 +21,8 @@ on:
       - "scripts/uv_sync_retry.sh"
       - "scripts/apt_install.py"
       - "scripts/install_toolchains.py"
+      - "scripts/apt_deb_cache.py"
+      - ".github/actions/install-toolchains/**"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -48,7 +50,9 @@ jobs:
 
       - name: Install openXC7 toolchain
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7
 
       - name: Install uv
         timeout-minutes: 5
@@ -82,7 +86,9 @@ jobs:
 
       - name: Install openXC7 toolchain
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7
 
       - name: Install uv
         timeout-minutes: 5
@@ -116,7 +122,9 @@ jobs:
 
       - name: Install openXC7 toolchain
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7
 
       - name: Install uv
         timeout-minutes: 5
@@ -150,7 +158,9 @@ jobs:
 
       - name: Install openXC7 toolchain
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7
 
       - name: Install uv
         timeout-minutes: 5
@@ -184,7 +194,9 @@ jobs:
 
       - name: Install iCE40 toolchain
         timeout-minutes: 15
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" ice40
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: ice40
 
       - name: Install uv
         timeout-minutes: 5
@@ -216,7 +228,9 @@ jobs:
 
       - name: Install iCE40 toolchain
         timeout-minutes: 15
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" ice40
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: ice40
 
       - name: Install uv
         timeout-minutes: 5
@@ -255,7 +269,9 @@ jobs:
 
       - name: Install openXC7 toolchain
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7
 
       - name: Install uv
         timeout-minutes: 5
@@ -289,7 +305,9 @@ jobs:
 
       - name: Install openXC7 toolchain
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7
 
       - name: Install uv
         timeout-minutes: 5

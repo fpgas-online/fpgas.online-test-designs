@@ -18,7 +18,16 @@ import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 WORKFLOWS = REPO / ".github" / "workflows"
+ACTION = "./.github/actions/install-toolchains"
+ACTION_FILE = REPO / ".github" / "actions" / "install-toolchains" / "action.yml"
 INSTALL = 'python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py"'
+# What a workflow that runs the action must rebuild on: the action and every script it runs (#453).
+ACTION_SOURCES = {
+    ".github/actions/install-toolchains/**",
+    "scripts/install_toolchains.py",
+    "scripts/apt_install.py",
+    "scripts/apt_deb_cache.py",
+}
 
 
 def _load(name):
@@ -57,35 +66,64 @@ def _make_recipe(target):
 # CI's install steps
 
 
+def _action_steps():
+    return yaml.safe_load(ACTION_FILE.read_text())["runs"]["steps"]
+
+
 def test_every_toolchain_install_in_ci_is_the_one_script():
-    """No job installs yosys, nextpnr, icestorm or the snap by itself: a step that names any of them runs the script
-    with the kinds its name gives. pcie-enumeration-build.yml's container jobs are the exception: their toolchain is
-    the pinned regymm/openxc7 image (#487)."""
+    """No job installs yosys, nextpnr, icestorm or the snap by itself: a step that names any of them is the
+    install-toolchains action, with the kinds its name gives, after actions/checkout (a local action is read from the
+    checkout), and the action runs the script with those kinds. pcie-enumeration-build.yml's container jobs are the
+    exception: their toolchain is the pinned regymm/openxc7 image (#487)."""
     found, offenders = 0, []
+    pattern = r"\bsnap\b|openxc7_|nextpnr-ice40|fpga-icestorm|apt_install\.py\"? yosys"
     for name, workflow in _workflows().items():
         for job_id, job in workflow["jobs"].items():
+            checked_out = False
             for step in job.get("steps", []):
                 run = step.get("run", "")
                 title = step.get("name", "")
-                if re.search(r"\bsnap\b|openxc7_|nextpnr-ice40|fpga-icestorm|apt_install\.py\"? yosys", run):
+                if re.search(pattern, run):
                     offenders.append(f"{name} {job_id}: {title}")
+                if str(step.get("uses", "")).startswith("actions/checkout"):
+                    checked_out = True
+                if step.get("uses") == ACTION and not title.startswith(("Install openXC7", "Install iCE40")):
+                    offenders.append(f"{name} {job_id}: {title}: the action under another name")
                 if not title.startswith(("Install openXC7", "Install iCE40")):
                     continue
                 kinds = ["openxc7" if "openXC7" in title else "ice40"] + (
                     ["riscv"] if "cross compiler" in title else []
                 )
                 found += 1
-                if run.strip() != f"{INSTALL} {' '.join(kinds)}":
-                    offenders.append(f"{name} {job_id}: {title}: {run.strip()}")
+                expected = {"name": title, "timeout-minutes": step.get("timeout-minutes"), "uses": ACTION}
+                expected["with"] = {"kinds": " ".join(kinds)}
+                if step != expected or not isinstance(step["timeout-minutes"], int) or not checked_out:
+                    offenders.append(f"{name} {job_id}: {title}: {step} (after checkout: {checked_out})")
     assert offenders == []
     assert found >= 40  # 43 on 27 Dec 2026: a step renamed out of the check is not a pass
+    # The action's own steps install nothing by name either, and its last step is the script with the input's kinds.
+    steps = _action_steps()
+    assert not [s for s in steps if re.search(pattern, s.get("run", ""))]
+    install_step = steps[-1]
+    assert install_step["run"] == f'{INSTALL} --apt-archives "$RUNNER_TEMP/apt-debs" $KINDS'
+    assert install_step["env"] == {"KINDS": "${{ inputs.kinds }}"}
+    assert [s for s in steps if "install_toolchains.py" in s.get("run", "")] == [install_step]
 
 
 def test_every_workflow_that_runs_the_script_rebuilds_when_it_changes():
+    """A workflow that runs the action rebuilds when the action or a script it runs changes; none runs the script
+    itself, outside the action."""
+    users = 0
     for name, workflow in _workflows().items():
-        runs = [s.get("run", "") for j in workflow["jobs"].values() for s in j.get("steps", [])]
-        if any("scripts/install_toolchains.py" in r for r in runs):
-            assert "scripts/install_toolchains.py" in workflow[True]["pull_request"]["paths"], name
+        steps = [s for j in workflow["jobs"].values() for s in j.get("steps", [])]
+        assert not any("scripts/install_toolchains.py" in s.get("run", "") for s in steps), name
+        if any(s.get("uses") == ACTION for s in steps):
+            users += 1
+            assert set(workflow[True]["pull_request"]["paths"]) >= ACTION_SOURCES, name
+    assert users >= 9  # 9 on 29 Dec 2026: a workflow moved off the action is not a pass
+    # The action runs these two; they run (install_toolchains.py) or import (apt_deb_cache.py) apt_install.py.
+    runs = " ".join(s.get("run", "") for s in _action_steps())
+    assert '"$GITHUB_WORKSPACE/scripts/apt_deb_cache.py"' in runs and INSTALL in runs
 
 
 def test_the_script_installs_what_ci_installed_before():
