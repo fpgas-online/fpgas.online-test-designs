@@ -276,8 +276,8 @@ def page():
         "",
         "## Check ran",
         "",
-        "When the boot check of the boot the Pi is running reported its result (its `fpga-verified` event). A Pi "
-        "checks again at its next boot; until then this time does not change.",
+        "When the Pi last reported a result (its `fpga-verified` event): the boot check at boot, and every run that "
+        "publishes, a whole run by hand included (a run with `--test` or `--no-publish` does not publish).",
         "",
     ]
     for check in order:
