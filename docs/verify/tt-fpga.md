@@ -89,8 +89,8 @@ chosen.
   only, so a board showing `2e8a:000f` cannot be asked.
 * A board that says `asic` is still a `tt-asic` when it named no demo board or microcontroller (an FPGA board
   that named neither is an `error`); a chip board that named no microcontroller then fails the `sdk` test.
-* `variant` in the report, in `fpga-board-identified` and in `fpga-verified` is the decided one; it is absent
-  when the board did not say.
+* `variant` in the report, in `fpga-board-identified` and in `fpga-verified` is the decided one. When the board
+  did not say, it is `null` in the report, absent from `fpga-board-identified`, and `-` in `fpga-verified`'s `board0`.
 
 ## The DIP switches
 
@@ -310,8 +310,7 @@ How it tests:
   Pi root uses that UART on a chip board's Pi: the Pi's own console is not on it. From the Pi's start until this test the two do drive the same wire.
 * **Afterwards the board is put back from its memory**, with no reset: the SDK's mode, the project it had
   enabled (enabled again and reset; none, if none was), and its project clock, as the command server read them before the test.
-  The SDK's own one-line description of the board (`<DemoBoard in ASIC_RP_CONTROL, auto-clocking @ 10 tt07
-  project 'tt_um_factory_test (1) @ '>`) must then read as it did; the `RESTORE:` line shows it. When it does
+  The SDK's own one-line description of the board must then read as it did; the `RESTORE:` line shows it. When it does
   not, or the test stopped part way, the test is an `error` and starts the board's SDK again by a soft reset
   (`tt_sdk_start.py`), so the board is never left in the command server; the `FALLBACK:` line says so. The
   board's own `main.py` rewrites its `boot.log` when it starts: on the good path that happens once per boot
@@ -359,8 +358,8 @@ heap" on an RP2040 and an RP2350 alike. The boot report keeps the lines just bef
   its largest drop of free heap, 17424 bytes, plus headroom. The same floor is used on an RP2350, where the drop has
   not been measured ([fpgas.online-test-designs issue 383: the RP2350 parts of the tt-asic wiring test have not been
   measured](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)).
-* A board on another shuttle may need more: its shuttle file is bigger (TT06's is about twice TT07's), so its SDK
-  leaves less heap. Such a board fails loudly (`RP2 heap too low`).
+* The floor was measured on one TT07 board (RP2040, SDK 2.0.4); a board on another shuttle or SDK release may
+  leave less heap. Such a board fails loudly (`RP2 heap too low`).
 * A short between neighbouring wires is named by the two HAT pins that read as one. For `uio[6:7]`, which are driven
   together, the line names the pair of pins, not which of the two.
 

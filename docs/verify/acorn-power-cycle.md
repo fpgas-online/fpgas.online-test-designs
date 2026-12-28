@@ -8,7 +8,7 @@ Every fpgas-verify page is listed in [fpgas-verify](../verify.md).
 
 A board is to be tested as its flash configures it. If the FPGA kept its configuration while its Pi restarted
 (the card fed from somewhere else, a restart that does not reach the card), it still holds whatever was in it
-before, a visitor's design included. With `power-cycle-check = on` the board fails in that case:
+before. With `power-cycle-check = on` the board fails in that case:
 
 ```text
 power-cycle fail: the FPGA has not restarted since an earlier boot's check (scratch is 0x…, neither its
@@ -25,7 +25,9 @@ ends by leaving a marker there, 32 bits of a hash of the kernel's boot id. At th
 | this boot's marker | the check already ran in this boot (an operator running it again) | pass |
 | anything else | the card kept its configuration across the Pi's restart, or something else wrote the register | fail |
 
-A board that fails is left as it was found, so it fails again until the card restarts. A power cycle restarts it, and the site operator does that.
+A board that fails is left as it was found, so it fails again until the card restarts; a power cycle restarts it.
+We have no record of an Acorn's Pi being power-cycled to clear this failure. On the fleet, ask the site operator to
+power-cycle the Pi; on your own host, power the card off and on.
 `--test scratch` on its own leaves no marker; `--test power-cycle`, when it passes, does leave it. The report says when the check was on: `"power_cycle_check": {"on": true, "configured_by":
 "/etc/fpgas-verify/…ini"}`.
 
