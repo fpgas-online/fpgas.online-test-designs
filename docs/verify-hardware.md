@@ -18,6 +18,8 @@ verify_hardware.py
                                        └── "RESULT: PASS" or "RESULT: FAIL"
 ```
 
+`<home>` is the login user's home on the RPi host (`remote_home()`): `/root` for a root login, `/home/<user>` otherwise.
+
 ## Network Topology
 
 There are two types of SSH connections:

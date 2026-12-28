@@ -137,7 +137,7 @@ HAT ports in its comment). Four of them follow from the design and the cabling a
 | 5 | GPIO 8 | JA1 | GPIO 7 | JB1 | Yes |
 
 Why the two unexplained pairs read as they did is not known: the record does not say how the Artys were cabled then
-([fpgas.online-test-designs issue 20: the Arty A7 PMOD loopback verifies only 4 of 8 lanes](https://github.com/fpgas-online/fpgas.online-test-designs/issues/20),
+([fpgas.online-test-designs issue 20: which of the Arty's PMOD loopback lanes are verified, and the swapped cable](https://github.com/fpgas-online/fpgas.online-test-designs/issues/20),
 its comment of 12 Dec 2026; the config's disagreement with its own comment is in
 [fpgas.online-test-designs issue 265: docs/hardware and the pmod scripts: seven places where the repository disagrees with itself](https://github.com/fpgas-online/fpgas.online-test-designs/issues/265)).
 
