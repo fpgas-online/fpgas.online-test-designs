@@ -32,13 +32,14 @@ physically connected.
 
 This repository's build workflows give each board its own job, with no matrix: for example,
 `.github/workflows/build-uart-test.yml` has the jobs `build-arty:`, `build-netv2-a7-35:`, `build-fomu:` and
-others. Only `.github/workflows/reproducible-build.yml`, which builds designs three times to compare them, uses a
-matrix, with `fail-fast: false` (lines 62-63). The excerpts below are quoted exactly from
+others. No `Build:` workflow uses a matrix. `.github/workflows/reproducible-build.yml`, which builds designs three
+times to compare them, does, with `fail-fast: false` (lines 62-63). The excerpts below are quoted exactly from
 `.github/workflows/build-uart-test.yml`, whose name is `"Build: UART Test"` (line 2); every build workflow's name begins
 with `Build:`.
 
-The triggers and concurrency group (lines 4-30). The org shares 20 concurrent jobs, so a new push to a pull request
-cancels its stale run; a push to a pull request branch is built once, by `pull_request`, not twice:
+The triggers and concurrency group (lines 4-30). A new push to a pull request
+cancels its stale run (this page gives the reason as the organisation's 20 concurrent jobs, a GitHub plan limit
+that no file of ours records); a push to a pull request branch is built once, by `pull_request`, not twice:
 
 ```yaml
 on:
@@ -230,8 +231,10 @@ sudo apt-get install -y openfpgaloader
 
 For this repository's boards that package is not always enough: on bookworm it cannot read the device DNA, the TT
 FPGA board needs the `tt_fpga` board and a NeTV2 on a Raspberry Pi 5 needs the `rp1pio` cable, which only
-fpgas.online's build has. Add the fpgas.online-fpga-tools repository first, as
-[installing fpgas-verify](../verify/installing.md) (step 2) says.
+fpgas.online's build has. That build is a separate package, `openfpgaloader-fpgasonline`, and the command above
+installs Debian's build even with the fpgas.online-fpga-tools repository added. Add the repository as
+[installing fpgas-verify](../verify/installing.md) (step 2) says, then install that package:
+`sudo apt install openfpgaloader-fpgasonline` (the command installing.md gives).
 
 Or build from source: <https://github.com/trabucayre/openFPGALoader>
 
