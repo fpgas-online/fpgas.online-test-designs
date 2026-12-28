@@ -11,7 +11,7 @@ This checklist does NOT cover adding a new device type — that requires new gat
 **PS1 (val2)** — `/etc/dnsmasq.d/pibs.conf`: add a `dhcp-host` entry for the new RPi's MAC address with hostname, IP, and a comment describing the board type.
 
 **Welland (tweed)** — nothing to add for the network: every switch port is its own VLAN and the Pi plugged into switch `s` port `p` becomes `pi-sw<s>-p<p>` at `10.21.s.p` automatically. Instead:
-- Plug the board into the right port (S3300 port N = Tiny Tapeout N for ports 1–10; TT FPGA boards and Acorns on the ports the site's [network topology](site-welland.md#network-topology) lists for them).
+- Plug the board in. A Tiny Tapeout board can go into any port: fpgas.online-infra's catalogue says "plug it in anywhere" and "Never add a switch or a port here" (`ansible/inventory/host_vars/fpgas.online.yml`, at infra bccf837). The site's [network topology](site-welland.md#network-topology) gives the ports for the other boards.
 - For a Tiny Tapeout board, a row in the `tt_boards` catalogue in fpgas.online-infra `ansible/inventory/host_vars/fpgas.online.yml` is optional: there, "A board that is in no row is shown all the same", and a row only gives the board a page address, a title and a description. To give it one, add `usb_serial: "<serial>"` (quoted) to its row, as that file's comment says. Then deploy the web tier:
   - `ansible/web.yml --tags ttsite`, the command this step gave, does nothing: "The playbooks carry no tags, so a run with `--tags` runs none of the roles." (fpgas.online-infra `docs/gateway/deploy.md`, section 3, at infra bccf837).
   - That page, and infra's `README.md`, give the web tier deploy as `uv run ansible-playbook ansible/web.yml --limit fpgas.online`.
@@ -23,7 +23,7 @@ This checklist does NOT cover adding a new device type — that requires new gat
 **File**: `docs/hardware/site-welland.md` or `docs/hardware/site-ps1.md`
 
 - Add the new host to its board type's section (Arty, NeTV2, Fomu, TT FPGA, Acorn/LiteFury, etc.): to its table where the section has one (the Arty and Fomu sections of `site-welland.md` are prose)
-- Include what the page holds and nothing else records: the Pi's MAC and revision code, and the FPGA's serial or DNA, in the columns the section's table has. Status is not kept there: whether a board passes is in the [current verify results](../verify/current-results.md#current-results)
+- Include what the section's table has columns for (for example the Pi's MAC and revision code, and the FPGA's serial or DNA). Status is not kept there: whether a board passes is in the [current verify results](../verify/current-results.md#current-results)
 
 ### 3. Hardware README deployment counts
 
