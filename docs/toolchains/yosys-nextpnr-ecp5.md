@@ -58,8 +58,8 @@ Verilog / SystemVerilog
 ### Component Sources
 
 - **Yosys** -- RTL synthesis frontend. Source: <https://github.com/YosysHQ/yosys>
-- **nextpnr** -- Place-and-route engine (build with `--ecp5` flag for ECP5
-  support). Source: <https://github.com/YosysHQ/nextpnr>
+- **nextpnr** -- Place-and-route engine (configure with `-DARCH=ecp5` for ECP5
+  support, as in step 3 below). Source: <https://github.com/YosysHQ/nextpnr>
 - **Project Trellis** -- Reverse-engineered ECP5 device database and the `ecppack`
   bitstream packing utility. Source: <https://github.com/YosysHQ/prjtrellis>
 

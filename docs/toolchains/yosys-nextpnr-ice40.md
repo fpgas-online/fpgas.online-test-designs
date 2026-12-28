@@ -21,10 +21,12 @@ The iCE40UP5K is a popular choice for small open source designs. Key resources:
 
 - **5280 logic cells** (4-input LUTs)
 - **1 Mbit single-port RAM** (SPRAM) -- 4 blocks of 256 Kbit
-- **120 Kbit dual-port RAM** (DPRAM / EBR) -- 30 blocks of 4 Kbit
+- **120 Kbit dual-port RAM** (DPRAM / EBR) -- 30 blocks of 4 Kbit (our
+  [Fomu EVT page](../hardware/fomu-evt.md) gives 15 blocks of 8 Kbit: the two
+  pages disagree, and Lattice's datasheet decides which is right)
 - **8 DSP blocks** (SB_MAC16 multiply-accumulate units)
 - **1 PLL**, **2 SPI**, **2 I2C** hard IP blocks
-- **RGB LED driver** and **10-bit ADC**
+- **RGB LED driver**
 - Packages: QFN-48, WLCSP
 
 ## Synthesis Flow
@@ -58,8 +60,8 @@ Verilog / SystemVerilog
 ### Component Sources
 
 - **Yosys** -- RTL synthesis frontend. Source: <https://github.com/YosysHQ/yosys>
-- **nextpnr** -- Place-and-route engine (build with `--ice40` flag for iCE40
-  support). Source: <https://github.com/YosysHQ/nextpnr>
+- **nextpnr** -- Place-and-route engine (configure with `-DARCH=ice40` for iCE40
+  support, as in step 3 below). Source: <https://github.com/YosysHQ/nextpnr>
 - **Project IceStorm** -- Reverse-engineered iCE40 chip database, plus `icepack`,
   `iceunpack`, `iceprog`, and related utilities.
   Source: <https://github.com/YosysHQ/icestorm>
@@ -111,8 +113,14 @@ The Yosys + nextpnr-ice40 toolchain is the **default toolchain** for iCE40-based
 LiteX board targets. No special flags are needed:
 
 ```bash
-python3 -m litex_boards.targets.fomu --build
+python3 -m litex_boards.targets.kosagi_fomu --build
 ```
+
+`kosagi_fomu` is the target module our [Fomu EVT page](../hardware/fomu-evt.md)
+names (its "LiteX Integration" table); no test of ours runs this command. This
+repository builds the Fomu with its own script, as CI's Fomu job does:
+`GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_fomu.py --build`
+(see [designs/README.md](../../designs/README.md#building)).
 
 Source: <https://github.com/litex-hub/litex-boards>
 
@@ -135,8 +143,14 @@ The Fomu board exposes a USB DFU bootloader, allowing programming without any
 external adapter:
 
 ```bash
-dfu-util -D bitstream.bin
+dfu-util -D design.dfu
 ```
+
+The file is a `.dfu`, as on our [Fomu EVT page](../hardware/fomu-evt.md)
+("Programming"); no file of this repository makes one, and no test of ours runs
+`dfu-util`. This repository loads the build's `.bin` (for the UART test,
+`kosagi_fomu_evt.bin`) over the same DFU bootloader with
+`openFPGALoader -b fomu <bitstream>` (`verify/src/fpgas_online_verify/boards/fomu.py`).
 
 Source: <https://dfu-util.sourceforge.net/>
 

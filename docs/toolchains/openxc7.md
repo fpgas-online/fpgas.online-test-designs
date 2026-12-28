@@ -68,9 +68,10 @@ Verilog / SystemVerilog
 
 ## Installation
 
-This repository's builds do not use the methods below: `make install-toolchains` installs the openXC7 snap,
-version 0.8.2, with `scripts/install_toolchains.py`, the script CI's snap builds run (see
-[designs/README.md](../../designs/README.md#building)).
+This repository's builds do not use the toolchain installer or the container image below: `make install-toolchains`
+installs the openXC7 snap, version 0.8.2, with `scripts/install_toolchains.py`, the script CI's snap builds run (see
+[designs/README.md](../../designs/README.md#building)). The one exception, `make build-pcie-enumeration`, builds in
+a Docker container of another image, `regymm/openxc7` (the root `Makefile`, `PCIE_IMAGE`).
 
 ### From Source (toolchain-installer)
 
@@ -121,6 +122,12 @@ When building LiteX SoC targets for Xilinx 7-Series boards, pass the
 python3 -m litex_boards.targets.digilent_arty --toolchain yosys+nextpnr --build
 ```
 
+This is not how this repository builds, and it sets no `CHIPDB`: unless your environment sets it, LiteX stops
+before place and route ([designs/README.md](../../designs/README.md#building)). This repository runs its own design scripts,
+which set `CHIPDB` through `designs/_shared/platform_fixups.py`, for example
+`designs/uart/gateware/uart_soc_arty.py ... --toolchain openxc7 --build` in the README's "Building" block, which
+the `Documented path` workflow runs as written.
+
 LiteX will invoke Yosys for synthesis, nextpnr-xilinx for place and route, and
 the FASM utilities for bitstream generation automatically.
 
@@ -139,6 +146,10 @@ python3 -m litex_boards.targets.digilent_arty \
     --toolchain yosys+nextpnr \
     --build
 ```
+
+As in the section above, this command needs `CHIPDB` set and is not this repository's build. The Arty A7-35T build
+this repository runs is in [designs/README.md](../../designs/README.md#building); it also passes
+`--no-ident-version`, which keeps the build's date and time out of the SoC identifier.
 
 The resulting bitstream will be located in the `build/digilent_arty/gateware/`
 directory.

@@ -34,7 +34,7 @@ The design transmits the FPGA package ball name (e.g. `G13`, `V14`, `K16`) rathe
 
 ### FPGA Gateware
 
-Two files in `designs/pmod-pin-id/gateware/`:
+Six files in `designs/pmod-pin-id/gateware/`: `pmod_pin_id.py`, and a `pmod_pin_id_<board>.py` for each of `acorn`, `arty`, `fomu`, `netv2` and `tt`:
 
 **`pmod_pin_id.py`** — The reusable `UARTTxIdentifier` Migen module. Each instance is a tiny state machine: a baud rate counter, a character index into the label string, and a 10-bit shift register (start + 8 data + stop). The pin idles high and continuously cycles through the label characters. Board-agnostic — works with any LiteX platform.
 
@@ -64,14 +64,14 @@ The pin names come directly from the platform definition — no hardcoding, no m
 **`designs/pmod-pin-id/host/identify_pmod_pins.py`** — Python script that runs on the RPi. For each GPIO pin:
 
 1. Configures the GPIO as input using `gpiod` (v1.6+ or v2.x).
-2. Waits for the line to go HIGH (idle state).
-3. Detects the HIGH-to-LOW transition (UART start bit).
-4. Samples 8 data bits at the centre of each bit period.
+2. Records every edge on the line, and when it came, for a fixed time (`capture_edges`).
+3. Decodes the recorded edges afterwards (`decode_edges`): it tries each of the first 12 falling edges as a UART start bit and keeps the attempt with the most clean frames.
+4. Reads 8 data bits at the centre of each bit period, from the edge times (`_decode_from`, `_level_at`).
 5. Repeats for multiple frames to build a label string.
 6. Validates the decoded label against expected format.
 7. Reports the mapping.
 
-The scanner tries 10 frames per GPIO and uses majority voting. Labels must match `^[A-Z][A-Za-z0-9]{1,3}$` (FPGA pin names like `G13`, `V14`) to be accepted as valid.
+The scanner records 0.25 s of edges per GPIO (`CAPTURE_SECONDS`: at least five repeats of the label; 1.3 s, `SHARED_CAPTURE_SECONDS`, on a GPIO two wires end on) and takes the most common valid line (`label_from_frames`; on a shared GPIO, every label heard at least three times, `labels_from_frames`). Labels must match `^(?:[A-Z][A-Za-z0-9]{1,3}|[1-9][0-9]?)$` (FPGA pin names like `G13`, `V14`, and the iCE40 package pin numbers the TT FPGA and Fomu designs send) to be accepted as valid.
 
 ## Usage
 
@@ -218,17 +218,17 @@ For high confidence, run two independent scans:
 
 If both scans agree (each GPIO maps to the expected FPGA pin for its connector position), the mapping is verified. Any disagreement points to a bug in the connector table, a cable swap, or a documentation error.
 
-This is how the Arty A7 mapping was verified in the fpgas.online infrastructure: 17 of 21 unique GPIOs decoded correctly in both scans, and the 4 that garbled in one scan were confirmed via the other.
+This is how the Arty A7 mapping was verified in the fpgas.online infrastructure: 17 of 21 unique GPIOs decoded correctly in both scans, and the 4 that garbled in one scan were confirmed via the other. These counts are not in the scan record, [arty-a7-pin-mapping.md](arty-a7-pin-mapping.md) ("PMOD Cable Routing"), which gives 21 of 24 unique GPIOs scanned on 2026-03-17.
 
 ## Limitations
 
-- **Shared GPIOs**: The PMOD HAT shares GPIO9/10/11 between ports JA and JB (SPI bus). When cables are connected to both Arty JA and JB, these GPIOs see bus contention and will read the stronger driver's signal (typically JB wins). Pins 2-4 of JA cannot be independently verified while JB is also connected.
+- **Shared GPIOs**: The PMOD HAT shares GPIO9/10/11 between ports JA and JB (SPI bus). When cables are connected to both Arty JA and JB, these GPIOs see bus contention and will read the stronger driver's signal. Which cable wins is not fixed. The readings the Arty's comment in `identify_pmod_pins.py` ("Left out: GPIO10/9/11") records were taken with different cabling: with Arty JA and JB on HAT JA and JB, one board read Arty JB's balls there (2026-03-17); with Arty JC on HAT JA (2026-09-29, issue #58), two boards read Arty JC's balls, and on two others GPIO10 read balls of no Pmod. Pins 2-4 of JA cannot be independently verified while JB is also connected.
 
 - **I2C EEPROM GPIOs**: GPIO0 and GPIO1 on the RPi are used for the HAT's I2C EEPROM and are not routed to any PMOD port. They will always show "no signal".
 
 - **Baud rate vs. label length**: Shorter labels (2-3 chars for FPGA names like `G13`) repeat faster than longer ones (4 chars like `JA01`), giving more decode attempts but slightly different timing characteristics. Both work reliably.
 
-- **32 simultaneous UART TX modules**: Uses minimal FPGA resources (a few hundred LUTs on Artix-7 for 32 instances) but the design cannot be combined with other gateware. It's a dedicated diagnostic bitstream, not a test overlay.
+- **32 simultaneous UART TX modules**: Uses minimal FPGA resources, but the design cannot be combined with other gateware. It's a dedicated diagnostic bitstream, not a test overlay.
 
 ## References
 
