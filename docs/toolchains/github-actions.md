@@ -16,80 +16,133 @@ The CI pipeline separates two concerns:
 
 1. **Build** (GitHub-hosted runners) -- Install toolchains, synthesize bitstreams,
    upload artifacts.
-2. **Test** (self-hosted RPi runners) -- Download artifacts, program FPGA boards,
-   run hardware tests.
+2. **Test** (outside GitHub Actions) -- Download artifacts, program FPGA boards,
+   run hardware tests. No workflow in `.github/workflows/` runs on a self-hosted runner: counted by value, their
+   `runs-on:` lines are `runs-on: ubuntu-latest` (69), `runs-on: ubuntu-24.04-arm` (2) and
+   `runs-on: ${{ matrix.runner }}` (2, in `acorn-litepcie.yml`, whose matrix gives `ubuntu-24.04-arm` or
+   `ubuntu-latest`), all GitHub-hosted. Boards are tested from the Raspberry Pi hosts they are attached to:
+   [`fpgas-verify`](../verify.md) runs on each Pi, and `verify_hardware.py` ([verify-hardware.md](../verify-hardware.md))
+   loads freshly built bitstreams from a workstation over SSH.
 
-This separation means the build step scales with GitHub's infrastructure, while
-hardware testing runs on dedicated self-hosted machines that have FPGA boards
+This separation means the build step runs on GitHub-hosted runners, while
+hardware testing runs on the Raspberry Pi hosts that have FPGA boards
 physically connected.
 
 ## Workflow Structure
 
-A typical workflow uses a **matrix build** with one job per board or FPGA family:
+This repository's build workflows give each board its own job, with no matrix: for example,
+`.github/workflows/build-uart-test.yml` has the jobs `build-arty:`, `build-netv2-a7-35:`, `build-fomu:` and
+others. Only `.github/workflows/reproducible-build.yml`, which builds designs three times to compare them, uses a
+matrix, with `fail-fast: false` (lines 62-63). The excerpts below are quoted exactly from
+`.github/workflows/build-uart-test.yml`, whose name is `"Build: UART Test"` (line 2); every build workflow's name begins
+with `Build:`.
+
+The triggers and concurrency group (lines 4-30). The org shares 20 concurrent jobs, so a new push to a pull request
+cancels its stale run; a push to a pull request branch is built once, by `pull_request`, not twice:
 
 ```yaml
-name: Build FPGA Bitstreams
-
 on:
   push:
-    branches: [main]   # a PR branch is built once, by pull_request, not twice
+    branches: [main]
+  # A pull request builds this design only when something it is built from changes: its own directory, the
+  # shared gateware, the Python environment, the diagnostic builds in tmp/, or this file. main always builds.
   pull_request:
+    paths:
+      - "designs/uart/**"
+      - "designs/_shared/**"
+      # designs/_shared/build_helpers.py checks it exists at import
+      - "scripts/fix_yosys_edif_libref.py"
+      - "tmp/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".python-version"
+      - ".github/workflows/build-uart-test.yml"
+      - "scripts/uv_sync_retry.sh"
+      - "scripts/apt_install.py"
+      - "scripts/install_toolchains.py"
+  workflow_dispatch:
 
-# The org shares 20 concurrent jobs: a new push to a PR cancels its stale run.
+# A new push to a pull request cancels that pull request's older, now stale, run.
+# Anything else (main, workflow_dispatch) is grouped by commit, so it never waits
+# behind or cancels another run: every merge builds, exactly as before.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
+```
 
-jobs:
-  build:
+One job, the Arty A7-35T build (lines 50-83):
+
+```yaml
+  build-arty:
+    name: "Arty A7-35T"
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - board: digilent_arty
-            toolchain: openxc7
-            family: xc7
-          - board: fomu_evt
-            toolchain: icestorm
-            family: ice40
-          - board: radiona_ulx3s
-            toolchain: trellis
-            family: ecp5
-
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install toolchain
-        run: |
-          case "${{ matrix.toolchain }}" in
-            openxc7)
-              # Install openXC7 from toolchain-installer
-              git clone https://github.com/openXC7/toolchain-installer.git
-              cd toolchain-installer && make
-              echo "/opt/openxc7/bin" >> $GITHUB_PATH
-              ;;
-            icestorm)
-              sudo apt-get update
-              sudo apt-get install -y yosys nextpnr-ice40 fpga-icestorm
-              ;;
-            trellis)
-              sudo apt-get update
-              sudo apt-get install -y yosys nextpnr-ecp5 prjtrellis
-              ;;
-          esac
+      - name: Install openXC7 toolchain and cross compiler
+        timeout-minutes: 45
+        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
 
-      - name: Build bitstream
-        run: |
-          python3 -m litex_boards.targets.${{ matrix.board }} \
-            --build \
-            ${{ matrix.family == 'xc7' && '--toolchain yosys+nextpnr' || '' }}
+      - name: Install uv
+        timeout-minutes: 5
+        uses: astral-sh/setup-uv@v4
 
-      - name: Upload bitstream artifact
+      - name: Install Python dependencies
+        timeout-minutes: 15
+        run: bash scripts/uv_sync_retry.sh --extra build
+
+      - name: Build Arty UART test bitstream
+        run: |
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty.py \
+            --no-ident-version \
+            --variant a7-35 \
+            --toolchain openxc7 \
+            --build
+
+      - name: Upload bitstream
         uses: actions/upload-artifact@v4
         with:
-          name: bitstream-${{ matrix.board }}
-          path: build/${{ matrix.board }}/gateware/*.bit
+          name: uart-test-arty
+          path: |
+            designs/uart/build/arty-a7-35-yosys-nextpnr/gateware/*.bit
+          if-no-files-found: error
+```
+
+The Fomu job (lines 155-185) installs the iCE40 toolchain instead, and uploads a `.bin`, not a `.bit`:
+
+```yaml
+  build-fomu:
+    name: "Fomu EVT"
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install iCE40 toolchain and cross compiler
+        timeout-minutes: 30
+        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" ice40 riscv
+
+      - name: Install uv
+        timeout-minutes: 5
+        uses: astral-sh/setup-uv@v4
+
+      - name: Install Python dependencies
+        timeout-minutes: 15
+        run: bash scripts/uv_sync_retry.sh --extra build
+
+      - name: Build Fomu UART test bitstream
+        run: |
+          GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_fomu.py \
+            --build
+
+      - name: Upload bitstream
+        uses: actions/upload-artifact@v4
+        with:
+          name: uart-test-fomu
+          path: |
+            designs/uart/build/fomu-evt-yosys-nextpnr/gateware/*.bin
+          if-no-files-found: error
 ```
 
 ## Toolchain Installation in CI
@@ -130,8 +183,9 @@ jobs:
 
 Source: <https://github.com/tiiuae/OpenXC7-LiteX>
 
-The Docker approach avoids lengthy compilation and provides a reproducible
-environment.
+The Docker approach avoids lengthy compilation. A `:latest` tag, as above, is unpinned, and this repository does not
+count that as reproducible: `.github/workflows/pcie-enumeration-build.yml` (lines 31-32) pins its image by digest,
+since "unpinned, `regymm/openxc7` was whatever `:latest` was that day".
 
 ### iCE40 (Lattice iCE40)
 
@@ -174,6 +228,11 @@ bitstreams to hardware in the test phase of the pipeline.
 sudo apt-get install -y openfpgaloader
 ```
 
+For this repository's boards that package is not always enough: on bookworm it cannot read the device DNA, the TT
+FPGA board needs the `tt_fpga` board and a NeTV2 on a Raspberry Pi 5 needs the `rp1pio` cable, which only
+fpgas.online's build has. Add the fpgas.online-fpga-tools repository first, as
+[installing fpgas-verify](../verify/installing.md) (step 2) says.
+
 Or build from source: <https://github.com/trabucayre/openFPGALoader>
 
 ### Usage
@@ -197,7 +256,11 @@ Docker containers with the openXC7 toolchain and LiteX pre-installed. This is
 useful for:
 
 - Reproducible CI builds without compiling the toolchain each run
-- Local development that matches the CI environment exactly
+- Local development in a container. It is not this repository's CI environment: CI's build jobs install the
+  openXC7 snap with `scripts/install_toolchains.py`, and the PCIe Enumeration build runs in the `regymm/openxc7`
+  image pinned by digest; no workflow uses the OpenXC7-LiteX image. To match CI locally, `make setup` runs CI's own
+  install commands (`mk/common.mk`, [designs/README.md](../../designs/README.md)), and
+  `make build-pcie-enumeration` builds in the same pinned image (`Makefile`).
 - Quick experimentation without installing tools on the host
 
 ```bash
