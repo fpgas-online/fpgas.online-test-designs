@@ -17,5 +17,9 @@ FPGA on TT boards.
 
 ## Usage
 
-These scripts are uploaded to the Raspberry Pi by `verify_hardware.py` before
-running tests. They are not called directly during development.
+Every script here but `tt_pmod_wrapper.py` is installed on the Raspberry Pi by
+the `fpgas-online-verify` package, which takes them from `SCRIPTS` in
+`verify/src/fpgas_online_verify/host_tests.py` (`packaging/debs/build_debs.py`).
+Of these, `verify_hardware.py` uploads only `tt_test_wrapper.py` before running
+tests. The docstrings of all but `fomu_header_id.py` give a usage line for
+running the script directly on the Pi.

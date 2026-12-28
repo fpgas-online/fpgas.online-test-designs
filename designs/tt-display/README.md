@@ -16,8 +16,8 @@ still](https://github.com/fpgas-online/fpgas.online-test-designs/issues/139)).
 | Pattern | one segment runs round the outer ring (a to f), an eighth of a second a step; the middle segment changes at each lap; the dot is lit for the first half of each second |
 
 It needs nothing from the demo board's microcontroller once it is loaded: no clock, no reset, no input.
-(Whether a reset of the microcontroller leaves the FPGA configured is the board's, and had not been tried when
-this was written.) It is replaced when the board's own SDK next starts (the SDK loads its default project then)
+(Whether a reset of the microcontroller leaves the FPGA configured is the board's; no file of ours records a
+try.) It is replaced when the board's own SDK next starts (the SDK loads its default project then)
 or when a visitor loads a design.
 
 ## Build

@@ -1,8 +1,11 @@
 # UART Echo Test
 
-LiteX SoC with a VexRiscv CPU and UART peripheral. The LiteX BIOS provides
-an interactive console over UART, and the host test verifies bidirectional
-serial communication by sending data and checking the echo.
+LiteX SoC with a VexRiscv CPU and UART peripheral. On the Arty A7, NeTV2 and
+Acorn the LiteX BIOS provides an interactive console over UART; on the Fomu and
+TT FPGA, whose block RAM cannot hold the BIOS, minimal custom firmware
+(`designs/_shared/ice40_firmware.py`) prints the identification and echoes every
+byte instead. The host test verifies bidirectional serial communication by
+sending data and checking the echo.
 
 ## Boards
 

@@ -65,6 +65,8 @@ For tests that do not use UART as the primary interface (e.g., PCIe enumeration)
 
 ¹ A design is built, but the Fomu EVT's PMOD pins reach no pin of the Pi's header it sits on ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
 
+"Yes" means a design is built for the board. Not every host test takes every board: `designs/pmod-loopback/host/test_pmod_loopback.py` has no Acorn, `designs/pmod-pin-id/host/identify_pmod_pins.py` has no NeTV2 or Fomu, and `designs/uart/host/test_uart.py` has no Acorn, whose UART the Acorn check tests over its P2 cable (`p2-uart`).
+
 Source: [Project README Test Matrix](../../README.md#test-matrix)
 
 ## Test Descriptions
@@ -101,7 +103,7 @@ See: [ddr-memory.md](ddr-memory.md)
 
 ### SPI Flash ID
 
-Verifies the FPGA can communicate with its SPI configuration flash by reading the JEDEC manufacturer/device ID and comparing against expected values. The most universal test — applicable to all boards with SPI flash.
+Verifies the FPGA can communicate with its SPI configuration flash by reading the JEDEC manufacturer/device ID: the firmware reports whether the ID is all zeros or all `0xFF`, and the host script compares the ID with the one it expects where it holds one (the Fomu EVT's). Its host script takes the Arty A7, NeTV2 and Fomu EVT.
 
 See: [spi-flash-id.md](spi-flash-id.md)
 

@@ -29,7 +29,8 @@ docker run --rm -v "$PWD":/w -w /w regymm/openxc7@sha256:35c910739e3a4b40850b85d
 root inside the container: it installs the cross compiler and uv there, writes `.venv/` and `build/` into the
 checkout, owned by root, and patches files of the image's toolchain (which `--rm` throws away). Run it in a clone
 kept for it, cloned with `--recurse-submodules` (the pcie_7x core is a submodule), not in the checkout you build
-other designs in: its `.venv/` replaces yours. The bitstream is in
+other designs in: its `deps` stage runs `scripts/uv_sync_retry.sh --extra build` in the checkout, as root, on
+the `.venv/` there. The bitstream is in
 `designs/pcie-enumeration/build/<board>-<variant>-yosys-nextpnr/gateware/` (`cle-215p` for `cle-215+`).
 
 Each variant is placed with the nextpnr seed in its script's `NEXTPNR_SEEDS` table (1 for all of them). An openXC7
@@ -39,6 +40,11 @@ comment beside it. No build changes a seed by itself.
 
 ## Testing
 
+Load this test into SRAM only, never into flash on Acorn boards. No file of ours states this rule for this test;
+what we hold is that a JTAG load into SRAM is lost on power cycle, and that the golden bitstream at flash address
+0x0 cannot be replaced without PCIe, except by a JTAG flash write proven only on a CLE-101
+([docs/hardware/acorn-pcie-programming.md](../../docs/hardware/acorn-pcie-programming.md)).
+
 After programming the FPGA (SRAM only, never flash on Acorn boards):
 
 ```sh
@@ -46,7 +52,7 @@ echo 1 > /sys/bus/pci/rescan
 uv run python designs/pcie-enumeration/host/test_pcie_enumeration.py --board acorn --flow yosys-nextpnr
 ```
 
-The test checks for the PCIe device the bitstream's core gives, link speed 5 GT/s, width x1,
+The test checks for the PCIe device the bitstream's core gives, link speed 2.5 GT/s or 5 GT/s, width x1,
 and BAR0 allocation. The device is `10ee:7011` from the open-source pcie_7x core (the yosys-nextpnr and yosys-vivado flows; CI builds the NeTV2's on yosys-nextpnr), `10ee:7021` from Xilinx's IP (a vivado-vivado build). Name the flow that built the loaded
 bitstream with `--flow`, or give `--bitstream` with its build directory, or `--device-id`; with none of
 them the test stops rather than guess.
