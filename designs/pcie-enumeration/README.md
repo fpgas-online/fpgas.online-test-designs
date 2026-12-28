@@ -40,10 +40,12 @@ comment beside it. No build changes a seed by itself.
 
 ## Testing
 
-After programming the FPGA (SRAM only, never flash on Acorn boards; no file of ours states this rule for this
-test. What we hold: a JTAG load into SRAM is lost on power cycle, and the golden bitstream at flash address 0x0
-cannot be replaced without PCIe, except by a JTAG flash write proven only on a CLE-101 ([docs/hardware/acorn-pcie-programming.md](../../docs/hardware/acorn-pcie-programming.md)).
-So load this test into SRAM only):
+Load this test into SRAM only, never into flash on Acorn boards. No file of ours states this rule for this test;
+what we hold is that a JTAG load into SRAM is lost on power cycle, and that the golden bitstream at flash address
+0x0 cannot be replaced without PCIe, except by a JTAG flash write proven only on a CLE-101
+([docs/hardware/acorn-pcie-programming.md](../../docs/hardware/acorn-pcie-programming.md)).
+
+After programming the FPGA (SRAM only, never flash on Acorn boards):
 
 ```sh
 echo 1 > /sys/bus/pci/rescan
