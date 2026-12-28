@@ -222,26 +222,27 @@ Source: live probe 2026-09-03 (`lsusb`, `/dev/serial/by-id`, `fuser
 
 ### Tiny Tapeout FPGA Demo Boards (×4, RPi 4 hosts with PMOD HATs)
 
+On 2026-10-02 three of these four boards answered, on Pi 4B hosts at sw2 p33,
+p35 and p36
+([current verify results](../verify/current-results.md#current-results));
+which board was on which port that day is not recorded. The serials are the
+catalogue's (`tt_boards` in fpgas.online-infra
+`ansible/inventory/host_vars/fpgas.online.yml`), which holds no port. The port
+and address columns are where each board was seen in the live probe of
+2026-09-03 (below), not a standing placement.
+
 These boards contain an **iCE40UP5K FPGA** (FabricFox breakout) that emulates
 Tiny Tapeout designs, on a TT demo board **v3 (RP2350B)** running TT SDK
 **3.1.0**. They are **not** ASIC boards. Public as
 `fpga-1` … `fpga-4` on tinytapeout.fpgas.online, where users
 can run bundled demos or upload their own bitstream.
 
-On 2026-10-02 three of them answered, on Pi 4B hosts at sw2 p33, p35 and p36
-([current verify results](../verify/current-results.md#current-results));
-which board was on which port that day is not recorded. The serials are the
-catalogue's (`tt_boards` in fpgas.online-infra
-`ansible/inventory/host_vars/fpgas.online.yml`), which holds no port. The port
-column is where each board was seen in the live probe of 2026-09-03 (below),
-not where it stays.
-
-| Slug   | Port on 2026-09-03 | RPi MAC           | RPi Model (rev)              | USB VID:PID | RP2350 Serial    | `verify_hardware.py` |
-| ------ | ------------------ | ----------------- | ---------------------------- | ----------- | ---------------- | -------------------- |
-| [fpga-1](https://tinytapeout.fpgas.online/board/fpga-1/) | sw2 p33 | e4:5f:01:97:0e:77 | RPi 4 2 GB Rev 1.5 (b03115) | 2e8a:0005 | 4df39a7a6856f86f | welland-pi27 |
-| [fpga-2](https://tinytapeout.fpgas.online/board/fpga-2/) | sw2 p34 | e4:5f:01:97:27:f2 | RPi 4 2 GB Rev 1.5 (b03115) | 2e8a:0005 | fd1a167bd863a198 | welland-pi29 |
-| [fpga-3](https://tinytapeout.fpgas.online/board/fpga-3/) | sw2 p35 | e4:5f:01:97:0c:e3 | RPi 4 2 GB Rev 1.5 (b03115) | 2e8a:0005 | 8c46329b33590ecb | welland-pi31 |
-| [fpga-4](https://tinytapeout.fpgas.online/board/fpga-4/) | sw2 p36 | e4:5f:01:8e:02:27 | RPi 4 8 GB Rev 1.5 (d03115) | 2e8a:0005 | a2961e5cac65b25f | welland-pi33 |
+| Host       | Slug   | Switch Port | IP         | RPi MAC           | RPi Model (rev)              | USB VID:PID | RP2350 Serial    | `verify_hardware.py` |
+| ---------- | ------ | ----------- | ---------- | ----------------- | ---------------------------- | ----------- | ---------------- | -------------------- |
+| pi-sw2-p33 | [fpga-1](https://tinytapeout.fpgas.online/board/fpga-1/) | sw2 p33 | 10.21.2.33 | e4:5f:01:97:0e:77 | RPi 4 2 GB Rev 1.5 (b03115) | 2e8a:0005 | 4df39a7a6856f86f | welland-pi27 |
+| pi-sw2-p34 | [fpga-2](https://tinytapeout.fpgas.online/board/fpga-2/) | sw2 p34 | 10.21.2.34 | e4:5f:01:97:27:f2 | RPi 4 2 GB Rev 1.5 (b03115) | 2e8a:0005 | fd1a167bd863a198 | welland-pi29 |
+| pi-sw2-p35 | [fpga-3](https://tinytapeout.fpgas.online/board/fpga-3/) | sw2 p35 | 10.21.2.35 | e4:5f:01:97:0c:e3 | RPi 4 2 GB Rev 1.5 (b03115) | 2e8a:0005 | 8c46329b33590ecb | welland-pi31 |
+| pi-sw2-p36 | [fpga-4](https://tinytapeout.fpgas.online/board/fpga-4/) | sw2 p36 | 10.21.2.36 | e4:5f:01:8e:02:27 | RPi 4 8 GB Rev 1.5 (d03115) | 2e8a:0005 | a2961e5cac65b25f | welland-pi33 |
 
 Like the ASIC boards, these appear as "MicroPython Board in FS mode" (VID:PID
 `2e8a:0005`) with the `/dev/ttboard` symlink, and the `fpgas-tt` daemon owns
