@@ -32,8 +32,9 @@ The steps are those of `designs/uart/host/test_uart.py`.
 
 1. The FPGA runs the LiteX BIOS; on the Fomu and the TT FPGA it runs a small firmware of its own instead
    (`uart_soc_fomu.py`, `uart_soc_tt.py`), and `verify_hardware.py` skips this step there.
-2. The SoC's identifier names the board (`ident="fpgas-online UART Test SoC -- Arty A7"`, for example). It carries no
-   build date: every build passes `--no-ident-version` (`designs/_shared/build_helpers.py`).
+2. The SoC's identifier names the board (`ident="fpgas-online UART Test SoC -- Arty A7"`, for example). In the published
+   bitstreams it carries no build date: their CI builds pass `--no-ident-version` where the SoC script takes it from
+   LiteX's arguments (`tests/test_reproducible_builds.py`). A local `make` build does not pass it.
 3. The host reads the boot output until the `litex>` prompt. It needs the BIOS banner (`LiteX`) and the board's name
    (`Arty A7`, `NeTV2`, `Fomu EVT` or `TT FPGA`). When the name was not in the boot output, it sends `ident` and
    looks for it in the answer.
@@ -54,7 +55,7 @@ Both steps (one, with `--skip-banner`) must pass; the script then prints `RESULT
 
 | Criterion | Pass | Fail |
 |-----------|------|------|
-| BIOS banner and board name | `LiteX` and the board's name read before the `litex>` prompt, or in the answer to `ident` | Either not read within 30 s |
+| BIOS banner and board name | `LiteX` and the board's name read before the `litex>` prompt, or in the answer to `ident` | Either not read: the boot output is read for up to 30 s, the answer to `ident` for up to 5 s |
 | Echo test | All 95 printable bytes echoed correctly | Any byte missing or different |
 
 ## Default Baud Rate
@@ -118,7 +119,7 @@ The Arty A7 uses an FTDI FT2232HQ dual-channel USB-to-serial converter:
 - **Channel A (ttyUSB0):** JTAG interface for FPGA programming
 - **Channel B (ttyUSB1):** UART interface for serial communication
 
-The actual device index (`ttyUSBx`) depends on other USB-serial devices connected to the host. `verify_hardware.py` names `/dev/ttyUSB1` for the Arty; we hold no udev rule or serial-number match of our own. Where the index differs on your host, use `udevadm` rules or serial number matching, and give the device with `--port`.
+The actual device index (`ttyUSBx`) depends on other USB-serial devices connected to the host. `verify_hardware.py` names `/dev/ttyUSB1` for the Arty; we hold no udev rule or serial-number match for the Arty. Where the index differs on your host, use `udevadm` rules or serial number matching, and give the device with `--port`.
 
 Source: [Arty A7 Reference Manual](https://digilent.com/reference/programmable-logic/arty-a7/reference-manual)
 

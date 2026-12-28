@@ -9,8 +9,8 @@ Local machine                    RPi host                      FPGA board
 ─────────────                    ────────                      ──────────
 verify_hardware.py
   │
-  ├── ssh_upload(bitstream) ──────> /home/<user>/uart_arty.bit
-  ├── ssh_upload(test_script) ───> /home/<user>/test_uart.py
+  ├── ssh_upload(bitstream) ──────> <home>/uart_arty.bit
+  ├── ssh_upload(test_script) ───> <home>/test_uart.py
   ├── ssh_run(pre_test) ─────────> stop serial-getty, kill interfering processes
   ├── ssh_run(program_cmd) ──────> openFPGALoader ─────────────> FPGA configured
   └── ssh_run(test_cmd) ─────────> python3 test_uart.py ──────> UART echo test
@@ -84,7 +84,8 @@ The `HOSTS` dict maps host names to their properties:
 
 3. **Programming command**: the first of the design's own `program_cmd` for that board (the TT PMOD loopback has one), `HOST_PROGRAM_CMD[host_name]`, and `PROGRAM_CMD[board]`. A NeTV2 has no `PROGRAM_CMD` entry: each NeTV2 host has its own, since each Pi model drives JTAG differently.
 
-4. **Test command**: `python3 /home/<user>/test_<design>.py <test_args>`, with `sudo -n` in front on a direct host that does not log in as root when the design needs root.
+4. **Test command**: `python3 <home>/test_<design>.py <test_args>` (`<home>` is the login user's home, `remote_home()`:
+   `/root` for a root login, `/home/<user>` otherwise), with `sudo -n` in front on a direct host that does not log in as root when the design needs root.
 
 ## File Upload
 
@@ -137,7 +138,7 @@ finding recorded in [acorn.md](hardware/acorn.md) and
 4. `echo 1 > /sys/bus/pci/rescan` — brings the endpoint back (the flash
    design's, or the newly loaded design's if it has PCIe). The command still
    exits with openFPGALoader's status.
-5. `python3 /home/<user>/pcie_match_mps.py 0001:01:00.0` — sets the endpoint's
+5. `python3 <home>/pcie_match_mps.py 0001:01:00.0` — sets the endpoint's
    Max_Payload_Size to the root port's, which the kernel does only at boot; an
    endpoint left at 128 bytes under a 512-byte root port never gets DMA. A no-op
    when the design has no PCIe endpoint. A failure here fails the command.

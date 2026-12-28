@@ -10,7 +10,7 @@ No CPU, no UART, no firmware required on the FPGA.
 
 | Board | Interface | Pin Width | Status |
 |-------|-----------|-----------|--------|
-| [Digilent Arty A7](../hardware/arty-a7.md) | PMOD A (input) / PMOD B (output) | 6 (of the design's 8) | Active |
+| [Digilent Arty A7](../hardware/arty-a7.md) | PMOD A (input) / PMOD B (output) | 6 pin pairs in the host test (of the design's 8 lanes; see below) | Active |
 | [Kosagi NeTV2](../hardware/netv2.md) | Serial pins E13 (input) / E14 (output) | 1-bit | Active |
 | [Fomu EVT](../hardware/fomu-evt.md) | Half-PMOD A (input) / Half-PMOD B (output) | 4-bit | Cannot pass on the EVT ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)) |
 | [TT FPGA Demo Board](../hardware/tt-fpga.md) | ui_in (input) / uo_out (output) | 8-bit | Active |
@@ -59,8 +59,6 @@ No clock domain, CRG, CPU, or bus infrastructure is needed.
 
 ### Test Patterns
 
-Patterns are adapted to the pin width:
-
 The widths are those of the host test's `BOARD_CONFIGS`, and the patterns those `generate_test_patterns()` makes
 for them:
 
@@ -77,7 +75,7 @@ for them:
 | Criterion | Pass | Fail |
 |-----------|------|------|
 | Inversion check | All patterns: `read == ~sent` | Any mismatch |
-| Walking patterns | Each pin in the board's config driven alone, by walking 1 and walking 0 | No separate failure: a mismatch fails the inversion check. A lane not in the config is not tested, and the run still passes (two of the Arty's eight) |
+| Walking patterns | Each pin in the board's config driven alone, by walking 1 and walking 0 | No separate failure: a mismatch fails the inversion check. A lane not in the config is not tested, and the run still passes |
 
 ## FPGA Design Requirements
 
@@ -125,23 +123,23 @@ uv run python host/test_pmod_loopback.py --board fomu
 
 **Cable wiring**: RPi PMOD HAT JA -> Arty PMOD A (JA), RPi PMOD HAT JB -> Arty PMOD B (JB).
 
-The FPGA gateware maps all 8 bits (`pmodb[N] = ~pmoda[N]`), but only 6 of the 8
-bit lanes have confirmed end-to-end RPi-to-FPGA-to-RPi connectivity. The test
-exercises these 6 pairs, which its config records as confirmed (`BOARD_CONFIGS["arty"]` in
-`designs/pmod-loopback/host/test_pmod_loopback.py`, with the HAT ports in its comment):
+The FPGA gateware maps all 8 bits (`pmodb[N] = ~pmoda[N]`). The host test drives the 6 pairs its config lists as
+confirmed in March 2026 (`BOARD_CONFIGS["arty"]` in `designs/pmod-loopback/host/test_pmod_loopback.py`, with the
+HAT ports in its comment). Four of them follow from the design and the cabling above; two cannot:
 
-| Bit | Drive (RPi out) | HAT Port | Read (RPi in) | HAT Port | Verified |
-|-----|-----------------|----------|---------------|----------|----------|
+| Bit | Drive (RPi out) | HAT Port | Read (RPi in) | HAT Port | Explained by the cabling |
+|-----|-----------------|----------|---------------|----------|--------------------------|
 | 0 | GPIO 19 | JA7 | GPIO 26 | JB7 | Yes |
-| 1 | GPIO 12 | JC8 | GPIO 9 | JA3 | Yes |
+| 1 | GPIO 12 | JC8 | GPIO 9 | JA3 | No: GPIO12 is on HAT JC, which the design does not use |
 | 2 | GPIO 20 | JA9 | GPIO 3 | JB9 | Yes |
 | 3 | GPIO 21 | JA8 | GPIO 13 | JB8 | Yes |
-| 4 | GPIO 11 | JA4 | GPIO 10 | JA2 | Yes |
+| 4 | GPIO 11 | JA4 | GPIO 10 | JA2 | No: the HAT joins JA and JB pins 2-4, and these are different bits |
 | 5 | GPIO 8 | JA1 | GPIO 7 | JB1 | Yes |
 
-The remaining 2 lanes are not in the config
-([fpgas.online-test-designs issue 20: the Arty A7 PMOD loopback verifies only 4 of 8 lanes](https://github.com/fpgas-online/fpgas.online-test-designs/issues/20)).
-The config's comment notes that HAT pins 2-4 are shared between JA and JB (the SPI bus).
+Why the two unexplained pairs read as they did is not known: the record does not say how the Artys were cabled then
+([fpgas.online-test-designs issue 20: the Arty A7 PMOD loopback verifies only 4 of 8 lanes](https://github.com/fpgas-online/fpgas.online-test-designs/issues/20),
+its comment of 12 Dec 2026; the config's disagreement with its own comment is in
+[fpgas.online-test-designs issue 265: docs/hardware and the pmod scripts: seven places where the repository disagrees with itself](https://github.com/fpgas-online/fpgas.online-test-designs/issues/265)).
 
 ### NeTV2
 
