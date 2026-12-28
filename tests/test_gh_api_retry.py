@@ -116,6 +116,10 @@ def test_bad_settings_and_a_missing_endpoint_stop_before_any_call(tmp_path):
         ({"GH_API_ATTEMPTS": "0"}, ["x"]),
         ({"GH_API_ATTEMPTS": "two"}, ["x"]),
         ({"GH_API_PAUSE": "-1"}, ["x"]),
+        # A leading 0 is octal to bash: "08" would make the loop run no attempt and succeed with no output.
+        ({"GH_API_ATTEMPTS": "08"}, ["x"]),
+        ({"GH_API_ATTEMPTS": "010"}, ["x"]),
+        ({"GH_API_PAUSE": "015"}, ["x"]),
         ({}, []),
     ):
         p, calls = _run(tmp_path, ["ok"], *args, env=env)
@@ -128,6 +132,40 @@ def test_no_working_files_are_left_behind(tmp_path):
     assert not list(tmp_path.glob("gh_api_retry.*"))
 
 
+def test_a_working_directory_that_cannot_be_made_stops_before_any_call(tmp_path):
+    p, calls = _run(tmp_path, ["ok"], "x", env={"RUNNER_TEMP": str(tmp_path / "missing")})
+    assert p.returncode == 2
+    assert calls == []
+    assert "cannot make a working directory" in p.stderr
+
+
+def test_a_good_call_whose_output_cannot_be_written_fails(tmp_path):
+    bin_dir = tmp_path / "bin"
+    _run(tmp_path, ["ok"], "x")  # writes the fake gh into bin/
+    (tmp_path / "calls").write_text("")
+    env = dict(
+        os.environ,
+        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        FAKE_GH_CALLS=str(tmp_path / "calls"),
+        FAKE_GH_OUTCOMES=str(tmp_path / "outcomes"),
+        RUNNER_TEMP=str(tmp_path),
+        GH_API_PAUSE="0",
+    )
+    with open("/dev/full", "w") as full:
+        p = subprocess.run(
+            ["bash", str(SCRIPT), "x"], stdout=full, stderr=subprocess.PIPE, text=True, env=env, timeout=60, check=False
+        )
+    assert p.returncode != 0, p.stderr
+
+
+def test_the_error_names_what_the_call_fetches_when_told(tmp_path):
+    p, _ = _run(
+        tmp_path, ["503"] * 4, "repos/o/r/actions/artifacts/7/zip", env={"GH_API_WHAT": "uart-arty from run 52"}
+    )
+    assert "'gh api repos/o/r/actions/artifacts/7/zip' (uart-arty from run 52) failed on all 4 attempts" in p.stderr
+    assert "attempt 1 of 4 of 'gh api repos/o/r/actions/artifacts/7/zip' (uart-arty from run 52) failed" in p.stderr
+
+
 def _collect_steps():
     return yaml.safe_load(WORKFLOW.read_text())["jobs"]["collect"]["steps"]
 
@@ -137,8 +175,14 @@ def test_every_artifact_call_in_the_download_step_goes_through_the_script():
     run = next(s["run"] for s in steps if s.get("name") == "Download artifacts from all build workflows")
     body = run[run.index("download_run() {") :]  # the block scalar is dedented: the function ends at a "}" line
     body = body[: body.index("\n}\n") + 2]
-    assert 'scripts/gh_api_retry.sh" "repos/${{ github.repository }}/actions/runs/$1/artifacts"' in body
-    assert 'scripts/gh_api_retry.sh" "repos/${{ github.repository }}/actions/artifacts/${artifact_id}/zip"' in body
+    assert (
+        'GH_API_WHAT="the artifact list of run $1" bash "$GITHUB_WORKSPACE/scripts/gh_api_retry.sh" '
+        '"repos/${{ github.repository }}/actions/runs/$1/artifacts"' in body
+    )
+    assert (
+        'GH_API_WHAT="${artifact_name} from run $1" bash "$GITHUB_WORKSPACE/scripts/gh_api_retry.sh" '
+        '"repos/${{ github.repository }}/actions/artifacts/${artifact_id}/zip"' in body
+    )
     assert not re.search(r"(?<![\w/.-])gh api\b", body), "a bare `gh api` call is left in download_run"
 
 
