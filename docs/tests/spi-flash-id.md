@@ -2,7 +2,10 @@
 
 ## Purpose
 
-Verify that the FPGA can communicate with its SPI configuration flash memory by reading the JEDEC manufacturer and device ID. This is the most universal test — it applies to every board that has SPI flash, and validates a fundamental interface required for persistent bitstream storage.
+Verify that the FPGA can communicate with its SPI configuration flash memory by reading the JEDEC manufacturer and device ID. It validates a fundamental interface required for persistent bitstream storage. The host script,
+`designs/spi-flash-id/host/test_spiflash.py`, takes `--board arty`, `netv2` or `fomu`. The Acorn has an SPI flash
+SoC script too (`gateware/spiflash_soc_acorn.py`), but its boot check's `flash` test is a different one: "both
+flash slots are read whole and match the release's images" (`verify/src/fpgas_online_verify/boards/acorn/suite.py`).
 
 ## Target Boards
 
@@ -10,11 +13,16 @@ Verify that the FPGA can communicate with its SPI configuration flash memory by 
 |-------|-----------|-------------------|--------|
 | [Digilent Arty A7](../hardware/arty-a7.md) | Micron/Spansion (board-specific) | To be verified | Active |
 | [Kosagi NeTV2](../hardware/netv2.md) | TBD | To be verified | Active |
-| [Fomu EVT](../hardware/fomu-evt.md) | TBD | To be verified | Active |
+| [Fomu EVT](../hardware/fomu-evt.md) | Winbond W25Q128JV | `ef7018` | Active |
 | [Sqrl Acorn CLE-215+](../hardware/acorn.md) | Spansion S25FL256S | 0x010219 | Active |
 | [LiteFury](../hardware/acorn.md) | Spansion S25FL256S | 0x010219 | Active |
 
 **Note:** Exact JEDEC IDs need to be verified against the specific flash chip populated on each physical board, as different board revisions may use different flash vendors.
+
+The host script compares an ID only for the Fomu EVT (`EXPECTED_JEDEC_IDS` in `test_spiflash.py`; the EVT's flash
+is in `verify/src/fpgas_online_verify/boards/fomu.py`, `FLASH_JEDEC`). For the Arty and the NeTV2 it holds none,
+so it checks only the firmware's own verdict (below), unless `--expected-jedec` gives one. The Acorn's ID is in
+[acorn.md](../hardware/acorn.md); `test_spiflash.py` has no Acorn entry.
 
 ## Prerequisites
 
@@ -46,24 +54,37 @@ Source: [LiteSPI library](https://github.com/litex-hub/litespi)
 
 3. The firmware prints the JEDEC ID over UART.
 
-### Step 3: Comparison
+### Step 3: The Firmware's Verdict, then the Comparison
 
-The host script compares the read JEDEC ID against the expected value for the board's flash chip.
+The firmware is the one the SoC scripts install (`designs/_shared/ice40_firmware.py`, `install_spiflash_firmware`).
+It prints `JEDEC_ID: 0xMM 0xTT 0xCC`, then `SPI_FLASH_TEST: PASS`, or `FAIL` when the ID is all zeros or all
+`0xFF`, then `Test Complete`, once, as it starts. It takes no command.
+
+The host script only reads: it never writes to the port. It reads for up to 30 s (`--timeout`), until
+`Test Complete`, and passes if the firmware said `PASS` and, where it holds an expected ID, the ID matches it.
 
 ## Pass/Fail Criteria
 
+These are the checks `test_spiflash.py` makes (its default mode, for the custom firmware):
+
 | Criterion | Pass | Fail |
 |-----------|------|------|
-| SPI communication | JEDEC ID command returns valid data (non-zero, non-0xFF) | Returns `0x000000` or `0xFFFFFF` (no device / bus stuck) |
-| Manufacturer ID | Matches expected vendor for the board | Wrong vendor or unknown ID |
-| Device type/capacity | Matches expected flash chip model | Wrong device or unexpected capacity |
+| JEDEC ID line | `JEDEC_ID: 0x.. 0x.. 0x..` appears within the timeout | Not found |
+| SPI communication | The firmware prints `SPI_FLASH_TEST: PASS` (the ID is not all zeros or all `0xFF`) | It prints `FAIL`, or no verdict |
+| Whole JEDEC ID | Matches the expected ID, where the script holds one (Fomu EVT) or `--expected-jedec` gives one | Any of the three bytes differs |
+
+There is no separate manufacturer or capacity check: the comparison is of all three bytes. The script prints
+`RESULT: PASS` and exits 0, or the whole output, `RESULT: FAIL`, and exits 1.
+
+With `--bios` it reads a standard LiteX BIOS boot instead, and passes if any line mentions an SPI flash before the
+`litex>` prompt. Our designs run the custom firmware, not the BIOS.
 
 ### Common Failure Modes
 
 | Symptom | Likely Cause |
 |---------|-------------|
 | Returns `0xFFFFFF` | SPI bus not connected, flash not powered, or wrong CS pin |
-| Returns `0x000000` | SPI MISO line stuck low, or flash in reset |
+| Returns `0x000000` | SPI MISO line stuck low, or flash in reset (the firmware's own message says "MISO stuck low or no device") |
 | Wrong manufacturer ID | Different flash chip than expected (check board revision) |
 | Correct manufacturer, wrong capacity | Board revision with different flash size |
 
@@ -101,7 +122,7 @@ These values must be confirmed against the actual flash chips on each board:
 |-------|----------------|-------------------|-------|
 | Arty A7 | Micron or Spansion | TBD — varies by board revision | Check silkscreen on flash chip |
 | NeTV2 | TBD | TBD | To be determined |
-| Fomu EVT | TBD | TBD | To be determined |
+| Fomu EVT | Winbond | `ef7018` (W25Q128JV) | The script compares it (`test_spiflash.py`) |
 | ULX3S | TBD | TBD | To be determined |
 | ButterStick | TBD | TBD | To be determined |
 
@@ -155,33 +176,39 @@ For Quad SPI (QSPI) flash, MOSI and MISO are replaced by 4 bidirectional data li
 
 ### CSR Register Access
 
-In LiteX, SPI flash can be accessed via CSR registers:
+Our Arty, NeTV2 and Acorn SPI flash test SoCs use `designs/_shared/s7_spi_flash.py` and name its CSR group
+`spiflash` (`designs/spi-flash-id/gateware/common.py`, `spiflash_soc_acorn.py`). It has two registers:
 
 | Register | Function |
 |----------|----------|
-| `spiflash_bitbang` | Bit-bang SPI signals (SCK, CS#, MOSI, MISO) |
-| `spiflash_mmap` | Memory-mapped flash access (for XIP) |
+| `spiflash_bitbang` | Bit-bang SPI outputs: MOSI (bit 0), SCK (bit 1), CS# (bit 2) |
+| `spiflash_miso` | The MISO line, read back |
+
+They have no memory-mapped (`mmap`) register. The Fomu's SoC uses `designs/_shared/ice40_spi_flash.py` instead.
 
 Source: [LiteSPI library](https://github.com/litex-hub/litespi)
 
 ## Host-Side Test Script
 
-```python
-import serial
+The host script is `designs/spi-flash-id/host/test_spiflash.py`. It opens the serial port at 115200 baud
+(`--baud`), sends nothing, and reads the firmware's lines as Step 3 says. Because the firmware prints its ID once,
+as it starts, the port must be open before the design is loaded, unless the UART keeps what arrives while it is
+closed (the Arty's FTDI does). The NeTV2's and the Fomu's boot checks open it first
+(`verify/src/fpgas_online_verify/listen.py`).
 
-ser = serial.Serial('/dev/ttyUSBx', 115200, timeout=10)
+How it is run:
 
-# Send JEDEC ID read command via LiteX BIOS console
-ser.write(b'spi_flash_id\r\n')
-
-# Parse response
-response = ser.readline().decode('utf-8', errors='replace').strip()
-# Expected format: "JEDEC ID: 0xXX 0xXX 0xXX"
-
-# Compare against expected values
-expected_jedec_id = (0x20, 0xBA, 0x18)  # Example: Micron 128Mbit
-# ... validate and report pass/fail
 ```
+python3 test_spiflash.py --port <serial port> --board arty
+python3 test_spiflash.py --port <serial port> --board netv2 --timeout 180
+python3 test_spiflash.py --port <serial port> --board fomu --timeout 120
+```
+
+These are the boot checks' own commands (`verify/src/fpgas_online_verify/boards/arty.py`, `netv2.py`, `fomu.py`):
+the longer timeouts cover the design's load, which the check starts after the port is open. The test
+`test_the_netv2_ddr_and_spi_flash_tests_listen_before_their_designs_are_loaded` in `tests/test_verify_boards.py`
+runs the NeTV2 command. To compare an ID the script does not hold, add `--expected-jedec`, six hex digits (for
+example `--expected-jedec 20BA18`, the script's own help text, for a Micron 128 Mbit part); no test runs that option.
 
 ## References
 
