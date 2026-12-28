@@ -1735,16 +1735,19 @@ ISSUES = "https://github.com/fpgas-online/fpgas.online-test-designs/issues/"
 
 # What has been done with cables of this wiring, outside these pages: one sentence for each carrier, so a reader
 # building a cable knows whether the wiring itself is proven. Each cites a record of wiring.toml's `reviewed` entries
-# for that carrier (test_steps holds it so). No site, host or date: the record carries those.
+# for that carrier, and claims no more than that entry's scope: `wires` (every wire answered) or `gpio` (the GPIO
+# numbers, not which header pin each wire sits on). test_steps holds both. No site, host or date: the record has them.
 PROVEN = {
     "pi5": (
-        "The Acorn check has passed through cables with this wiring on a Raspberry Pi 5; they were made before these "
-        "pages existed",
+        "The Acorn check has passed with cables of this wiring on a Raspberry Pi 5",
         "https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201",
+        "wires",
     ),
     "blade": (
-        "The Acorn check has read the FPGA's ID through a JTAG cable with this wiring in a Compute Blade",
+        "In a Compute Blade with a Compute Module 5, the Acorn check has read the FPGA's ID over a JTAG cable on the "
+        "GPIOs this wiring uses",
         "https://github.com/fpgas-online/fpgas.online-test-designs/issues/241",
+        "gpio",
     ),
 }
 
@@ -1755,7 +1758,7 @@ def bench_run(c):
     "waiting for its bench run" told a reader nothing. "As written", because cables of this wiring were made before
     these pages existed: the first sentence is about the pages, the second about the wiring."""
     issue = BENCH_RUN[c.key]
-    proven, record = PROVEN[c.key]
+    proven, record, _scope = PROVEN[c.key]
     return (
         f"Nobody has carried out this procedure as written ([test-designs issue #{issue}]({ISSUES}{issue})). "
         f"{proven} ([record]({record}))."
