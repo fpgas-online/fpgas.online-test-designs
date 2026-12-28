@@ -32,8 +32,11 @@ Documentation for the FPGA boards, host infrastructure, and interconnects used i
 
 Deployment counts: `×N` = deployed, `(+×N)` = pending deployment, `—` = none.
 The Welland TT ASIC and TT FPGA boards are the public boards on
-[tinytapeout.fpgas.online](https://tinytapeout.fpgas.online) and sit on S3300
-ports 3–8 and 33–36 (`pi-sw2-p<port>`); see [site-welland.md](site-welland.md).
+[tinytapeout.fpgas.online](https://tinytapeout.fpgas.online). No port is set aside for
+them: fpgas.online-infra's catalogue (`tt_boards` in
+`ansible/inventory/host_vars/fpgas.online.yml`) "does NOT say where the board is plugged
+in" and says "Never add a switch or a port here"; each Pi's boot check reports the board
+it carries. See [site-welland.md](site-welland.md).
 
 ## PMOD Interconnects
 

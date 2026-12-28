@@ -8,25 +8,30 @@
                           ┌────────────────────────────────────┐
                           │  tweed.welland.mithis.com          │
 Internet ─── eth-uplink ──│  Debian 13 (trixie)                │
- (10.99.21.2, via ten64)  │  x86_64, kernel 6.12.105           │
-                          │  Intel Core i5-3610ME              │
+ (10.99.21.2, via the     │                                    │
+  upstream router)        │  dnsmasq (DHCP/DNS/TFTP/PXE)       │
                           │                                    │
-                          │  dnsmasq (DHCP/DNS/TFTP/PXE)       │
-              eth-local ──│  10.21.0.1/16, one VLAN per port   │
+                          │  Pis: 10.21.0.0/16                 │
+              eth-local ──│  10.21.0.1/24, one VLAN per port   │
         (GSM7252PS "sw1"  │  domain: fpgas.welland.mithis.com  │
          + S3300 "sw2")   └───────────┬────────────────────────┘
                                       │
         ┌──────────────┬──────────────┼──────────────┬──────────────┐
         │              │              │              │              │
   ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐  ┌─────┴─────┐
-  │ RPi 4     │  │ RPi 3B+   │  │ RPi 5     │  │ RPi 4/3B+ │  │ RPi 4     │
+  │ RPi 4     │  │ RPi 3B+   │  │ RPi 5     │  │ RPi       │  │ RPi 4     │
   │ +Arty A7  │  │ +NeTV2    │  │ +M.2 HAT  │  │ +TT ASIC  │  │ +TT FPGA  │
   │ +PMOD HAT │  │ (GPIO     │  │ +Acorn    │  │ demo board│  │ Demo Board│
-  │ +USB Eth  │  │  JTAG)    │  │  CLE-215+ │  │ +PMOD HAT │  │ +PMOD HAT │
+  │ +USB Eth  │  │  JTAG)    │  │  CLE-215+ │  │           │  │ +PMOD HAT │
   └───────────┘  └───────────┘  └───────────┘  └───────────┘  └───────────┘
-   (sw2 ×4)       (sw1 ×5)      (sw2 ×7)       (sw2 p3–p8)     (sw2 p33–36)
-                                            + Fomu EVT on sw1 p17
+                                            + Fomu EVT on a RPi 3B+
 ```
+
+Which Pi carries which board, and on which switch port, is not fixed: each
+Pi's boot check reports the board it carries, and the site follows that
+report. One dated reading of every Pi that answered is in the
+[current verify results](../verify/current-results.md#current-results)
+(collected 2026-10-02).
 
 All Raspberry Pis netboot via PXE/TFTP from tweed. The site runs the
 **VLAN-per-port** scheme: every
@@ -37,54 +42,55 @@ port it is plugged into, not from its MAC:
 | Switch (index)                    | Mgmt IP    | Role                                                       |
 |-----------------------------------|------------|------------------------------------------------------------|
 | Netgear GSM7252PS-s2 (**sw1**)    | 10.1.5.23  | Head switch: tweed eth-local on 1/0/47, eth-uplink on 1/0/48 |
-| Netgear S3300-52X-PoE+ (**sw2**)  | 10.1.5.11  | Downstream via GSM 1/0/50 ↔ S3300 1/xg51; carries the TT and Acorn boards |
+| Netgear S3300-52X-PoE+ (**sw2**)  | 10.1.5.11  | Downstream via GSM 1/0/50 ↔ S3300 1/xg51 |
 
 Switch `s`, port `p` → VLAN `2000 + 100·s + p`, IPv4 `10.21.s.p`, IPv6
 `2404:e80:a137:210s::p`, hostname `pi-sw<s>-p<p>`. Gateway 10.21.0.1. Moving a
 Pi to another port renames and re-addresses it.
-On the S3300, Tim's rule is **port N carries Tiny Tapeout N** (ports 1–10), the
-TT FPGA emulation boards sit on 33–36, and the Acorn Pi 5s on 29, 37 and 43–48.
+No port is set aside for a board; port 1 of each switch is the setup port,
+which the site never offers (`setup_port`, in the same infra file as below). The Tiny Tapeout catalogue (`tt_boards` in
+fpgas.online-infra `ansible/inventory/host_vars/fpgas.online.yml`) names a
+board by its `usb_serial` and "does NOT say where the board is plugged in";
+"Never add a switch or a port here". Each Pi's boot check reports which board
+it carries, and the site follows that report.
 
-Source: `ansible/inventory/host_vars/fpgas.online.yml` in fpgas.online-infra
-(the `switches:` block and the `tt_boards` catalogue) and the switches' LLDP
-tables.
+Source: the `switches:` block (the switches, their trunks and access-port
+ranges) in `ansible/inventory/host_vars/fpgas.online.yml` in
+fpgas.online-infra, and the switches' LLDP tables (the trunk cabling,
+confirmed 2026-08-22, as the comment above that block records).
 
 ## Gateway: tweed.welland.mithis.com
 
 | Property   | Value                                                                                |
 | ---------- | ------------------------------------------------------------------------------------ |
 | Role       | Network gateway, DHCP/DNS/TFTP/PXE server, NFS root server, web tier (welland.fpgas.online + tinytapeout.fpgas.online) |
-| Hardware   | Intel Core i5-3610ME (3rd Gen, QM77 chipset)                                         |
 | OS         | Debian 13 (trixie)                                                                   |
-| Kernel     | 6.12.105+deb13-amd64                                                                 |
-| eth-uplink | 10.99.21.2/30 + 2404:e80:a137:9921::2/126, point-to-point to ten64 (10.99.21.1), which publishes tweed's web names |
-| eth-local  | 10.21.0.1/16 trunk to the switches (per-port VLAN sub-interfaces)                    |
+| eth-uplink | 10.99.21.2/30 + 2404:e80:a137:9921::2/126, point-to-point to the upstream router (10.99.21.1), which publishes tweed's web names |
+| eth-local  | 10.21.0.1/24 trunk to the switches (per-port VLAN sub-interfaces); the Pis' addresses are in 10.21.0.0/16 (fpgas.online-infra `roles/vlan_ports/templates/eth-local.network.j2`) |
 | Domain     | fpgas.welland.mithis.com                                                             |
-| PCI        | 2× Intel 82574L GbE, Tundra PCI bridge, Matrox G200eW                                |
-| NFS roots  | `/srv/nfs/rpi/bookworm/{boot,root}` (armhf + arm64 kernels, `overlayroot=tmpfs`); apt packages `fpgas-online-tt` 0.0.post52, `fpgas-online-tt-demos` 0.0.post21, `fpgas-online-cam` 0.0.post43 |
-| SSH access | operators: `ssh tim@10.21.0.1` / `ssh carl@…` over WireGuard (infra `operators` role, passwordless sudo). Automation from ten64: `ssh -i ~/.ssh/fpgas.online-ansible -o IdentitiesOnly=yes -o IdentityAgent=none ansible@10.99.21.2`. Jump only: `pi@tweed.welland.mithis.com` (below) |
+| NFS roots  | `/srv/nfs/rpi/bookworm/{boot,root}` (armhf + arm64 kernels, `overlayroot=tmpfs`)     |
+| SSH access | operators: `ssh <user>@<host>` (infra `operators` role, passwordless sudo). Automation: `ssh -i <key path> -o IdentitiesOnly=yes -o IdentityAgent=none <user>@<host>`. Jump only: `<jump account>@<host>` (below). The accounts are in fpgas.online-infra `docs/access/tweed.md` and the commands for each starting point in its `docs/access/logging-in.md`; anything else, see the site's operator |
 
 Tweed does **not** host any FPGA boards directly. It serves as the network gateway and PXE boot server for the RPi fleet. The RPis are on the `eth-local` (10.21.0.0/16) network.
 
-**SSH to RPis**: the Pis are not routable from outside tweed (per-port VLANs;
-they do not even answer pings from ten64). Jump through tweed's restricted
-`pi` account with `ProxyJump`, then `pi@10.21.<switch>.<port>` (the shared Pi
-password is printed in the ssh banner and is public by design; your own key
-is what the Pi checks — the jump account only forwards):
+**SSH to RPis**: from upstream of tweed a Pi is reached only on its forwarded
+port; tweed's firewall drops the rest (fpgas.online-docs
+`docs/sites/welland-gateway.md`, "Reaching a Pi"). Jump through tweed's
+restricted jump account with `ProxyJump`, then `<user>@10.21.<switch>.<port>`.
+The shared Pi password is printed in the ssh banner and is public by design.
+The Pi checks your own key, and it also trusts the jump account's own key, so
+from inside the jump shell `ssh` to a Pi works without your key at the Pi
+(fpgas.online-infra `docs/access/tweed.md`):
 
 ```bash
-ssh -o ProxyJump=pi@tweed.welland.mithis.com pi@10.21.2.29
+ssh -o ProxyJump=<jump account>@<host> <user>@10.21.<switch>.<port>
 ```
 
-The jump account is `/bin/rbash` with a PATH of only `ssh` and `ssh-keyscan`,
-an sshd `ForceCommand` wrapper that refuses anything else, and no sudo. It is
-fpgas.online-infra `roles/jump`, applied to every gateway.
-Two DNS caveats (checked 2026-09-03): the name's SSHFP records do not match
-tweed's host keys, and one of its two AAAA records
-(`2404:e80:a137:9921::2`, the uplink /126) accepts TCP 22 but never answers,
-so an IPv6 client may hang; over WireGuard the `10.21.0.1` A record works.
+The jump account can run only `ssh` and `ssh-keyscan` and has no sudo. It is
+set up by fpgas.online-infra `roles/jump`; `docs/access/tweed.md` there
+describes it.
 
-**Public access** (for end users): `ssh pi@fpgas.mithis.com -p 13422` provides port-forwarded access to individual RPis. See [Getting Started](https://github.com/CarlFK/pici/wiki/Getting-Started).
+**Public access** (for end users): `ssh -p <public ssh port> <user>@<host>` provides port-forwarded access to individual RPis. tweed forwards one port to each Pi (fpgas.online-infra `docs/network.md`, the row "SSH port forwarded from outside"); which public address and port reach it is the upstream network's to set: see the site's operator. See [Getting Started](https://github.com/CarlFK/pici/wiki/Getting-Started).
 
 ## FPGA Board Inventory
 
@@ -93,47 +99,61 @@ What each board runs and whether it passes its boot check is in the
 [fpgas.online-test-designs issue 53: no Welland Acorn ran the pinned
 release](https://github.com/fpgas-online/fpgas.online-test-designs/issues/53)).
 The tables here hold what is recorded nowhere else: the Pis' MACs and revision
-codes, and the FPGAs' serials and DNAs.
+codes, and the FPGAs' serials and DNAs. Where a value has no cited source, no
+dated reading of it is recorded in this repository. A switch port is not a
+property of a board: where a section names one, it says when it was seen.
 
-### Arty A7-35T Boards (on RPi 4 hosts with PMOD HATs, sw2 p9, p10, p12, p15)
+### Arty A7-35T Boards (on RPi 4 hosts with PMOD HATs)
 
-Each Arty A7 connects via FTDI FT2232C/D/H (USB VID:PID `0403:6010`, labelled "Digilent USB Device"). The FT2232 provides two interfaces:
+On 2026-10-02 the four Arty hosts answered on sw2 p9, p10, p12 and p15
+([current verify results](../verify/current-results.md#current-results)).
+
+Each Arty A7 connects via FTDI FT2232C/D/H (USB VID:PID `0403:6010`). The FT2232 provides two interfaces:
 - **if00** → `/dev/ttyUSB0` — JTAG (used by openFPGALoader)
 - **if01** → `/dev/ttyUSB1` — UART serial console (115200 baud)
 
-The serial device path is: `/dev/serial/by-id/usb-Digilent_Digilent_USB_Device_<SERIAL>-if01-port0`
+The UART's `/dev/serial/by-id` name is not recorded in this repository; the
+boot check uses `/dev/ttyUSB1` ([the check's tests](../verify/tests.md)).
 
 Each RPi also has a separate USB Ethernet adapter connected to the Arty's Ethernet port for network testing.
 
-### NeTV2 Boards (on RPi 3B+ hosts with GPIO JTAG, sw1 p10, p12, p14, p16, p18)
+### NeTV2 Boards (on RPi 3B+ hosts with GPIO JTAG)
 
-| Host       | IP         | RPi MAC           | RPi Model   | FPGA    | FPGA DNA           |
-| ---------- | ---------- | ----------------- | ----------- | ------- | ------------------ |
-| pi-sw1-p10 | 10.21.1.10 | b8:27:eb:e3:e7:e4 | RPi 3B+ 1GB | XC7A35T | 0x2a11a4c662251c6f |
-| pi-sw1-p12 | 10.21.1.12 | b8:27:eb:eb:5d:bf | RPi 3B+ 1GB | XC7A35T | 0x3a11a4c662372a6b |
-| pi-sw1-p14 | 10.21.1.14 | b8:27:eb:e3:7c:3c | RPi 3B+ 1GB | XC7A35T | 0x3a11dcc864222e93 |
-| pi-sw1-p16 | 10.21.1.16 | b8:27:eb:c6:29:79 | RPi 3B+ 1GB | XC7A35T | 0x2a11a4c662372a53 |
+On 2026-10-02 five NeTV2 hosts answered, each a Pi 3B+ with an XC7A35T
+(a7-35), on sw1 p10, p12, p14, p16 and p18
+([current verify results](../verify/current-results.md#current-results)).
+Four of them have a recorded MAC and DNA:
+
+| RPi MAC           | RPi Model   | FPGA    | FPGA DNA           |
+| ----------------- | ----------- | ------- | ------------------ |
+| b8:27:eb:e3:e7:e4 | RPi 3B+ 1GB | XC7A35T | 0x2a11a4c662251c6f |
+| b8:27:eb:eb:5d:bf | RPi 3B+ 1GB | XC7A35T | 0x3a11a4c662372a6b |
+| b8:27:eb:e3:7c:3c | RPi 3B+ 1GB | XC7A35T | 0x3a11dcc864222e93 |
+| b8:27:eb:c6:29:79 | RPi 3B+ 1GB | XC7A35T | 0x2a11a4c662372a53 |
 
 Each NeTV2 is programmed via OpenOCD GPIO bitbang JTAG through the RPi's GPIO header. No USB serial devices — the NeTV2 uses GPIO UART for communication (FPGA TX→GPIO15/RXD, FPGA RX→GPIO14/TXD via `/dev/ttyAMA0`).
 
 ### Sqrl Acorn CLE-215+
 
-On RPi 5 hosts with an M.2 HAT, on sw2 p29, p37 and p43–p48.
+On RPi 5 hosts with an M.2 HAT. On 2026-10-02 two Acorn hosts answered, on
+sw2 p47 and p48; the Pi 5 on sw2 p37 carried a Xilinx XDMA design (likely
+PicoEVB), not an Acorn
+([current verify results](../verify/current-results.md#current-results)).
 
-| Host       | IP         | RPi MAC           | RPi Model (rev)             |
-| ---------- | ---------- | ----------------- | --------------------------- |
-| pi-sw2-p29 | 10.21.2.29 | 88:a2:9e:45:dd:be | RPi 5 Rev 1.1 2 GB (b04171) |
-| pi-sw2-p37 | 10.21.2.37 | not recorded      | RPi 5                       |
-| pi-sw2-p43 | 10.21.2.43 | 98:fe:54:13:e0:75 | RPi 5 Rev 1.1 1 GB (a04171) |
-| pi-sw2-p44 | 10.21.2.44 | 98:fe:54:13:e0:f5 | RPi 5 Rev 1.1 1 GB (a04171) |
-| pi-sw2-p46 | 10.21.2.46 | 88:a2:9e:45:85:77 | RPi 5 Rev 1.1 2 GB (b04171) |
-| pi-sw2-p47 | 10.21.2.47 | 98:fe:54:13:f5:75 | RPi 5 Rev 1.1 1 GB (a04171) |
-| pi-sw2-p48 | 10.21.2.48 | 88:a2:9e:45:c6:87 | RPi 5 Rev 1.1 2 GB (b04171) |
+| RPi MAC           | RPi Model (rev)             | Port, when seen                                                                 |
+| ----------------- | --------------------------- | ------------------------------------------------------------------------------- |
+| 88:a2:9e:45:dd:be | RPi 5 Rev 1.1 2 GB (b04171) | not recorded in this repository                                                 |
+| 98:fe:54:13:e0:75 | RPi 5 Rev 1.1 1 GB (a04171) | sw2 p43 on 2026-08-28 (fpgas.online-infra `docs/hardware/2026-08-28-orange-pi-h3-boards.md`) |
+| 98:fe:54:13:e0:f5 | RPi 5 Rev 1.1 1 GB (a04171) | sw2 p44 on 2026-08-28 (the same infra page)                                     |
+| 88:a2:9e:45:85:77 | RPi 5 Rev 1.1 2 GB (b04171) | sw2 p48 on 2026-09-25, sw2 p46 before ([the Acorn litepcie packages design](../plans/2026-09-25-acorn-litepcie-packages-design.md)) |
+| 98:fe:54:13:f5:75 | RPi 5 Rev 1.1 1 GB (a04171) | sw2 p47 on 2026-08-31 (fpgas.online-infra `docs/superpowers/plans/2026-08-31-fleet-self-registration.md`) |
+| 88:a2:9e:45:c6:87 | RPi 5 Rev 1.1 2 GB (b04171) | not recorded in this repository                                                 |
 
 The Sqrl Acorn CLE-215+ is an M.2 PCIe FPGA accelerator card containing a
 Xilinx Artix-7 XC7A200T FPGA (215K logic cells). It connects to the RPi 5 via
 an M.2 HAT and enumerates at `0001:01:00.0` alongside the RPi 5's RP1 south
-bridge on `0002:01:00.0`. p29 and p43–p48 also have an ov5647 camera.
+bridge on `0002:01:00.0`. Which Acorn hosts have an ov5647 camera is not
+recorded in this repository.
 
 No USB serial devices — **JTAG and UART go over the 40-pin header** (P1 → SPI0
 pins for openFPGALoader bit-bang, P2 → GPIO14/15 with a null-modem crossover)
@@ -154,42 +174,66 @@ OpenVizsla OV3 USB analyser (`1d50:607c`, serial OV100662) sits inline on the
 Fomu's USB to debug its USB stack: a debug tool, not a board. On 9 Oct 2026 at
 09:00 ACDT, with only the OV3 on USB, the header's CDONE read high.
 
-### Tiny Tapeout ASIC Boards (×6, on S3300 ports 3–8, RPi 4 / 3B+ hosts with PMOD HATs)
+### Tiny Tapeout ASIC Boards
 
 These boards contain **real fabricated TT ASIC silicon** on a TT demo board
 (RP2040, MicroPython TT SDK). They are the public boards on
-[tinytapeout.fpgas.online](https://tinytapeout.fpgas.online): S3300 port N carries TTN, the board page is
-`https://tinytapeout.fpgas.online/board/<slug>/` and its `status.json` is the
-liveness check.
+[tinytapeout.fpgas.online](https://tinytapeout.fpgas.online). No port is set
+aside for a chip: each Pi's boot check reports which board it carries, and the
+site follows that report (`tt_boards` in fpgas.online-infra
+`ansible/inventory/host_vars/fpgas.online.yml`). A board in a catalogue row has
+its page at `https://tinytapeout.fpgas.online/board/<slug>/`, a board in no row
+at `/board/tt-<usb serial>/`, and the page's `status.json` is the liveness
+check. The table gives the Pi each board was on in the live probe of
+2026-09-03 (below), not a standing pairing.
 
-| Host      | Slug     | Switch Port | IP        | RPi MAC           | RPi Model (rev)               | Chip / firmware                          | RP2040 serial      |
-| --------- | -------- | ----------- | --------- | ----------------- | ----------------------------- | ---------------------------------------- | ------------------ |
-| pi-sw2-p3 | [tt03p5](https://tinytapeout.fpgas.online/board/tt03p5/) | sw2 p3 | 10.21.2.3 | 98:fe:54:1b:7f:de | RPi 4 2 GB Rev 1.5 (b03115) | TT03p5 (sky130), demo-board fw **1.2.2** (last release supporting tt03p5) | de636c65c34d6a25 |
-| pi-sw2-p4 | [tt04](https://tinytapeout.fpgas.online/board/tt04/)     | sw2 p4 | 10.21.2.4 | 98:fe:54:1b:7f:57 | RPi 4 2 GB Rev 1.5 (b03115) | TT04, TT SDK 2.0.4                        | de637061074b1838 |
-| pi-sw2-p5 | [tt05](https://tinytapeout.fpgas.online/board/tt05/)     | sw2 p5 | 10.21.2.5 | 98:fe:54:1b:80:11 | RPi 4 2 GB Rev 1.5 (b03115) | TT05, TT SDK 2.0.4                        | de637061071e5439 |
-| pi-sw2-p6 | [tt06](https://tinytapeout.fpgas.online/board/tt06/)     | sw2 p6 | 10.21.2.6 | b8:27:eb:71:78:cc | RPi 3B+ 1 GB Rev 1.3 (a020d3) | TT06, TT SDK 2.0.4                      | de640cb1d3357125 |
-| pi-sw2-p7 | [tt07](https://tinytapeout.fpgas.online/board/tt07/)     | sw2 p7 | 10.21.2.7 | b8:27:eb:19:43:cd | RPi 3B+ 1 GB Rev 1.3 (a020d3) | TT07, TT SDK 2.0.4                      | de641070db746f27 |
-| pi-sw2-p8 | [tt08](https://tinytapeout.fpgas.online/board/tt08/)     | sw2 p8 | 10.21.2.8 | b8:27:eb:44:46:e9 | RPi 3B+ 1 GB Rev 1.3 (a020d3) | TT08, TT SDK 2.0.4                      | de641070db5b2d27 |
+| Slug     | RPi MAC           | RPi Model (rev)               | Chip / firmware                          | RP2040 serial      |
+| -------- | ----------------- | ----------------------------- | ---------------------------------------- | ------------------ |
+| [tt03p5](https://tinytapeout.fpgas.online/board/tt03p5/) | 98:fe:54:1b:7f:de | RPi 4 2 GB Rev 1.5 (b03115) | TT03p5 (sky130), demo-board fw **1.2.2** (last release supporting tt03p5) | de636c65c34d6a25 |
+| [tt04](https://tinytapeout.fpgas.online/board/tt04/)     | 98:fe:54:1b:7f:57 | RPi 4 2 GB Rev 1.5 (b03115) | TT04, TT SDK 2.0.4                        | de637061074b1838 |
+| [tt05](https://tinytapeout.fpgas.online/board/tt05/)     | 98:fe:54:1b:80:11 | RPi 4 2 GB Rev 1.5 (b03115) | TT05, TT SDK 2.0.4                        | de637061071e5439 |
+| [tt06](https://tinytapeout.fpgas.online/board/tt06/)     | b8:27:eb:71:78:cc | RPi 3B+ 1 GB Rev 1.3 (a020d3) | TT06, TT SDK 2.0.4                      | de640cb1d3357125 |
+| [tt07](https://tinytapeout.fpgas.online/board/tt07/)     | b8:27:eb:19:43:cd | RPi 3B+ 1 GB Rev 1.3 (a020d3) | TT07, TT SDK 2.0.4                      | de641070db746f27 |
+| [tt08](https://tinytapeout.fpgas.online/board/tt08/)     | b8:27:eb:44:46:e9 | RPi 3B+ 1 GB Rev 1.3 (a020d3) | TT08, TT SDK 2.0.4                      | de641070db5b2d27 |
 
-Ports 9 and 10 (tt09, tt10) are reserved in the catalogue but have no Pi yet.
+The catalogue reserves no port. It has a tt09 chip row (a TT demo board v3,
+RP2350) and no tt10 row, and a TT09 board was read at welland on 2026-11-25
+(`verify/src/fpgas_online_verify/boards/tt_fpga.py`).
 The TT ASIC boards appear as "MicroPython Board in FS mode" (RP2040, VID:PID
-`2e8a:0005`) at `/dev/serial/by-id/usb-MicroPython_Board_in_FS_mode_<serial>-if00`,
-with a udev symlink `/dev/ttboard → ttyACM0`. Every host runs the `fpgas-tt`
-daemon (0.1.0), which **owns the serial port** and exposes it as a WebSocket
-bridge on port 8765 for the web Commander; stop it before using `mpremote`.
-Every host also has a Digilent Pmod HAT and an ov5647 camera.
+`2e8a:0005`); their `/dev/serial/by-id` name is not recorded in this
+repository. A udev symlink `/dev/ttboard → ttyACM0` names the port. Every host
+runs the `fpgas-tt` daemon, which **owns the serial port** and exposes it as a
+WebSocket bridge on port 8765 for the web Commander; stop it before using
+`mpremote`. Whether these hosts have a Digilent Pmod HAT and an ov5647 camera
+is not recorded in this repository.
 
 Firmware notes: tt04 … tt08 run TT SDK 2.0.4 (the last RP2040 build; 3.x is
 RP2350-only). The tt03p5 chip is not supported by SDK ≥ 2.0, so that board runs demo-board
-firmware 1.2.2 with a hand-pushed `/shuttles/tt03p5.json` and
-`rom_fallback.txt` (TT03p5 has no chip ROM). The RP2 bootloader's mass-storage
-path stalls on Pi 3B+ hosts (dwc_otg resets every ~35 s) — flash from those
-with PICOBOOT, and run flashes detached (`setsid nohup … &`).
+firmware 1.2.2 with `rom_fallback.txt` on its flash (TT03p5 has no chip ROM). SDK
+1.2.2 loads the shuttle's projects from `/shuttles/tt03p5.json` on the board
+(fpgas.online-docs `docs/boards/tt-asic/overview/shuttles.md`); how that file got
+there is not recorded.
+
+The following notes on flashing are a record, not a step to run: no code of
+ours writes a file on a Tiny Tapeout demo board, and a write to one needs
+Tim's own word (his rule of 5 Oct 2026). The RP2 bootloader's mass-storage
+path stalls on Pi 3B+ hosts — flash from those with PICOBOOT
+([tt-fpga.md](tt-fpga.md)), and run flashes detached (`setsid nohup … &`; no
+record of ours shows this, and no test runs it).
 
 Source: live probe 2026-09-03 (`lsusb`, `/dev/serial/by-id`, `fuser
 /dev/ttyACM0`, daemon `/health`); catalogue = `tt_boards` in infra `host_vars/fpgas.online.yml`.
 
-### Tiny Tapeout FPGA Demo Boards (×4, on S3300 ports 33–36, RPi 4 hosts with PMOD HATs)
+### Tiny Tapeout FPGA Demo Boards (×4, RPi 4 hosts with PMOD HATs)
+
+On 2026-10-02 three of these four boards answered, on Pi 4B hosts at sw2 p33,
+p35 and p36
+([current verify results](../verify/current-results.md#current-results));
+which board was on which port that day is not recorded. The serials are the
+catalogue's (`tt_boards` in fpgas.online-infra
+`ansible/inventory/host_vars/fpgas.online.yml`), which holds no port. The host,
+port and address columns are where each board was seen in the live probe of
+2026-09-03 (below), not a standing placement.
 
 These boards contain an **iCE40UP5K FPGA** (FabricFox breakout) that emulates
 Tiny Tapeout designs, on a TT demo board **v3 (RP2350B)** running TT SDK
@@ -215,14 +259,21 @@ Source: live probe 2026-09-03 (`lsusb`, `/dev/serial/by-id`, daemon `/health`).
 
 In addition to the NeTV2 boards on the tweed network above, there are two NeTV2 development hosts on a **separate network** accessible via different hostnames:
 
-| Host                              | IP (via DNS)    | RPi Model             | Board                  | Connections         | SSH                                                        |
-| --------------------------------- | --------------- | --------------------- | ---------------------- | ------------------- | ---------------------------------------------------------- |
-| rpi5-netv2.iot.welland.mithis.com | 10.1.90.210/211 | RPi 5 Model B Rev 1.0 | NeTV2 (bare developer) | GPIO + PCIe Gen2 x1 | `tim@rpi5-netv2.iot.welland.mithis.com` (via `wg-desktop`) |
-| rpi3-netv2.iot.welland.mithis.com | 10.1.90.212/213 | RPi 3                 | NeTV2 (stock packaged) | GPIO only           | `pi@rpi3-netv2.iot.welland.mithis.com` (via `wg-desktop`)  |
+| Host                              | FPGA ([netv2-pin-mapping.md](netv2-pin-mapping.md)) | Connections         | SSH               |
+| --------------------------------- | ------------------------------------------------- | ------------------- | ----------------- |
+| rpi5-netv2.iot.welland.mithis.com | XC7A100T-FGG484-2                                 | GPIO + PCIe Gen2 x1 | `<user>@<host>`   |
+| rpi3-netv2.iot.welland.mithis.com | XC7A35T-FGG484-2                                  | GPIO only           | `<user>@<host>`   |
+
+Their addresses and Pi model revisions are not recorded in this repository;
+[netv2.md](netv2.md#host-connections) describes one setup on each Pi model.
+How to reach these hosts: see the site's operator.
 
 ### PMOD HAT Hosts (separate network)
 
-Additional PMOD-related RPi hosts on a separate `iot.welland.mithis.com` network:
+Additional PMOD-related RPi hosts on a separate `iot.welland.mithis.com` network.
+These hosts are not recorded in this repository beyond this table, nor in
+fpgas.online-infra or fpgas.online-docs: check with the site's operator before
+relying on them.
 
 | Host                             | RPi Model | Notes             |
 | -------------------------------- | --------- | ----------------- |
@@ -276,7 +327,7 @@ Source: [openFPGALoader](https://github.com/trabucayre/openFPGALoader), [worksho
 
 ### RP2040 USB (MicroPython)
 
-Used for: **Tiny Tapeout ASIC boards** (tt03p5–tt08 on pi-sw2-p3…p8) and **Tiny Tapeout FPGA Demo Boards** (fpga-1…fpga-4 on pi-sw2-p33…p36)
+Used for: **Tiny Tapeout ASIC boards** (tt03p5–tt08) and **Tiny Tapeout FPGA Demo Boards** (fpga-1…fpga-4)
 
 Both TT ASIC and FPGA Demo Boards use an RP2040 (v2 demo board) or RP2350B (v3) running the MicroPython TT SDK. The microcontroller presents a serial console on `/dev/ttyACM0` (`/dev/ttboard`), which the `fpgas-tt` daemon holds open and republishes as a WebSocket for the web Commander. On FPGA Demo Boards the RP2350 also loads bitstreams to the iCE40 FPGA, driven through the daemon's `/designs` and `/bitstream` endpoints.
 
@@ -289,7 +340,7 @@ Source: [TinyTapeout firmware](https://github.com/TinyTapeout/tt-micropython-fir
 Used for: **Arty A7** boards
 
 The FTDI FT2232 provides two USB interfaces. Interface 1 (`-if01-port0`) is the UART:
-- Serial device: `/dev/serial/by-id/usb-Digilent_Digilent_USB_Device_<SN>-if01-port0` → `/dev/ttyUSB1`
+- Serial device: `/dev/ttyUSB1` (its `/dev/serial/by-id` name is not recorded in this repository)
 - Baud rate: 115200 (LiteX default)
 - FPGA pins: TX=D10, RX=A9
 
@@ -329,7 +380,7 @@ The NeTV2 supports PCIe x1/x2/x4. On RPi5, it connects as PCIe Gen2 x1. The FPGA
 
 ### USB (Native)
 
-Used for: **Fomu EVT** (ValentyUSB on pi-sw1-p17), **Tiny Tapeout ASIC** (RP2040 on pi-sw2-p3…p8), **Tiny Tapeout FPGA Demo Board** (RP2350 on pi-sw2-p33…p36). An OpenVizsla on pi-sw1-p17 analyzes the Fomu's USB traffic.
+Used for: **Fomu EVT** (ValentyUSB, on the RPi 3B+ 00000000cc479fd1), **Tiny Tapeout ASIC** (RP2040), **Tiny Tapeout FPGA Demo Board** (RP2350). An OpenVizsla on the Fomu's Pi analyzes the Fomu's USB traffic.
 
 ### PMOD HAT
 
@@ -346,7 +397,8 @@ The PMOD HAT provides 3 PMOD ports (JA, JB, JC) connecting RPi GPIO pins to stan
 │                                                              │
 │ 2. PROGRAM FPGA                                              │
 │    - openFPGALoader (Arty): USB FTDI JTAG                    │
-│    - openFPGALoader (NeTV2): RPi GPIO bitbang JTAG           │
+│    - openocd (NeTV2, Pi 3/4): RPi GPIO bitbang JTAG;         │
+│      openFPGALoader rp1pio on a Pi 5                         │
 │    - openFPGALoader (Acorn): RPi GPIO bitbang JTAG,          │
 │      PCIe endpoint detached first                            │
 │    - openFPGALoader (Fomu): USB DFU                          │
@@ -359,12 +411,13 @@ The PMOD HAT provides 3 PMOD ports (JA, JB, JC) connecting RPi GPIO pins to stan
 │                                                              │
 │ 4. COLLECT RESULTS                                           │
 │    - Parse UART output for PASS/FAIL                         │
-│    - Check PCIe enumeration (NeTV2)                          │
-│    - Verify PMOD loopback signals (Arty)                     │
+│    - Check the PCIe link and BAR0 (Acorn)                    │
+│    - Identify the Pmod wiring (Arty `wiring`; the loopback   │
+│      test `pmod` runs only in -debug)                        │
 │    - Report results                                          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
 ## Known Issues
 
-- **Stale NFS handles after package upgrades in the shared NFS root**: upgrading a package (`fpgas-online-cam`, say) under running Pis leaves them with `ESTALE` on the replaced files: cameras go off air and `dpkg-query` reports `Stale file handle`. Only a reboot fixes it — expect it after any NFS-root package update.
+- **Stale NFS handles after package upgrades in the shared NFS root**: upgrading a package (`fpgas-online-cam`, say) under running Pis leaves them with `ESTALE` on the replaced files: `dpkg-query` reports `Stale file handle`. In infra's one measurement (pi-sw2-p33, 2026-09-24, after a root rebuild) the camera streams kept running. A reboot fixes it, and the boards now do it themselves: the nfsroot-watchdog restarts each Pi as it falls idle after a root update (fpgas.online-infra `ansible/roles/nfsroot_generation/README.md`), as on 24 Dec 2026 (fpgas.online-docs `docs/sites/welland.md`).
