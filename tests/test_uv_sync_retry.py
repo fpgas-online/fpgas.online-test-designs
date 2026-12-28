@@ -42,6 +42,9 @@ Operation too slow. Less than 1000 bytes/sec transferred the last 60 seconds" >&
   connect) echo "fatal: unable to access 'https://github.com/x.git/': Failed to connect to github.com port 443 \
 after 133000 ms: Connection timed out" >&2; exit 2 ;;
   git) git ls-remote "$FAKE_UV_URL" >&2; exit $? ;;
+  exit124) echo "error: something else" >&2; exit 124 ;;
+  hang) echo "   Updating https://github.com/litex-hub/pythondata-software-picolibc.git (HEAD)"
+      sleep 1000 & echo $! >> "$FAKE_UV_CALLS.children"; wait ;;
   *) echo "fake uv: no outcome for call $n" >&2; exit 99 ;;
 esac
 """
@@ -171,3 +174,93 @@ def test_every_workflow_installs_through_the_retry_except_the_driver_packages():
             if re.search(r"(^|[\s:])uv sync\b", line) and "uv_sync_retry.sh" not in line:
                 bare.setdefault(wf.name, []).append(n)
     assert set(bare) == {"acorn-litepcie.yml"}, bare
+
+
+def _alive(pid):
+    try:
+        status = pathlib.Path(f"/proc/{pid}/status").read_text()
+    except FileNotFoundError:
+        return False
+    return not re.search(r"^State:\s*Z", status, re.MULTILINE)
+
+
+def test_an_attempt_that_hangs_silently_is_ended_at_the_limit_and_retried(tmp_path):
+    """28 Dec 2026: uv logged "Updating ...picolibc.git" and then printed nothing and did not exit, three times,
+    with the low-speed limit set. The attempt is ended at UV_SYNC_ATTEMPT_SECONDS, with what was running, and
+    retried; nothing it started is left behind."""
+    proc, calls, took = _run(tmp_path, ["hang", "ok"], env={"UV_SYNC_ATTEMPT_SECONDS": "2"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert len(calls) == 2
+    assert "ending it (issue #465)" in proc.stderr
+    assert "the processes still running" in proc.stderr
+    assert "uv sync retried (issue #465)" in proc.stdout
+    assert took < 30
+    children = (tmp_path / "calls.children").read_text().split()
+    assert children and not any(_alive(int(c)) for c in children)
+
+
+def test_a_second_silent_hang_fails_the_step_with_124(tmp_path):
+    proc, calls, _ = _run(tmp_path, ["hang", "hang", "ok"], env={"UV_SYNC_ATTEMPT_SECONDS": "2"})
+    assert proc.returncode == 124
+    assert len(calls) == 2
+    assert "the second uv sync also reached the 2 s limit" in proc.stderr
+
+
+@pytest.mark.parametrize("value", ["abc", "0", "-5", "1.5"])
+def test_the_attempt_limit_must_be_whole_seconds_above_zero(tmp_path, value):
+    proc, calls, _ = _run(tmp_path, ["ok"], env={"UV_SYNC_ATTEMPT_SECONDS": value})
+    assert proc.returncode == 2
+    assert calls == []
+    assert "UV_SYNC_ATTEMPT_SECONDS" in proc.stderr
+
+
+def test_every_install_step_has_time_for_both_attempts():
+    """Two attempts at the default limit, each with its 10 s to end, must fit in the step's own timeout-minutes, or
+    the step is cut off before the retry has its turn."""
+    default = int(re.search(r'UV_SYNC_ATTEMPT_SECONDS:-([0-9]+)', SCRIPT.read_text()).group(1))
+    needed = 2 * (default + 10)
+    checked = 0
+    for wf in sorted(WORKFLOWS.glob("*.yml")):
+        lines = wf.read_text().splitlines()
+        for n, line in enumerate(lines):
+            # The PCIe build's container runs the script in its deps stage (build_in_container.sh).
+            if line.strip().startswith("run:") and ("uv_sync_retry.sh" in line or re.search(r"build_in_container\.sh .* deps$", line)):
+                step = lines[max(0, n - 3):n]
+                minutes = [int(m.group(1)) for s in step if (m := re.search(r"timeout-minutes:\s*([0-9]+)", s))]
+                if minutes:
+                    checked += 1
+                    assert minutes[-1] * 60 >= needed + 60, f"{wf.name}:{n + 1}: {minutes[-1]} min"
+    assert checked > 40
+
+
+def test_uv_exiting_124_by_itself_is_not_taken_for_an_ended_attempt(tmp_path):
+    """124 is only the wrapper's word for an attempt it ended; uv's own 124 is an ordinary failure."""
+    proc, calls, _ = _run(tmp_path, ["exit124", "ok"])
+    assert proc.returncode == 124
+    assert len(calls) == 1
+    assert "not on a stalled git fetch" in proc.stderr
+
+
+def test_a_terminated_wrapper_ends_the_attempt_it_runs(tmp_path):
+    """The attempt runs in a process group of its own, so a Ctrl-C or a cancelled step reaches only the wrapper: it
+    must end the attempt, not leave uv running."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "uv").write_text(FAKE_UV)
+    (bin_dir / "uv").chmod(0o755)
+    (tmp_path / "calls").write_text("")
+    (tmp_path / "outcomes").write_text("hang\n")
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_HTTP_LOW_SPEED")}
+    env.update(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", FAKE_UV_CALLS=str(tmp_path / "calls"),
+               FAKE_UV_OUTCOMES=str(tmp_path / "outcomes"), FAKE_UV_REPORTS=str(REPORTS))
+    proc = subprocess.Popen(["bash", str(SCRIPT), "--extra", "build"], env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True)
+    children = tmp_path / "calls.children"
+    deadline = time.monotonic() + 20
+    while not (children.exists() and children.read_text().strip()) and time.monotonic() < deadline:
+        time.sleep(0.1)
+    proc.terminate()
+    proc.communicate(timeout=20)
+    assert proc.returncode == 130
+    time.sleep(1)
+    assert not any(_alive(int(c)) for c in children.read_text().split())
