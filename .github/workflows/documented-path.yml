@@ -22,6 +22,9 @@ on:
       - "mk/**"
       - "scripts/install_toolchains.py"
       - "scripts/apt_install.py"
+      # CI's install action and its cache script: build-uart-test.yml installs with them (make setup does not)
+      - ".github/actions/install-toolchains/**"
+      - "scripts/apt_deb_cache.py"
       - "scripts/uv_sync_retry.sh"
       - "scripts/check_documented_build.py"
       - "scripts/compare_builds.py"

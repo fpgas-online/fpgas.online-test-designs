@@ -11,9 +11,10 @@ KNOWN_NOT_STRICT), and a program that runs a file (uv run, uv tool run, uvx, pyt
 must be given a literal .py or .sh of ours as its first operand; anything else fails the test, unless its line is
 listed, by exact text and with its reason, in NOT_BUILD_LINES (a pytest run, ruff, a comment, a message) (#520).
 
-How: the lines are read as raw text, comments included, with no shell parsing, so no quoting or comment rule can
-hide a build (#511). Each line is cut into commands at runs of ;&|; quotes and backslashes are taken out of a word,
-as the shell joins them. A job that calls another workflow, and a "Build: " workflow with no script found, fail.
+How: the lines (of each step, and of each step of a local composite action a step uses) are read as raw text,
+comments included, with no shell parsing, so no quoting or comment rule can hide a build (#511). Each line is cut
+into commands at runs of ;&|; quotes and backslashes are taken out of a word, as the shell joins them. A job that
+calls another workflow, and a "Build: " workflow with no script found, fail.
 
 What it does NOT see:
 - an interpreter or script held in a variable or a matrix value and run as the program: `"$PY" x.py`,
@@ -22,7 +23,8 @@ What it does NOT see:
   that runs another script, and any other runner;
 - a script reached through a file that is not a .sh of ours at a literal path: a Makefile, or a .sh named through
   a variable;
-- inline code under `shell: python`, and composite actions (there are none);
+- inline code under `shell: python`, and an action from another repository (a local composite action, `uses: ./…`,
+  is read: its steps' lines count as the calling step's, as .github/actions/install-toolchains's do);
 - a .py with a suffix after it: `x.py.bak` and `x.py:main` check x.py;
 - whether a Vivado build meets timing: they are not nextpnr (#507).
 
@@ -72,6 +74,7 @@ PACKAGED = {
 HELPERS = {
     "designs/_shared/patch_gtp_sitetype.py": "patches the openXC7 chipdb's GTP site type (build_in_container.sh)",
     "scripts/install_toolchains.py": "installs the toolchains",
+    "scripts/apt_deb_cache.py": "restores, checks and downloads the toolchains' .deb files (install-toolchains action)",
     "designs/_shared/fasm2frames_wrapper.py": "copied into the openXC7 container as fasm2frames",
 }
 
@@ -218,11 +221,27 @@ def _build_workflows(texts=None):
             yield path, str(workflow["name"]), workflow
 
 
+def _step_runs(step):
+    """A step's run text, or for a step that uses a local composite action (`./…`), each of its steps' run texts,
+    through any local action those use. A local action with no action.yml fails: it would be a step not read."""
+    uses = str(step.get("uses", ""))
+    if uses.startswith("./"):
+        path = ROOT / uses.removeprefix("./") / "action.yml"
+        assert path.is_file(), f"{uses}: no {path.relative_to(ROOT)}, so its steps cannot be read"
+        action = yaml.safe_load(path.read_text())
+        assert action["runs"]["using"] == "composite", f"{uses}: not a composite action, which this test cannot read"
+        for inner in action["runs"]["steps"]:
+            yield from _step_runs(inner)
+    yield step.get("run", "")
+
+
 def _job_lines(job):
-    """Every raw line of a job's steps, blanks squeezed: comments included, nothing parsed."""
+    """Every raw line of a job's steps (and of the local composite actions they use), blanks squeezed: comments
+    included, nothing parsed."""
     for step in job.get("steps", []):
-        for line in _step_text(step.get("run", "")).splitlines():
-            yield " ".join(line.split())
+        for run in _step_runs(step):
+            for line in _step_text(run).splitlines():
+                yield " ".join(line.split())
 
 
 def _build_lines():
@@ -513,6 +532,28 @@ def test_a_listed_line_is_in_a_build_step_and_has_a_reason(line, reason):
     """An entry goes when its line does: a stale one cannot wait for a build to be written that matches it."""
     assert reason.strip(), f"{line!r}: an empty reason"
     assert line in _build_lines(), f"{line!r}: no Build step has this line any more"
+
+
+def test_a_local_composite_action_is_read_as_its_steps():
+    """#453: the toolchain install moved into .github/actions/install-toolchains; its lines are still read, so a
+    build there would be checked, and its scripts are the listed helpers, not builds."""
+    job = {"steps": [{"uses": "actions/checkout@v4"}, {"uses": "./.github/actions/install-toolchains"}]}
+    lines = list(_job_lines(job))
+    assert 'python3 "$GITHUB_WORKSPACE/scripts/apt_deb_cache.py" check "$RUNNER_TEMP/apt-debs" "$CACHE_HIT"' in lines
+    install = 'python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" --apt-archives "$RUNNER_TEMP/apt-debs" $KINDS'
+    assert install in lines and install in _build_lines()
+    problems = []
+    assert (
+        {s for line in lines for s in _check_line(line, "w.yml", "j", problems)}
+        == {
+            "scripts/apt_deb_cache.py",
+            "scripts/install_toolchains.py",
+        }
+        <= set(HELPERS)
+    )
+    assert not problems
+    with pytest.raises(AssertionError, match=r"no \.github/actions/missing/action\.yml"):
+        list(_job_lines({"steps": [{"uses": "./.github/actions/missing"}]}))
 
 
 def test_a_shell_script_of_ours_is_followed_through_github_workspace_and_inside_another():

@@ -33,11 +33,11 @@ physically connected.
 This repository's build workflows give each board its own job, with no matrix: for example,
 `.github/workflows/build-uart-test.yml` has the jobs `build-arty:`, `build-netv2-a7-35:`, `build-fomu:` and
 others. No `Build:` workflow uses a matrix. `.github/workflows/reproducible-build.yml`, which builds designs three
-times to compare them, does, with `fail-fast: false` (lines 62-63). The excerpts below are quoted exactly from
+times to compare them, does, with `fail-fast: false` (lines 64-65). The excerpts below are quoted exactly from
 `.github/workflows/build-uart-test.yml`, whose name is `"Build: UART Test"` (line 2); every build workflow's name begins
 with `Build:`.
 
-The triggers and concurrency group (lines 4-30). A new push to a pull request
+The triggers and concurrency group (lines 4-32). A new push to a pull request
 cancels its stale run (this page gives the reason as the organisation's 20 concurrent jobs, a GitHub plan limit
 that no file of ours records); a push to a pull request branch is built once, by `pull_request`, not twice:
 
@@ -61,6 +61,8 @@ on:
       - "scripts/uv_sync_retry.sh"
       - "scripts/apt_install.py"
       - "scripts/install_toolchains.py"
+      - "scripts/apt_deb_cache.py"
+      - ".github/actions/install-toolchains/**"
   workflow_dispatch:
 
 # A new push to a pull request cancels that pull request's older, now stale, run.
@@ -71,7 +73,7 @@ concurrency:
   cancel-in-progress: true
 ```
 
-One job, the Arty A7-35T build (lines 50-83):
+One job, the Arty A7-35T build (lines 52-87):
 
 ```yaml
   build-arty:
@@ -83,7 +85,9 @@ One job, the Arty A7-35T build (lines 50-83):
 
       - name: Install openXC7 toolchain and cross compiler
         timeout-minutes: 45
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" openxc7 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: openxc7 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -110,7 +114,7 @@ One job, the Arty A7-35T build (lines 50-83):
           if-no-files-found: error
 ```
 
-The Fomu job (lines 155-185) installs the iCE40 toolchain instead, and uploads a `.bin`, not a `.bit`:
+The Fomu job (lines 163-195) installs the iCE40 toolchain instead, and uploads a `.bin`, not a `.bit`:
 
 ```yaml
   build-fomu:
@@ -122,7 +126,9 @@ The Fomu job (lines 155-185) installs the iCE40 toolchain instead, and uploads a
 
       - name: Install iCE40 toolchain and cross compiler
         timeout-minutes: 30
-        run: python3 "$GITHUB_WORKSPACE/scripts/install_toolchains.py" ice40 riscv
+        uses: ./.github/actions/install-toolchains
+        with:
+          kinds: ice40 riscv
 
       - name: Install uv
         timeout-minutes: 5
@@ -148,9 +154,14 @@ The Fomu job (lines 155-185) installs the iCE40 toolchain instead, and uploads a
 
 ## Toolchain Installation in CI
 
-This repository's build workflows install their FPGA toolchains with
-`python3 scripts/install_toolchains.py KIND...` (`openxc7`, `ice40`, `riscv`), except the PCIe Enumeration
-build, which runs in the pinned `regymm/openxc7` image. The options below are general background.
+This repository's build workflows install their FPGA toolchains with the local action
+`.github/actions/install-toolchains` (input `kinds`: `openxc7`, `ice40`, `riscv`), except the PCIe Enumeration
+build, which runs in the pinned `regymm/openxc7` image. The action runs `scripts/install_toolchains.py KIND...`, with
+the apt `.deb` files kept in GitHub's Actions cache by `scripts/apt_deb_cache.py` (issue #453): the key is made from
+the exact files apt would download, and every restored or downloaded file is checked against the size and sha256 in
+the signed apt index before it is used, because apt does not check a cached file's hash. A file that does not match
+fails the step. The openXC7 snap is not cached. `make install-toolchains` runs the script with no cache. The options
+below are general background.
 
 ### openXC7 (Xilinx 7-Series)
 
