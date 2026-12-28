@@ -25,8 +25,9 @@ What the Acorn's check does to the card and the host:
   (`/var/lib/fpgas-online/verify-state.json`).
 * It exits 0 only for a pass. The summary is on the terminal; the same as JSON is in
   `/run/fpgas-online/verify.json`.
-* To keep the packages across boots, they have to go into the image the host boots from; that is the host
-  owner's root image, not something these packages do.
+* On a netboot root, what is installed by hand may not last a reboot: such a root keeps `/var/lib` in tmpfs
+  (`state.py`). We have no procedure for a host owner's image: to keep the packages, add them to the image the
+  host boots from.
 * The check needs no bitstream file of yours. The images it compares the card's flash with, and the design
   that converts a card, are installed with it by `fpgas-online-acorn-bitstreams`, in
   `/usr/share/fpgas-online/acorn-pcie/images/` (for a CLE-101: `acorn-cle-101-sqrl_acorn.bit` and the two
