@@ -79,6 +79,13 @@ jobs:
       # this job failed on every PR (push runs of the same commit passed).
       HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
+      # scripts/gh_api_retry.sh, which the download step runs (#546); this job needs nothing else of the tree.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts/gh_api_retry.sh
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
       # wait-on-check-action fails outright if no check matches when it first looks. After a
       # push to a pull request cancels the older run (concurrency, above), the new build runs
       # can briefly have no jobs yet, so wait here until at least one build check exists.
@@ -166,15 +173,17 @@ jobs:
         run: |
           mkdir -p bitstreams
 
+          # Both calls go through scripts/gh_api_retry.sh: one HTTP 503 from GitHub's API on one artifact
+          # download stopped the publish of c674a14 (#546). It tries a failed call again, then fails loudly.
           download_run() {
             # List artifacts for this run
-            artifacts=$(gh api "repos/${{ github.repository }}/actions/runs/$1/artifacts" \
+            artifacts=$(bash "$GITHUB_WORKSPACE/scripts/gh_api_retry.sh" "repos/${{ github.repository }}/actions/runs/$1/artifacts" \
               --jq '.artifacts[] | "\(.id) \(.name)"')
 
             while IFS=' ' read -r artifact_id artifact_name; do
               [ -z "$artifact_id" ] && continue
               echo "Downloading: ${artifact_name} (artifact ${artifact_id} from run $1)"
-              gh api "repos/${{ github.repository }}/actions/artifacts/${artifact_id}/zip" > "/tmp/${artifact_name}.zip"
+              bash "$GITHUB_WORKSPACE/scripts/gh_api_retry.sh" "repos/${{ github.repository }}/actions/artifacts/${artifact_id}/zip" > "/tmp/${artifact_name}.zip"
               mkdir -p "bitstreams/${artifact_name}"
               unzip -o "/tmp/${artifact_name}.zip" -d "bitstreams/${artifact_name}"
               rm "/tmp/${artifact_name}.zip"
