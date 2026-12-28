@@ -74,7 +74,7 @@ These are the checks `test_spiflash.py` makes (its default mode, for the custom 
 | Whole JEDEC ID | Matches the expected ID, where the script holds one (Fomu EVT) or `--expected-jedec` gives one | Any of the three bytes differs |
 
 There is no separate manufacturer or capacity check: the comparison is of all three bytes. The script prints
-`RESULT: PASS` and exits 0, or the whole output, `RESULT: FAIL`, and exits 1.
+`RESULT: PASS` and exits 0, or the whole output, `RESULT: FAIL`, and exits 1. A malformed `--expected-jedec` exits 2.
 
 With `--bios` it reads a standard LiteX BIOS boot instead, and passes if any line mentions an SPI flash before the
 `litex>` prompt. Our designs run the custom firmware, not the BIOS.
@@ -84,7 +84,7 @@ With `--bios` it reads a standard LiteX BIOS boot instead, and passes if any lin
 | Symptom | Likely Cause |
 |---------|-------------|
 | Returns `0xFFFFFF` | SPI bus not connected, flash not powered, or wrong CS pin |
-| Returns `0x000000` | SPI MISO line stuck low, or flash in reset (the firmware's own message says "MISO stuck low or no device") |
+| Returns `0x000000` | SPI MISO line stuck low, or flash in reset (the firmware prints only `SPI_FLASH_TEST: FAIL`, for all zeros as for all `0xFF`) |
 | Wrong manufacturer ID | Different flash chip than expected (check board revision) |
 | Correct manufacturer, wrong capacity | Board revision with different flash size |
 
@@ -186,7 +186,7 @@ Our Arty, NeTV2 and Acorn SPI flash test SoCs use `designs/_shared/s7_spi_flash.
 
 They have no memory-mapped (`mmap`) register. The Fomu's SoC uses `designs/_shared/ice40_spi_flash.py` instead.
 
-Source: [LiteSPI library](https://github.com/litex-hub/litespi)
+Source: `designs/_shared/s7_spi_flash.py` and `designs/_shared/ice40_spi_flash.py` (neither uses LiteSPI).
 
 ## Host-Side Test Script
 

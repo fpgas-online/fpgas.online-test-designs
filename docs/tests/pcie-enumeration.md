@@ -80,8 +80,9 @@ sudo lspci -vvv -d 10ee:7011 | grep -E "LnkCap|LnkSta"
 
 Expected values:
 - **Link Capability:** Speed 5GT/s (Gen2), Width x1. The script prints this line but does not check it.
-- **Link Status:** Speed 2.5GT/s or 5GT/s (Gen1 or Gen2), Width x1. The script checks these. When `lspci` shows no
-  `LnkSta` line, it reads `current_link_speed` and `current_link_width` from sysfs instead.
+- **Link Status:** Speed 2.5GT/s or 5GT/s (Gen1 or Gen2), Width x1. The script checks these. When `lspci` shows neither a
+  `LnkCap` nor a `LnkSta` line, it reads `current_link_speed` and `current_link_width` from sysfs instead; with a
+  `LnkCap` line but no `LnkSta` line, the speed and width are unknown and the test fails.
 
 ### Step 5: BAR Verification
 
@@ -101,11 +102,12 @@ These are the checks `host/test_pcie_enumeration.py` makes, in its order:
 | Device detection | `10ee:<device ID>` appears in `lspci` within about 4 s (20 tries, 0.2 s apart) | Device not found: the test lists every PCIe device and stops |
 | Config space | `setpci` reads back the vendor ID `10ee` and the expected device ID | Either differs |
 | Link speed | The Link Status speed (or sysfs's) contains `2.5` or `5` | Anything else, or none |
-| Link width | x1 | Anything else, or none |
+| Link width | `x1` (or `1`, from sysfs) | Anything else, or none |
 | BAR allocation | Every region `lspci` lists has a non-zero address | Any one region unallocated, or no region listed |
 
 The device ID is `7011` or `7021`, from the flow that built the bitstream ([Expected Vendor/Device ID](#expected-vendordevice-id)).
-The script prints `=== Results: N/M passed ===`, then `PASS` and exits 0, or the failures and exits 1.
+The script prints `=== Results: N/M passed ===`, then `PASS` and exits 0, or the failures and exits 1. A failed
+rescan exits 1 after the results line alone; a failed `--program` exits 1 before it; a usage error exits 2.
 
 ## Host-Side Commands
 
@@ -128,7 +130,7 @@ sudo setpci -s <BDF> VENDOR_ID.w   # Should return 10ee
 sudo setpci -s <BDF> DEVICE_ID.w   # Should return 7011
 sudo setpci -s <BDF> COMMAND.w     # Check command register (the script does not read it)
 
-# 5. Check link status via sysfs (the script's fallback when lspci shows no LnkSta)
+# 5. Check link status via sysfs (the script's fallback when lspci shows neither LnkCap nor LnkSta)
 cat /sys/bus/pci/devices/<BDF>/current_link_speed
 cat /sys/bus/pci/devices/<BDF>/current_link_width
 ```

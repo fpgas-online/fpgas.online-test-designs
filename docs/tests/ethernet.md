@@ -27,10 +27,11 @@ The test supports one arrangement: a USB Ethernet adapter on the Pi, cabled to t
 that adapter the address `192.168.1.100/24` itself, and sends its ARP and ping out of it. The FPGA's address,
 `192.168.1.50`, is fixed in the test (`designs/ethernet-test/host/test_ethernet.py`).
 
-An interface the Pi itself uses (it carries the default route or an address of its own, or is under a bridge or
-VLAN) is never chosen: a Pi 3B+'s only Ethernet port is itself on USB, and readdressing it would take the Pi's own
+The automatic search never chooses an interface the Pi itself uses (it carries the default route or an address of
+its own, or is under a bridge or VLAN): a Pi 3B+'s only Ethernet port is itself on USB, and readdressing it would take the Pi's own
 network away. So a cable from the FPGA to the Pi's own switch, or to the Pi's own Ethernet port, is not a setup this
-test runs. With two free adapters, it refuses to guess: give `--interface`.
+test runs. With two free adapters, it refuses to guess: give `--interface`. `--interface` is not checked: naming
+the Pi's own interface readdresses it and takes the Pi's network away.
 
 ## Prerequisites
 
@@ -56,7 +57,7 @@ Source: [LiteEth library](https://github.com/enjoy-digital/liteeth)
 
 1. The host script finds the free USB Ethernet adapter (or takes `--interface`) and gives it `192.168.1.100/24`.
 2. On boot, the LiteX BIOS firmware initializes the Ethernet PHY and prints the MAC address over UART.
-3. The host script reads the UART for up to 30 s, until the `litex>` prompt, and records the MAC address it sees
+3. The host script reads the UART for up to 30 s, until the `litex>` prompt (or a line with `RUNTIME`), and records the MAC address it sees
    (the last one, if the output has several). A MAC outside LiteX's default range (`10:e2:d5:…`), or none at all, is printed and does not fail the test.
 4. It then waits up to 60 s for the adapter to have a link. With no link it does not try ARP or ping, and says so.
 
@@ -216,8 +217,7 @@ ping -c 10 -W 2 -I <adapter> 192.168.1.50
 ```
 
 No test of ours checks the `arping` and `ping` command lines: they are the script's own
-(`test_arp` and `test_ping` in `test_ethernet.py`). Without `-I`, on a Pi with more than one interface, the packets
-may leave by another one.
+(`test_arp` and `test_ping` in `test_ethernet.py`), which send them out of the adapter with `-I`.
 
 ## References
 
