@@ -35,7 +35,8 @@ Each test checks its bitstream's sha256 against the `-bitstreams` package's mani
 * The Arty and NeTV2 are left running openFPGALoader's SPI-over-JTAG bridge (used to read the flash back), and the
   TT FPGA a design that moves its display
   ([what the TT FPGA is left running](tt-fpga.md#what-the-tt-fpga-is-left-running)). Each returns to its flash image at
-  its next power cycle (the TT FPGA has none: it is empty until something is loaded). The Fomu's check ends by
+  its next power cycle (the TT FPGA has none: its breakout has no configuration flash, and the demo board's RP2350
+  loads each design from the Pi). The Fomu's check ends by
   resetting it back to foboot (the `foboot-after` step, below).
 * The Arty and NeTV2 have their whole JTAG IDCODE read and decoded before the tests, and the result is reported as their first test, `jtag`
   ([the JTAG IDCODE](idcode-and-dna.md#the-jtag-idcode)): a part that is not the variant's fails the board. Then their device
@@ -106,7 +107,7 @@ The report puts each planned test in one of four groups, and the dashboards grou
 | `basic` | `jtag`, `wiring` |
 | `memory` | `flash`, `ddr`, `spram` |
 | `peripherals` | `uart`, `p2-uart`, `p2-serial`, `p2-gpio`, `ethernet` |
-| `board-specific` | `pcie-link`, `pcie-bar0`, `power-cycle`, `rp1-pio`, `scratch`, `foboot`, `foboot-after`, `sdk`, `dip-switches`, `pmod`, `header` |
+| `board-specific` | `pcie-link`, `pcie-bar0`, `power-cycle`, `rp1-pio`, `scratch`, `foboot`, `foboot-after`, `sdk`, `dip-switches`, `pmod`, `pmod-pin-id`, `header` |
 
 ### The Arty A7 check at boot
 

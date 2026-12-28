@@ -32,7 +32,9 @@ first) ends in `pass`. So does the line of each test that ran (four spaces in, t
 
 Other lines four spaces in are not tests:
 
-- on an Acorn, a test that does not apply (`not run`), and a flash slot's `match`;
+- the board's own reasons, which belong to no one test;
+- a test that was not run (`not run`, with why), on any board;
+- on an Acorn, a flash slot's `match`;
 - a flash note (`flash none: …`, `flash not read back: …`);
 - `left running`, and a `WARNING`.
 

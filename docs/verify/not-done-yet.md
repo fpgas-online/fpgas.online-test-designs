@@ -9,7 +9,9 @@ What [verify-goals.md](../verify-goals.md) asks for that the check does not do y
 
 * The Arty, NeTV2, Fomu and TT FPGA are checked with the single-function test designs, loaded one at a time,
   not with the full test design.
-* `wiring` checks each Pmod pin in one direction only, FPGA to Pi.
+* On the boards whose `wiring` test is `identify_pmod_pins.py`, it checks each Pmod pin in one direction only, FPGA
+  to Pi. The Tiny Tapeout chip board's test (`tt_pmod_wiring.py`) also walks the other way: the Pi pulls each line
+  up and the demo board's microcontroller reads it.
 * On an Arty, `wiring` does not test the six wires on HAT JA pins 2-4 and JB pins 2-4 (they share three Pi
   pins, and the Arty design sends on both at once); its output says so. The TT FPGA's design takes turns there
   and tests all 24 ([fpgas.online-test-designs issue 142: six of the 24 Pmod wires of a TT FPGA board are not tested by
