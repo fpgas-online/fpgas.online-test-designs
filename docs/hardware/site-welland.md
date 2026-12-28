@@ -107,11 +107,12 @@ property of a board: where a section names one, it says when it was seen.
 On 2026-10-02 the four Arty hosts answered on sw2 p9, p10, p12 and p15
 ([current verify results](../verify/current-results.md#current-results)).
 
-Each Arty A7 connects via FTDI FT2232C/D/H (USB VID:PID `0403:6010`, labelled "Digilent USB Device"). The FT2232 provides two interfaces:
+Each Arty A7 connects via FTDI FT2232C/D/H (USB VID:PID `0403:6010`). The FT2232 provides two interfaces:
 - **if00** → `/dev/ttyUSB0` — JTAG (used by openFPGALoader)
 - **if01** → `/dev/ttyUSB1` — UART serial console (115200 baud)
 
-The serial device path is: `/dev/serial/by-id/usb-Digilent_Digilent_USB_Device_<SERIAL>-if01-port0`
+The UART's `/dev/serial/by-id` name is not recorded in this repository; the
+boot check uses `/dev/ttyUSB1` ([the check's tests](../verify/tests.md)).
 
 Each RPi also has a separate USB Ethernet adapter connected to the Arty's Ethernet port for network testing.
 
@@ -262,7 +263,10 @@ How to reach these hosts: see the site's operator.
 
 ### PMOD HAT Hosts (separate network)
 
-Additional PMOD-related RPi hosts on a separate `iot.welland.mithis.com` network:
+Additional PMOD-related RPi hosts on a separate `iot.welland.mithis.com` network.
+These hosts are not recorded in this repository beyond this table, nor in
+fpgas.online-infra or fpgas.online-docs: check with the site's operator before
+relying on them.
 
 | Host                             | RPi Model | Notes             |
 | -------------------------------- | --------- | ----------------- |
@@ -329,7 +333,7 @@ Source: [TinyTapeout firmware](https://github.com/TinyTapeout/tt-micropython-fir
 Used for: **Arty A7** boards
 
 The FTDI FT2232 provides two USB interfaces. Interface 1 (`-if01-port0`) is the UART:
-- Serial device: `/dev/serial/by-id/usb-Digilent_Digilent_USB_Device_<SN>-if01-port0` → `/dev/ttyUSB1`
+- Serial device: `/dev/ttyUSB1` (its `/dev/serial/by-id` name is not recorded in this repository)
 - Baud rate: 115200 (LiteX default)
 - FPGA pins: TX=D10, RX=A9
 
@@ -386,7 +390,8 @@ The PMOD HAT provides 3 PMOD ports (JA, JB, JC) connecting RPi GPIO pins to stan
 │                                                              │
 │ 2. PROGRAM FPGA                                              │
 │    - openFPGALoader (Arty): USB FTDI JTAG                    │
-│    - openFPGALoader (NeTV2): RPi GPIO bitbang JTAG           │
+│    - openocd (NeTV2, Pi 3/4): RPi GPIO bitbang JTAG;         │
+│      openFPGALoader rp1pio on a Pi 5                         │
 │    - openFPGALoader (Acorn): RPi GPIO bitbang JTAG,          │
 │      PCIe endpoint detached first                            │
 │    - openFPGALoader (Fomu): USB DFU                          │
@@ -399,12 +404,13 @@ The PMOD HAT provides 3 PMOD ports (JA, JB, JC) connecting RPi GPIO pins to stan
 │                                                              │
 │ 4. COLLECT RESULTS                                           │
 │    - Parse UART output for PASS/FAIL                         │
-│    - Check PCIe enumeration (NeTV2)                          │
-│    - Verify PMOD loopback signals (Arty)                     │
+│    - Check the PCIe link and BAR0 (Acorn)                    │
+│    - Identify the Pmod wiring (Arty `wiring`; the loopback   │
+│      test `pmod` runs only in -debug)                        │
 │    - Report results                                          │
 └──────────────────────────────────────────────────────────────┘
 ```
 
 ## Known Issues
 
-- **Stale NFS handles after package upgrades in the shared NFS root**: upgrading a package (`fpgas-online-cam`, say) under running Pis leaves them with `ESTALE` on the replaced files: cameras go off air and `dpkg-query` reports `Stale file handle`. Only a reboot fixes it — expect it after any NFS-root package update.
+- **Stale NFS handles after package upgrades in the shared NFS root**: upgrading a package (`fpgas-online-cam`, say) under running Pis leaves them with `ESTALE` on the replaced files: `dpkg-query` reports `Stale file handle`. In infra's one measurement (pi-sw2-p33, 2026-09-24, after a root rebuild) the camera streams kept running. A reboot fixes it, and the boards now do it themselves: the nfsroot-watchdog restarts each Pi as it falls idle after a root update (fpgas.online-infra `ansible/roles/nfsroot_generation/README.md`), as on 24 Dec 2026 (fpgas.online-docs `docs/sites/welland.md`).
