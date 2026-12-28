@@ -9,8 +9,8 @@ Local machine                    RPi host                      FPGA board
 ─────────────                    ────────                      ──────────
 verify_hardware.py
   │
-  ├── ssh_upload(bitstream) ──────> ~/uart_arty.bit
-  ├── ssh_upload(test_script) ───> ~/test_uart.py
+  ├── ssh_upload(bitstream) ──────> <home>/uart_arty.bit
+  ├── ssh_upload(test_script) ───> <home>/test_uart.py
   ├── ssh_run(pre_test) ─────────> stop serial-getty, kill interfering processes
   ├── ssh_run(program_cmd) ──────> openFPGALoader ─────────────> FPGA configured
   └── ssh_run(test_cmd) ─────────> python3 test_uart.py ──────> UART echo test
@@ -27,7 +27,7 @@ gateway (`GATEWAYS`). Every command is one OpenSSH hop through the gateway
 with `ProxyJump`, so there is no nested quoting:
 
 ```
-local ──ssh -o ProxyJump=pi@tweed.welland.mithis.com──> pi@10.21.2.46 'sudo -n sh -c ...'
+local ──ssh -o ProxyJump=pi@tweed.welland.mithis.com──> <user>@<a Pi's address> 'sudo -n sh -c ...'
 ```
 
 - The gateway login is the restricted `pi` jump account (rbash, only `ssh`
@@ -65,13 +65,13 @@ failures; the same boards pass when run sequentially.
 The `HOSTS` dict maps host names to their properties:
 
 ```python
-"pi33": {"ssh_type": "tweed", "target": "10.21.0.133", "board": "tt"}
+"<host>": {"ssh_type": "gateway", "gateway": "<site>", "target": "<address>", "board": "tt"}
 "rpi5-netv2": {"ssh_type": "direct", "target": "tim@rpi5-netv2...", "board": "netv2",
                "variant": "a7-100", "serial_port": "/dev/ttyAMA0"}
 ```
 
-- **`board`**: Which FPGA board is attached (arty, fomu, tt, netv2).
-- **`variant`** (NeTV2 only): The FPGA variant (a7-35 or a7-100). The NeTV2 comes in two variants with different FPGAs, requiring different bitstreams.
+- **`board`**: Which FPGA board is attached (arty, fomu, tt, netv2, acorn).
+- **`variant`**: The FPGA variant. A NeTV2 comes with two FPGAs (`a7-35` or `a7-100`), and `generate_tests()` then uploads that variant's own bitstream when CI built one. The Acorn hosts carry a variant too (`cle-215+`).
 - **`serial_port`** (NeTV2 only): Host-specific serial device override. On a site Pi it is `/dev/ttyAMA0` on every model: the RP1's PL011 on a Pi 5 (`dtoverlay=uart0-pi5`), and on a Pi 3B+ the PL011 that `dtoverlay=disable-bt` gives back to GPIO14/15. Only a Pi 3B+ without disable-bt has the mini UART, `/dev/ttyS0`, there ([netv2-pin-mapping.md](hardware/netv2-pin-mapping.md#serial-device-by-host)).
 
 ## Test Generation
@@ -82,13 +82,14 @@ The `HOSTS` dict maps host names to their properties:
 
 2. **Serial port override**: If the host defines `serial_port`, any `--port /dev/xxx` in the test_args is rewritten to match. This handles RPi 3 vs RPi 5 UART device differences for the same board type.
 
-3. **Programming command**: Either from `PROGRAM_CMD[board]` or `HOST_PROGRAM_CMD[host_name]` for hosts that need special programming (NeTV2 uses different JTAG interfaces on each RPi model).
+3. **Programming command**: the first of the design's own `program_cmd` for that board (the TT PMOD loopback has one), `HOST_PROGRAM_CMD[host_name]`, and `PROGRAM_CMD[board]`. A NeTV2 has no `PROGRAM_CMD` entry: each NeTV2 host has its own, since each Pi model drives JTAG differently.
 
-4. **Test command**: `python3 ~/test_<design>.py <test_args>`.
+4. **Test command**: `python3 <home>/test_<design>.py <test_args>` (`<home>` is the login user's home, `remote_home()`:
+   `/root` for a root login, `/home/<user>` otherwise), with `sudo -n` in front on a direct host that does not log in as root when the design needs root.
 
 ## File Upload
 
-`ssh_upload()` pipes file contents through SSH stdin to `cat > <remote_path>`. This avoids `scp` shell-escaping issues with double-hop SSH. The file data is read locally and sent as raw bytes.
+`ssh_upload()` pipes file contents through SSH stdin to `cat > <remote_path>`. This avoids shell-escaping issues with file paths. The file data is read locally and sent as raw bytes.
 
 For TT FPGA boards, `EXTRA_UPLOADS` sends an additional helper script from `designs/_host/` (`tt_test_wrapper.py`) that loads the design with `openFPGALoader -b tt_fpga` and bridges the UART.
 
@@ -107,7 +108,7 @@ Pre-test commands handle several board-specific issues:
 - `netv2-status.js` — A Node.js monitoring app (managed by pm2) that continuously sends `json on` commands to the FPGA BIOS via the serial port
 - `fuser -k` — Kills any remaining process holding the serial device
 - `chmod 666` — After serial-getty releases the device, its permissions revert to root-only
-- `pinctrl set 14 a4; pinctrl set 15 a4` — RPi 5 only: after serial-getty stops, GPIO14/15 revert from UART function to plain GPIO mode. This command sets them back to the UART alternate function (ALT4 = TXD0/RXD0). RPi 3 doesn't need this because its mini UART pins don't change function.
+- `pinctrl set 14 a4; pinctrl set 15 a4` — run where `pinctrl` is installed: on a Pi 5, after serial-getty stops, GPIO14/15 revert from UART function to plain GPIO mode. This command sets them back to the UART alternate function (ALT4 = TXD0/RXD0).
 
 ## FPGA Programming
 
@@ -115,14 +116,15 @@ Programming varies by board:
 
 **Arty**: `openFPGALoader -b arty <bitstream>` — USB JTAG via the on-board FTDI chip.
 
-**Fomu**: `openFPGALoader -b fomu <bitstream>` — USB DFU protocol. The Fomu EVT boots into a DFU bootloader from SPI flash. The bootloader has a ~3 minute timeout; after that it loads the user bitstream from SPI flash (which typically has no USB, making the Fomu disappear from USB). If DFU has timed out, the script triggers a **PoE power cycle** (see below) to reset the Fomu back into the bootloader.
+**Fomu**: `openFPGALoader -b fomu <bitstream>` — USB DFU protocol. The Fomu EVT boots into a DFU bootloader from SPI flash. The bootloader has a ~3 minute timeout; after that it loads the user bitstream from SPI flash (which typically has no USB, making the Fomu disappear from USB). If DFU has timed out, the script tries a **PoE power cycle** (see below) to reset the Fomu back into the bootloader; that needs a PoE port recorded for the host, and no Fomu host in `HOSTS` has one.
 
 **NeTV2 (rpi5)**: `sudo openFPGALoader -c rp1pio --pins 27:22:4:17 <bitstream>` — JTAG via the RPi 5's RP1 PIO block. The pin numbers are TDI:TDO:TCK:TMS mapped to specific GPIO pins on the 40-pin header.
 
 **NeTV2 (rpi3)**: `sudo openocd -f alphamax-rpi.cfg -c 'init; pld load 0 <bitstream>; exit'` — JTAG via OpenOCD with BCM2835 GPIO bitbang. Uses `pld load 0` (device index 0, OpenOCD 0.10.x syntax).
 
-**Acorn (RPi 5)**: four steps in one `sudo` command, each forced by a Pi 5
-finding recorded in [acorn-pinmap.md](hardware/acorn-pinmap.md):
+**Acorn (RPi 5)**: five steps in one `sudo` command, each forced by a Pi 5
+finding recorded in [acorn.md](hardware/acorn.md) and
+[acorn-pcie-programming.md](hardware/acorn-pcie-programming.md):
 
 1. `echo 1 > /sys/bus/pci/devices/0001:01:00.0/remove` — reconfiguring the
    FPGA while its PCIe endpoint is enumerated crashes the Pi 5 outright.
@@ -134,7 +136,12 @@ finding recorded in [acorn-pinmap.md](hardware/acorn-pinmap.md):
    JTAG on the SPI0 pins, TDI:TDO:TCK:TMS; 22.6 s for the 2,281,457-byte
    release bitstream on 21 December 2026 (docs issue 254, comment 7894104201).
 4. `echo 1 > /sys/bus/pci/rescan` — brings the endpoint back (the flash
-   design's, or the newly loaded design's if it has PCIe).
+   design's, or the newly loaded design's if it has PCIe). The command still
+   exits with openFPGALoader's status.
+5. `python3 <home>/pcie_match_mps.py 0001:01:00.0` — sets the endpoint's
+   Max_Payload_Size to the root port's, which the kernel does only at boot; an
+   endpoint left at 128 bytes under a 512-byte root port never gets DMA. A no-op
+   when the design has no PCIe endpoint. A failure here fails the command.
 
 **TT FPGA**: `openFPGALoader -b tt_fpga -d /dev/ttyACM0 <bitstream>` — Programming goes through the RP2350 microcontroller via USB CDC (`/dev/ttyACM0`). openFPGALoader streams the bitstream to the RP2350's MicroPython raw REPL (nothing is written to the RP2350's filesystem), which programs the iCE40 over SPI and starts the 50 MHz clock. After programming, the RP2350 releases all shared GPIO pins to high-impedance so the RPi can communicate with the FPGA directly through the PMOD HAT.
 
@@ -146,11 +153,13 @@ The script checks multiple indicators because different tools report success dif
 
 ### Fomu DFU Timeout Recovery
 
-When the Fomu's DFU bootloader has timed out, programming fails. The script automatically recovers:
+When the Fomu's DFU bootloader has timed out, programming fails. For a host with a PoE port recorded, the script then
+tries the steps below. No Fomu host in `HOSTS` has one, so today the test fails instead
+(`FAIL: FPGA programming failed`), and a person power-cycles the Pi by hand.
 
 1. Detects the failure (`not programming_ok` for a Fomu board)
 2. Calls `poe_reset()` to power-cycle the RPi (and the USB-powered Fomu) via SNMP-controlled PoE switch
-3. Waits for the RPi to PXE-boot (~2 minutes), polling with `ssh_check_connectivity()`
+3. Waits for the RPi to boot again (a Pi 5 needs more than 90 s; the bound is 240 s), polling with `ssh_check_connectivity()`
 4. Re-uploads all files (the PXE-booted tmpfs filesystem is empty after reboot)
 5. Re-runs the pre_test (serial-getty mask is lost on reboot)
 6. Retries programming (the Fomu is back in DFU mode after power cycle)
@@ -162,12 +171,12 @@ When the Fomu's DFU bootloader has timed out, programming fails. The script auto
 1 = enable, 2 = disable) with `snmpset`, run on the site gateway because
 only it can reach the switch management address. Hosts that can be cycled
 carry `"poe": {"switch": "sw2", "port": N}`; `POE_SWITCHES` maps the switch
-name to its address (Welland S3300: `10.1.5.11`).
+name to its address (Welland S3300: `<the switch's management address>`).
 
 The SNMP write community is **not** in the repo. Export it as
 `FPGAS_POE_COMMUNITY` (it lives in fpgas.online-infra). Without it
-`poe_reset()` prints why and returns `False`, so the caller falls back to
-"power-cycle by hand" instead of hanging.
+`poe_reset()` prints why ("power-cycle by hand") and returns `False`; the test then fails
+(`FAIL: FPGA programming failed`) instead of hanging.
 
 The sequence:
 1. `snmpset ... i 2` (off) on the gateway
@@ -179,9 +188,9 @@ No fixed sleeps — all waits use polling with bounded timeouts.
 
 ## TT FPGA Programming
 
-The TT FPGA Demo Board v3 has an RP2350 microcontroller that **programs** the iCE40 FPGA via PIO-accelerated SPI. After programming, the RP2350 releases its GPIO pins to high-impedance (input mode) so the RPi can communicate directly with the FPGA.
+The TT FPGA Demo Board v3 has an RP2350 microcontroller that **programs** the iCE40 FPGA by bit-banged SPI. After programming, the RP2350 releases its GPIO pins to high-impedance (input mode) so the RPi can communicate directly with the FPGA.
 
-The RPi connects to the FPGA through the same PMOD HAT used for all other boards — PMOD cables run from the RPi's PMOD HAT to the PMOD headers on the TT Demo Board, which connect directly to iCE40 pins. This means **UART and PMOD tests work identically to Arty and Fomu** once the FPGA is programmed. The only TT-specific step is programming.
+The RPi connects to the FPGA through the same PMOD HAT used for all other boards — PMOD cables run from the RPi's PMOD HAT to the PMOD headers on the TT Demo Board, which connect directly to iCE40 pins. The PMOD tests reach the FPGA this way, as on an Arty or a Fomu. The UART test does not: it goes through `tt_test_wrapper.py` and the RP2350's USB bridge (`/dev/ttyACM0`), as below.
 
 ### Programming Flow (`openFPGALoader -b tt_fpga`)
 
@@ -203,7 +212,7 @@ The UART design uses ui_in[3] (iCE40 pin 21) for serial RX and uo_out[4] (iCE40 
 
 The test command runs on the remote RPi via `ssh_run()` with a 180-second timeout. Both stdout and stderr are captured.
 
-`check_test_result()` determines pass/fail by searching the last 5 lines of combined output for `RESULT: PASS` or `RESULT: FAIL`. This marker-based approach is robust against wrapper output, error messages, and other noise appearing earlier in the output. All test scripts print exactly one `RESULT:` line at the end.
+`check_test_result()` determines pass/fail by searching the last 5 lines of combined output for `RESULT: PASS` or `RESULT: FAIL`. This marker-based approach is robust against wrapper output, error messages, and other noise appearing earlier in the output. The uart, ddr, spi-flash-id and pin-id scripts print a `RESULT:` line; the others do not, and are judged by the fallback below.
 
 Fallback: if no `RESULT:` marker is found, the script checks for plain `PASS` in the tail combined with exit code 0.
 

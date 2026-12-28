@@ -26,39 +26,37 @@ Verify bidirectional UART serial communication between the FPGA and the host. Th
 
 ## How It Works
 
+The steps are those of `designs/uart/host/test_uart.py`.
+
 ### Step 1: FPGA Boot and Identification
 
-1. The FPGA runs LiteX BIOS or custom firmware.
-2. On boot, the firmware sends an identification string over UART containing:
-   - Board name
-   - Firmware version
-   - Build timestamp
-3. The host reads and validates this identification string.
+1. The FPGA runs the LiteX BIOS; on the Fomu and the TT FPGA it runs a small firmware of its own instead
+   (`uart_soc_fomu.py`, `uart_soc_tt.py`), and `verify_hardware.py` skips this step there.
+2. The SoC's identifier names the board (`ident="fpgas-online UART Test SoC -- Arty A7"`, for example). In the published
+   bitstreams it carries no build date: their CI builds pass `--no-ident-version` where the SoC script takes it from
+   LiteX's arguments (`tests/test_reproducible_builds.py`). A local `make` build does not pass it.
+3. The host reads the boot output until the `litex>` prompt. It needs the BIOS banner (`LiteX`) and the board's name
+   (`Arty A7`, `NeTV2`, `Fomu EVT` or `TT FPGA`). When the name was not in the boot output, it sends `ident` and
+   looks for it in the answer.
+4. With `--skip-banner` this step is left out; `verify_hardware.py` gives it for the NeTV2, Fomu, TT and Acorn.
 
 ### Step 2: Echo Test
 
-1. The host sends an echo command to the FPGA.
-2. The FPGA echoes the command back verbatim.
-3. The host verifies the echoed data matches exactly.
+1. The host sends the printable bytes `0x20` to `0x7E` (95 bytes), one at a time, and reads each echo. The LiteX BIOS
+   console echoes every printable character it receives.
+2. Control characters (`0x00` to `0x1F`, `0x7F`) are left out: the BIOS acts on many of them instead of echoing them.
+3. Every 50 bytes the host sends Ctrl-C to clear the BIOS's command line, which holds about 64 characters.
 
-### Step 3: Full Byte Range Test
+### Step 3: Result
 
-1. The host sends a test pattern containing all byte values from `0x00` to `0xFF` (256 bytes).
-2. The FPGA echoes each byte back.
-3. The host compares every sent byte against the received byte.
-4. This catches issues with specific bit patterns, flow control problems, or encoding errors.
-
-### Step 4: Result
-
-All three steps must pass for the test to succeed.
+Both steps (one, with `--skip-banner`) must pass; the script then prints `RESULT: PASS`.
 
 ## Pass/Fail Criteria
 
 | Criterion | Pass | Fail |
 |-----------|------|------|
-| Identification string | Received correctly, matches expected board | Not received or garbled |
-| Echo test | Echoed data matches sent data exactly | Any byte mismatch |
-| Full byte range (0x00-0xFF) | 0% data loss, all 256 bytes echoed correctly | Any missing or incorrect bytes |
+| BIOS banner and board name | `LiteX` and the board's name read before the `litex>` prompt, or in the answer to `ident` | Either not read: the boot output is read for up to 30 s, the answer to `ident` for up to 5 s |
+| Echo test | All 95 printable bytes echoed correctly | Any byte missing or different |
 
 ## Default Baud Rate
 
@@ -100,20 +98,9 @@ Source: [litex_term](https://github.com/enjoy-digital/litex/blob/master/litex/to
 
 ### Option 2: Python pyserial
 
-```python
-import serial
-
-ser = serial.Serial('/dev/ttyUSBx', 115200, timeout=2)
-
-# Read identification string
-ident = ser.readline().decode('utf-8', errors='replace')
-
-# Echo test
-test_data = bytes(range(256))  # 0x00 to 0xFF
-ser.write(test_data)
-response = ser.read(len(test_data))
-assert response == test_data, "Echo test failed"
-```
+Our own echo test, `designs/uart/host/test_uart.py`, uses pyserial. It sends one printable byte at a time and reads
+its echo, with Ctrl-C every 50 bytes, as in Step 2. Sending all 256 byte values in one write does not work on the
+BIOS console: it acts on the control characters, and its command line overflows (the BIOS then answers with BEL).
 
 Source: [pyserial documentation](https://pyserial.readthedocs.io/)
 
@@ -132,7 +119,7 @@ The Arty A7 uses an FTDI FT2232HQ dual-channel USB-to-serial converter:
 - **Channel A (ttyUSB0):** JTAG interface for FPGA programming
 - **Channel B (ttyUSB1):** UART interface for serial communication
 
-The actual device index (`ttyUSBx`) depends on other USB-serial devices connected to the host. Use `udevadm` rules or serial number matching for deterministic identification.
+The actual device index (`ttyUSBx`) depends on other USB-serial devices connected to the host. `verify_hardware.py` names `/dev/ttyUSB1` for the Arty; we hold no udev rule or serial-number match for the Arty. Where the index differs on your host, use `udevadm` rules or serial number matching, and give the device with `--port`.
 
 Source: [Arty A7 Reference Manual](https://digilent.com/reference/programmable-logic/arty-a7/reference-manual)
 
@@ -143,7 +130,7 @@ On the NeTV2, the FPGA UART connects directly to the Raspberry Pi's GPIO header:
 - **RPi GPIO14 (pin 8):** TX (RPi transmits to FPGA)
 - **RPi GPIO15 (pin 10):** RX (RPi receives from FPGA)
 
-The RPi's built-in UART (`/dev/ttyAMA0`) must be freed from Bluetooth use. On RPi3, add `dtoverlay=disable-bt` to `/boot/config.txt`. On RPi5, the primary UART is available by default.
+The RPi's built-in UART (`/dev/ttyAMA0`) must be freed from Bluetooth use. On RPi3, add `dtoverlay=disable-bt` to `config.txt` (our pages give no path for that file: it is in the Pi's boot partition). On RPi5, every site Pi has `dtoverlay=uart0-pi5`, which gives the RP1's UART0 as `/dev/ttyAMA0` ([netv2-pin-mapping.md](../hardware/netv2-pin-mapping.md#serial-device-by-host)).
 
 Source: [Raspberry Pi UART documentation](https://www.raspberrypi.com/documentation/computers/configuration.html#configuring-uarts)
 
