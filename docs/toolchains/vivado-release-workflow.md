@@ -66,18 +66,22 @@ The release tag is
 `vivado-bitstreams-<git describe --tags --match 'v[0-9]*' --always --dirty>`
 (only the `vX.Y` tags count, not the other release tags in this repository):
 
-- Clean tree on a tagged commit: `vivado-bitstreams-v0.1`
-- Clean tree between tags: `vivado-bitstreams-v0.0-490-g99f0785`
+- Clean tree on a tagged commit: `vivado-bitstreams-` followed by the version tag's name alone (for
+  example `v0.0`, the tag `test_git_describe_ignores_other_release_tags` makes)
+- Clean tree between tags: `vivado-bitstreams-` followed by the tag, the number of commits since it and `g` with
+  the abbreviated commit hash (for example `v0.0-490-g99f0785`, the describe string in `test_write_manifest_schema`)
 - Dirty tree: `vivado-bitstreams-v0.0-490-g99f0785-dirty`
 
-The tag name encodes everything needed to reproduce the build, so the
-script doesn't require you to pass a version number.
+The tag name comes from `git describe`, so it names the commit and the
+script doesn't require you to pass a version number. The rest of what a
+rebuild needs (Vivado version, flows, make targets, parallel jobs) is
+recorded in `manifest.json` and the release notes, not in the tag.
 
 ## Release contents
 
 Every release contains:
 
-- `*.bit` / `*.bin` / `*.mcs` / `*.svf` bitstream files, each renamed
+- `*.bit` / `*.bin` / `*.mcs` / `*.svf` / `*.prg` bitstream files, each renamed
   to the canonical form
   `<design>_<board>-<variant>_<flow>_<name>.<ext>`, e.g.
   `uart_arty-a7-35_vivado-vivado_digilent_arty.bit`. `<name>` is the file's name in the build
@@ -137,12 +141,13 @@ Fail-fast throughout:
 ## Troubleshooting
 
 - `ERROR: gh auth status failed` → `gh auth login` and re-run.
-- `ERROR: make check-vivado failed` → verify the settings file exists
+- ``ERROR: `make check-vivado` failed (exit N). Vivado may be installed but broken, or settings path wrong.``
+  (N is make's exit code) → verify the settings file exists
   and `vivado -version` runs after sourcing it.
-- `ERROR: Release vivado-bitstreams-… already exists on …` → a clean
+- `ERROR: Release vivado-bitstreams-… already exists. Refusing to overwrite a clean release.` → a clean
   release is immutable. Either commit fresh changes (new `git
   describe`), or delete the existing release manually
   (`gh release delete <tag>`) if you really want to recreate it.
 - `ERROR: No bitstreams found for requested flows` → the build
-  completed but produced no `.bit`/`.bin` under the expected
+  completed but produced no `.bit`/`.bin`/`.mcs`/`.svf`/`.prg` under the expected
   `designs/*/build/*-<flow>/gateware/` paths. Check the build logs.
