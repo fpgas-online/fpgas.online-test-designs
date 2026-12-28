@@ -171,7 +171,7 @@ tries the steps below. No Fomu host in `HOSTS` has one, so today the test fails 
 1 = enable, 2 = disable) with `snmpset`, run on the site gateway because
 only it can reach the switch management address. Hosts that can be cycled
 carry `"poe": {"switch": "sw2", "port": N}`; `POE_SWITCHES` maps the switch
-name to its address (Welland S3300: `10.1.5.11`).
+name to its address (Welland S3300: `<the switch's management address>`).
 
 The SNMP write community is **not** in the repo. Export it as
 `FPGAS_POE_COMMUNITY` (it lives in fpgas.online-infra). Without it
