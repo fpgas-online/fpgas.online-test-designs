@@ -1733,13 +1733,33 @@ BENCH_RUN = {"pi5": 218, "blade": 219}
 ISSUES = "https://github.com/fpgas-online/fpgas.online-test-designs/issues/"
 
 
+# What has been done with cables of this wiring, outside these pages: one sentence for each carrier, so a reader
+# building a cable knows whether the wiring itself is proven. Each cites a record of wiring.toml's `reviewed` entries
+# for that carrier (test_steps holds it so). No site, host or date: the record carries those.
+PROVEN = {
+    "pi5": (
+        "The Acorn check has passed through cables with this wiring on a Raspberry Pi 5; they were made before these "
+        "pages existed",
+        "https://github.com/fpgas-online/fpgas.online-docs/issues/254#issuecomment-7894104201",
+    ),
+    "blade": (
+        "The Acorn check has read the FPGA's ID through a JTAG cable with this wiring in a Compute Blade",
+        "https://github.com/fpgas-online/fpgas.online-test-designs/issues/241",
+    ),
+}
+
+
 def bench_run(c):
     """The line at the top of a building page of carrier `c`: nobody has carried the procedure out as written, and the
-    issue of the bench run that will. Plain words: "waiting for its bench run" told a reader nothing. "As written",
-    because cables of this design were made before these pages, by other instructions: the sentence is about the
-    pages, not about whether such a cable exists."""
+    issue of the bench run that will; then what has been done with cables of this wiring (PROVEN). Plain words:
+    "waiting for its bench run" told a reader nothing. "As written", because cables of this wiring were made before
+    these pages existed: the first sentence is about the pages, the second about the wiring."""
     issue = BENCH_RUN[c.key]
-    return f"Nobody has carried out this procedure as written ([test-designs issue #{issue}]({ISSUES}{issue}))."
+    proven, record = PROVEN[c.key]
+    return (
+        f"Nobody has carried out this procedure as written ([test-designs issue #{issue}]({ISSUES}{issue})). "
+        f"{proven} ([record]({record}))."
+    )
 
 
 # connector -> (file name part, the cable's name). Part `<part>-1` prepares that cable's wires and `<part>-2` fills
