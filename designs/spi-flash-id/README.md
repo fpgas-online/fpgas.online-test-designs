@@ -31,7 +31,7 @@ uv run python designs/spi-flash-id/host/test_spiflash.py --port /dev/ttyUSB1
 
 ## Key Files
 
-- `gateware/common.py` — Shared SPI Flash SoC configuration (CSR named `spi_id`)
+- `gateware/common.py` — Shared SPI Flash SoC configuration (CSR named `spiflash`), used by the Arty and NeTV2 scripts
 
 ## Directory Structure
 
