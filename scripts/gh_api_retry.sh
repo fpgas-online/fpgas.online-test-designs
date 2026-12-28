@@ -8,7 +8,9 @@
 # $GH_API_ATTEMPTS times (default 4), $GH_API_PAUSE seconds apart (default 15). Each attempt's output goes to a
 # file of its own, and only a successful attempt's output is written to stdout, so a half-written download is
 # never passed on. After the last failed attempt it prints a ::error line naming the endpoint, $GH_API_WHAT if set
-# (the artifact and its run), the attempts and gh's last message, and exits with gh's last status.
+# (the artifact and its run), the attempts and gh's last message, and exits with gh's last status. A caller that has
+# its own fallback (a polling loop that asks again) sets GH_API_LEVEL=warning, so a failed poll is not shown as an
+# error on a job that goes on to succeed.
 #
 # Every failure is tried again, not only a 5xx: gh's exit status does not say which HTTP status it got (`gh help
 # exit-codes`), and a call that fails for good (a 404, a bad token) fails the same way on every attempt, so it
@@ -26,6 +28,8 @@ pause=${GH_API_PAUSE:-15}
 case "$attempts" in '' | *[!0-9]* | 0*) echo "$me: GH_API_ATTEMPTS must be a whole number above 0 with no leading 0, not '$attempts'" >&2; exit 2 ;; esac
 case "$pause" in '' | *[!0-9]* | 0?*) echo "$me: GH_API_PAUSE must be a whole number of seconds with no leading 0, not '$pause'" >&2; exit 2 ;; esac
 what=${GH_API_WHAT:+ ($GH_API_WHAT)}
+level=${GH_API_LEVEL:-error}
+case "$level" in error | warning) ;; *) echo "$me: GH_API_LEVEL must be error or warning, not '$level'" >&2; exit 2 ;; esac
 
 work=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/gh_api_retry.XXXXXX") || {
   echo "$me: cannot make a working directory under ${RUNNER_TEMP:-${TMPDIR:-/tmp}}" >&2
@@ -50,5 +54,5 @@ for ((n = 1; n <= attempts; n++)); do
   fi
 done
 cat "$work/err" >&2
-echo "::error title=gh api failed $attempts times::'gh api $1'$what failed on all $attempts attempts, ${pause} s apart; the last exit status was $rc and gh's last message: ${last:-none}" >&2
+echo "::$level title=gh api failed $attempts times::'gh api $1'$what failed on all $attempts attempts, ${pause} s apart; the last exit status was $rc and gh's last message: ${last:-none}" >&2
 exit "$rc"

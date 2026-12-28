@@ -67,6 +67,8 @@ NAMED = {
     "ran": "'gh api repos/o/r/actions/runs?head_sha=abc&per_page=100' (the workflows that ran on this commit)",
     "build_workflows": "'gh api repos/o/r/actions/workflows?per_page=100' (the active build workflows)",
     "wf_runs": "'gh api repos/o/r/actions/workflows/2/runs?per_page=100' (the newest runs of workflow 2)",
+    "list11": "'gh api repos/o/r/actions/runs/11/artifacts' (the artifact list of run 11)",
+    "zip": "'gh api repos/o/r/actions/artifacts/101/zip' (uart-arty from run 11)",
 }
 
 
@@ -141,7 +143,7 @@ def test_with_every_call_working_the_step_downloads_what_it_should(tmp_path, eve
     assert _downloaded(work) == expected
 
 
-@pytest.mark.parametrize("call", ["runs", "ran", "build_workflows", "wf_runs"])
+@pytest.mark.parametrize("call", ["runs", "ran", "build_workflows", "wf_runs", "list11", "zip"])
 def test_a_call_that_fails_once_is_tried_again_and_the_step_goes_on(tmp_path, call):
     p, work = _run_step(tmp_path, "pull_request", {call: ["fail", "ok"]})
     assert p.returncode == 0, p.stderr
@@ -149,7 +151,7 @@ def test_a_call_that_fails_once_is_tried_again_and_the_step_goes_on(tmp_path, ca
     assert "attempt 1 of 4 of " + NAMED[call] + " failed (exit 1)" in p.stderr
 
 
-@pytest.mark.parametrize("call", ["runs", "ran", "build_workflows", "wf_runs"])
+@pytest.mark.parametrize("call", ["runs", "ran", "build_workflows", "wf_runs", "list11", "zip"])
 def test_a_call_that_fails_every_time_stops_the_step_naming_the_call(tmp_path, call):
     p, work = _run_step(tmp_path, "pull_request", {call: ["fail"]})
     assert p.returncode != 0, f"the step went on past a failed {call} call"

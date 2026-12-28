@@ -132,6 +132,35 @@ def test_no_working_files_are_left_behind(tmp_path):
     assert not list(tmp_path.glob("gh_api_retry.*"))
 
 
+def test_a_caller_with_its_own_fallback_gets_a_warning_not_an_error(tmp_path):
+    p, calls = _run(tmp_path, ["503"], "x", env={"GH_API_ATTEMPTS": "1", "GH_API_LEVEL": "warning"})
+    assert p.returncode == 1
+    assert len(calls) == 1
+    assert "::warning title=gh api failed 1 times::'gh api x' failed on all 1 attempts" in p.stderr
+    assert "::error" not in p.stderr
+    p, calls = _run(tmp_path, ["ok"], "x", env={"GH_API_LEVEL": "notice"})
+    assert p.returncode == 2
+    assert calls == []
+
+
+def test_the_wait_steps_poll_once_per_round_with_a_warning_and_keep_their_fallback():
+    # Their loops are the retry: one attempt per poll keeps the hour of polls an hour, a failed poll is a warning
+    # since the loop asks again, and the `|| echo` fallback still gives the loop its "unknown" value.
+    import re
+
+    text = WORKFLOW.read_text()
+    polls = [m.start() for m in re.finditer(r'="\$\(GH_API_ATTEMPTS=1 GH_API_LEVEL=warning GH_API_WHAT=', text)]
+    assert len(polls) == 3
+    for start in polls:
+        # Each poll is two lines: the call, then its --jq, which ends with the fallback.
+        line_end = text.index("\n", text.index("\n", start) + 1)
+        call = text[start:line_end].split("  #")[0].rstrip()
+        assert call.endswith(')"'), call[-80:]
+        call = call[:-2]
+        assert "scripts/gh_api_retry.sh" in call
+        assert re.search(r"\|\| echo (0|1|\"\?\")$", call), call[-80:]
+
+
 def test_a_working_directory_that_cannot_be_made_stops_before_any_call(tmp_path):
     p, calls = _run(tmp_path, ["ok"], "x", env={"RUNNER_TEMP": str(tmp_path / "missing")})
     assert p.returncode == 2
