@@ -358,8 +358,8 @@ heap" on an RP2040 and an RP2350 alike. The boot report keeps the lines just bef
   its largest drop of free heap, 17424 bytes, plus headroom. The same floor is used on an RP2350, where the drop has
   not been measured ([fpgas.online-test-designs issue 383: the RP2350 parts of the tt-asic wiring test have not been
   measured](https://github.com/fpgas-online/fpgas.online-test-designs/issues/383)).
-* A board on another shuttle may need more: a bigger shuttle file leaves its SDK less heap. Such a board fails
-  loudly (`RP2 heap too low`).
+* The floor was measured on one TT07 board (RP2040, SDK 2.0.4); a board on another shuttle or SDK release may
+  leave less heap. Such a board fails loudly (`RP2 heap too low`).
 * A short between neighbouring wires is named by the two HAT pins that read as one. For `uio[6:7]`, which are driven
   together, the line names the pair of pins, not which of the two.
 
@@ -390,7 +390,7 @@ starts `fpgas-tt.service` again after the tests, as it always does, whatever rpi
   an `error` and nothing is loaded. That is the case when rpi-hwid fails, prints no JSON, does not list the board, finds no Tiny
   Tapeout SDK on it, or gives `null` for `mcu`, `chip`, `demoboard` or `sdk`, which every TT FPGA board has.
 * A field rpi-hwid leaves out is left out of the identity too, so `--identify` says it is missing.
-* The identity always has `usb_serial` (the same as `serial`): the site gives a TT board without one no label.
+* The identity always has `usb_serial` (the same as `serial`): the site drops a TT board without one.
 * A check asked for a test the board does not have stops before it takes the port, and does not run rpi-hwid.
   A TT FPGA board whose Pi has no bitstreams package installed is still identified, rpi-hwid included: the
   check reads the board's word first, since that is what settles its variant, and only then finds no bitstreams
