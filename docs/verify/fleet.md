@@ -13,7 +13,7 @@ Every fpgas-verify page is listed in [fpgas-verify](../verify.md).
 | No board | Orange Pis, or a Pi whose board is off, report `missing`, a fail; the Pi still boots and takes ssh |
 | Result | anything but `pass` leaves the unit failed; the summary is in `journalctl -b -u fpgas-verify` |
 | Site | the fleet app ([site](https://github.com/fpgas-online/fpgas.online-site) `fleet/src/fleet/services.py`) keeps each Pi's state for **this boot**: `verifying` from `fpga-verifying` until `fpga-verified`, then its result. `/fleet/` lists them |
-| Gate | every page that offers a board offers only a Pi that has checked in and whose state for **this boot** is `pass` (site `fleet/src/fleet/services.py`, `is_offered`); there is no setting to turn this off |
+| Gate | every page that offers a board offers only a Pi that has checked in recently and whose state for **this boot** is `pass` (site `fleet/src/fleet/services.py`, `is_offered`), and leaves out a board that is held; there is no setting to turn this off |
 
 ## Events
 
@@ -25,9 +25,9 @@ The check tells the site what it is doing as it goes. `fleet-event` (from
 | Event | When | Details |
 |---|---|---|
 | `fpga-verifying` | the check starts | `started_at` |
+| `pi-identified` | once the boards are known, or the search for them failed, and before any board is reported found; only in a whole check on a Pi, which reads the Pi's own facts | `schema` (`pi-identity/1`), `reader`, then the Pi's own facts for its label, or `reader_error` when they could not be read; and `user_bus` (what became of the user-bus scan) with the facts, and with a scan that failed ([the Pi's own facts](../identity.md#the-pis-own-facts-pi-identified), [`pi_identity.py`](../../verify/src/fpgas_online_verify/pi_identity.py)) |
 | `fpga-board-found` | for each board found | `board`, `variant` (`-` for a Tiny Tapeout board, which says what it is later), `where` (PCI slot, USB path or JTAG IDCODE) |
 | `fpga-no-board` | no board was found | `reason` |
-| `pi-identified` | once the boards are known, also when none was found; only in a whole check on a Pi, which reads the Pi's own facts | `schema` (`pi-identity/1`), `reader`, `user_bus` when the user bus was scanned, then the Pi's own facts for its label, or `reader_error` when they could not be read ([`pi_identity.py`](../../verify/src/fpgas_online_verify/pi_identity.py)) |
 | `fpga-board-identified` | exactly once for each board found: an Acorn once PCIe and JTAG have said who it is, any other board before its tests; a board whose check stops first, or that is not checked (`--test` naming none of its tests), from what finding it showed | `schema` (`fpga-identity/1`) and the board's [identity](../identity.md) |
 | `fpga-test-started` | each test starts | `board`, `test` |
 | `fpga-test-finished` | each test ends | `board`, `test`, `result`, `reason` |
@@ -107,8 +107,9 @@ uv run --no-project python scripts/collect_verify_status.py --host <a Pi's addre
 ```
 
 * It goes through a jump host (`--jump`, or `$FPGAS_JUMP_HOST`) as `root` (`--user`) to each Pi, at an address made
-  from its switch and port. Give `--jump`, `--ports` and `--exclude` for your site: the defaults written into the
-  script today are one site's values ([test-designs issue 532](https://github.com/fpgas-online/fpgas.online-test-designs/issues/532)). See the script's `--help` for `--host`, ….
+  from its switch and port. Give `--jump`, `--ports` and `--exclude` for your site. The defaults written into the
+  script today are one site's values, and the address pattern has no option yet, so the script does not yet
+  serve another site ([test-designs issue 532](https://github.com/fpgas-online/fpgas.online-test-designs/issues/532)). See the script's `--help` for `--host`, ….
 * Exit: 2 if the jump host is unreachable; 1 if no Pi, or some Pi, could not be read; else 0.
 * The Pis share one host key, kept as `fpgas-netboot-pi` in `~/.config/fpgas-online/netboot_known_hosts`
   (learnt on first use). After a deliberate rekey:
