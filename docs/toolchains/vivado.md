@@ -20,8 +20,9 @@ you install elsewhere.
 From the extracted AMD unified SDI installer directory:
 
 ```sh
-# 1. Install runtime prereqs (apt-based distros only; on Debian 13 the
-# script's Ubuntu branch mostly works, plus manual libtinfo5 symlinks).
+# 1. Install runtime prereqs (apt-based distros only; on Debian 13 also
+# make the libtinfo5 symlinks below; how far the script itself gets on
+# Debian 13 is not recorded in this repository).
 sudo ./installLibs.sh
 
 # 2. Make /opt/Xilinx user-writable so the rest of the install runs
@@ -37,7 +38,7 @@ printf '2\n1\n' | ./xsetup -b ConfigGen
 #   - Destination=/opt/Xilinx
 #   - Modules=...,Artix-7 FPGAs:1,...  (disable every other device family
 #     and disable Vitis Model Composer + DocNav for a minimal ~49 GB
-#     footprint instead of the default ~100+ GB).
+#     footprint).
 #   - CreateProgramGroupShortcuts=0, CreateDesktopShortcuts=0,
 #     CreateFileAssociation=0   (headless install).
 
@@ -59,17 +60,14 @@ sudo ln -sf /lib/x86_64-linux-gnu/libncurses.so.6 /lib/x86_64-linux-gnu/libncurs
 sudo ln -sf /lib/x86_64-linux-gnu/libncursesw.so.6 /lib/x86_64-linux-gnu/libncursesw.so.5
 ```
 
-Vivado also needs the `en_US.UTF-8` locale (its loader hardcodes
-`LC_ALL=en_US.UTF-8`). On Debian trixie:
+Vivado also needs the `en_US.UTF-8` locale (the record of our 2025.2 install,
+`docs/superpowers/specs/vivado-xilinx-flows-results.md`, lists it with the compat tweaks). On Debian trixie:
 
 ```sh
 sudo apt-get install -y locales
 echo "en_US.UTF-8 UTF-8" | sudo tee -a /etc/locale.gen
 sudo locale-gen en_US.UTF-8
 ```
-
-Without this you will see `locale::facet::_S_create_c_locale name not valid`
-and Vivado exits before running anything.
 
 ### Makefile shell
 
@@ -218,8 +216,9 @@ the generated build script, between Yosys and Vivado, that runs
 
 A gateware script that does not import `designs._shared.build_helpers` does not get the fixer.
 
-The last full run of both Vivado flows was on 2026-09-23 with Vivado 2025.2, before this branch was rebased
-onto `main`: all 88 builds (44 design/board/variant combinations in `vivado-vivado` and `yosys-vivado`)
+No log of the last full run of both Vivado flows is kept in this repository. The message of commit `de53115`
+dates it 2026-09-23, before the rebase onto `main`; this page, with no other record, says it used Vivado 2025.2 and
+that all 88 builds (44 design/board/variant combinations in `vivado-vivado` and `yosys-vivado`)
 produced bitstreams and met timing. They have not been rerun since the rebase.
 
 ### `make install-litex` installs what CI installs
