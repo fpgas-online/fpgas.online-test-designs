@@ -217,9 +217,9 @@ the generated build script, between Yosys and Vivado, that runs
 A gateware script that does not import `designs._shared.build_helpers` does not get the fixer.
 
 No log of the last full run of both Vivado flows is kept in this repository. The message of commit `de53115`
-dates it 2026-09-23, before the rebase onto `main`; this page, with no other record, says it used Vivado 2025.2 and
-that all 88 builds (44 design/board/variant combinations in `vivado-vivado` and `yosys-vivado`)
-produced bitstreams and met timing. They have not been rerun since the rebase.
+records the run: 2026-09-23, 88 builds (44 design/board/variant combinations in `vivado-vivado` and
+`yosys-vivado`), before the rebase onto `main`. That it used Vivado 2025.2, and that every build produced a
+bitstream and met timing, is recorded nowhere else. They have not been rerun since the rebase.
 
 ### `make install-litex` installs what CI installs
 

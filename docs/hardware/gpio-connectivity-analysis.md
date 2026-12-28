@@ -71,7 +71,7 @@ The pin names come directly from the platform definition — no hardcoding, no m
 6. Validates the decoded label against expected format.
 7. Reports the mapping.
 
-The scanner records 0.25 s of edges per GPIO (`CAPTURE_SECONDS`: at least five repeats of the label; 1.3 s, `SHARED_CAPTURE_SECONDS`, on a GPIO two wires end on) and takes the most common valid line (`label_from_frames`). Labels must match `^(?:[A-Z][A-Za-z0-9]{1,3}|[1-9][0-9]?)$` (FPGA pin names like `G13`, `V14`, and the iCE40 package pin numbers the TT FPGA and Fomu designs send) to be accepted as valid.
+The scanner records 0.25 s of edges per GPIO (`CAPTURE_SECONDS`: at least five repeats of the label; 1.3 s, `SHARED_CAPTURE_SECONDS`, on a GPIO two wires end on) and takes the most common valid line (`label_from_frames`; on a shared GPIO, every label heard at least three times, `labels_from_frames`). Labels must match `^(?:[A-Z][A-Za-z0-9]{1,3}|[1-9][0-9]?)$` (FPGA pin names like `G13`, `V14`, and the iCE40 package pin numbers the TT FPGA and Fomu designs send) to be accepted as valid.
 
 ## Usage
 
@@ -222,7 +222,7 @@ This is how the Arty A7 mapping was verified in the fpgas.online infrastructure:
 
 ## Limitations
 
-- **Shared GPIOs**: The PMOD HAT shares GPIO9/10/11 between ports JA and JB (SPI bus). When cables are connected to both Arty JA and JB, these GPIOs see bus contention and will read the stronger driver's signal. Which one wins has differed between boards: the Arty's comment in `identify_pmod_pins.py` ("Left out: GPIO10/9/11") records Arty JB's balls read there on one board, Arty JC's on two others, and on two more, on GPIO10, balls of no Pmod. Pins 2-4 of JA cannot be independently verified while JB is also connected.
+- **Shared GPIOs**: The PMOD HAT shares GPIO9/10/11 between ports JA and JB (SPI bus). When cables are connected to both Arty JA and JB, these GPIOs see bus contention and will read the stronger driver's signal. Which cable wins is not fixed. The readings the Arty's comment in `identify_pmod_pins.py` ("Left out: GPIO10/9/11") records were taken with different cabling: with Arty JA and JB on HAT JA and JB, one board read Arty JB's balls there (2026-03-17); with Arty JC on HAT JA (2026-09-29, issue #58), two boards read Arty JC's balls, and on two others GPIO10 read balls of no Pmod. Pins 2-4 of JA cannot be independently verified while JB is also connected.
 
 - **I2C EEPROM GPIOs**: GPIO0 and GPIO1 on the RPi are used for the HAT's I2C EEPROM and are not routed to any PMOD port. They will always show "no signal".
 
