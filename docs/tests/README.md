@@ -103,7 +103,7 @@ See: [ddr-memory.md](ddr-memory.md)
 
 ### SPI Flash ID
 
-Verifies the FPGA can communicate with its SPI configuration flash by reading the JEDEC manufacturer/device ID and comparing against expected values. The most universal test — applicable to all boards with SPI flash.
+Verifies the FPGA can communicate with its SPI configuration flash by reading the JEDEC manufacturer/device ID: the firmware reports whether the ID is all zeros or all `0xFF`, and the host script compares the ID with the one it expects where it holds one (the Fomu EVT's). Its host script takes the Arty A7, NeTV2 and Fomu EVT.
 
 See: [spi-flash-id.md](spi-flash-id.md)
 

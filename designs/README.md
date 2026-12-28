@@ -70,7 +70,8 @@ GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_arty
   imports, sets it to that absolute path (and creates the directory) when it is unset or empty; no CI workflow sets
   `CHIPDB`, so CI's builds get this default too, all but pcie-enumeration's, whose container build sets it to
   `/chipdb` (`designs/pcie-enumeration/build_in_container.sh`). The directory may start empty: the first build for
-  each FPGA part writes that part's database there, with the snap's `bbaexport.py` and `bbasm`, and later builds reuse it. `chipdb/` is in `.gitignore`: the
+  each FPGA part writes that part's database there, with the snap's `bbaexport.py` and `bbasm`, and later builds
+  reuse it. `chipdb/` is in `.gitignore`: the
   databases are large and belong to no commit. A `CHIPDB` you set yourself is used as it is: give an absolute path
   (LiteX reads it from inside the build directory) to a directory that exists.
 - **`GIT_CEILING_DIRECTORIES="$PWD"`** keeps this repository's commit out of the BIOS, so builds of different
