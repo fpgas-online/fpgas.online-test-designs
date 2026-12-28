@@ -42,12 +42,13 @@ port it is plugged into, not from its MAC:
 | Switch (index)                    | Mgmt IP    | Role                                                       |
 |-----------------------------------|------------|------------------------------------------------------------|
 | Netgear GSM7252PS-s2 (**sw1**)    | 10.1.5.23  | Head switch: tweed eth-local on 1/0/47, eth-uplink on 1/0/48 |
-| Netgear S3300-52X-PoE+ (**sw2**)  | 10.1.5.11  | Downstream via GSM 1/0/50 ↔ S3300 1/xg51; carries the TT and Acorn boards |
+| Netgear S3300-52X-PoE+ (**sw2**)  | 10.1.5.11  | Downstream via GSM 1/0/50 ↔ S3300 1/xg51 |
 
 Switch `s`, port `p` → VLAN `2000 + 100·s + p`, IPv4 `10.21.s.p`, IPv6
 `2404:e80:a137:210s::p`, hostname `pi-sw<s>-p<p>`. Gateway 10.21.0.1. Moving a
 Pi to another port renames and re-addresses it.
-No port is set aside for a board. The Tiny Tapeout catalogue (`tt_boards` in
+No port is set aside for a board; port 1 of each switch is the setup port,
+which the site never offers (`setup_port`, in the same infra file as below). The Tiny Tapeout catalogue (`tt_boards` in
 fpgas.online-infra `ansible/inventory/host_vars/fpgas.online.yml`) names a
 board by its `usb_serial` and "does NOT say where the board is plugged in";
 "Never add a switch or a port here". Each Pi's boot check reports which board
@@ -56,7 +57,7 @@ it carries, and the site follows that report.
 Source: the `switches:` block (the switches, their trunks and access-port
 ranges) in `ansible/inventory/host_vars/fpgas.online.yml` in
 fpgas.online-infra, and the switches' LLDP tables (the trunk cabling,
-confirmed 2026-08-22).
+confirmed 2026-08-22, as the comment above that block records).
 
 ## Gateway: tweed.welland.mithis.com
 
@@ -121,7 +122,7 @@ Each RPi also has a separate USB Ethernet adapter connected to the Arty's Ethern
 On 2026-10-02 five NeTV2 hosts answered, each a Pi 3B+ with an XC7A35T
 (a7-35), on sw1 p10, p12, p14, p16 and p18
 ([current verify results](../verify/current-results.md#current-results)).
-Four of them were recorded by hand:
+Four of them have a recorded MAC and DNA:
 
 | RPi MAC           | RPi Model   | FPGA    | FPGA DNA           |
 | ----------------- | ----------- | ------- | ------------------ |
@@ -183,7 +184,8 @@ site follows that report (`tt_boards` in fpgas.online-infra
 `ansible/inventory/host_vars/fpgas.online.yml`). A board in a catalogue row has
 its page at `https://tinytapeout.fpgas.online/board/<slug>/`, a board in no row
 at `/board/tt-<usb serial>/`, and the page's `status.json` is the liveness
-check.
+check. The table gives the Pi each board was on in the live probe of
+2026-09-03 (below), not a standing pairing.
 
 | Slug     | RPi MAC           | RPi Model (rev)               | Chip / firmware                          | RP2040 serial      |
 | -------- | ----------------- | ----------------------------- | ---------------------------------------- | ------------------ |
@@ -207,8 +209,10 @@ is not recorded in this repository.
 
 Firmware notes: tt04 … tt08 run TT SDK 2.0.4 (the last RP2040 build; 3.x is
 RP2350-only). The tt03p5 chip is not supported by SDK ≥ 2.0, so that board runs demo-board
-firmware 1.2.2 with `rom_fallback.txt` on its flash (TT03p5 has no chip ROM). A
-shuttle file put on that board by hand is not recorded in this repository.
+firmware 1.2.2 with `rom_fallback.txt` on its flash (TT03p5 has no chip ROM). SDK
+1.2.2 loads the shuttle's projects from `/shuttles/tt03p5.json` on the board
+(fpgas.online-docs `docs/boards/tt-asic/overview/shuttles.md`); how that file got
+there is not recorded.
 
 The following notes on flashing are a record, not a step to run: no code of
 ours writes a file on a Tiny Tapeout demo board, and a write to one needs
@@ -227,8 +231,8 @@ p35 and p36
 ([current verify results](../verify/current-results.md#current-results));
 which board was on which port that day is not recorded. The serials are the
 catalogue's (`tt_boards` in fpgas.online-infra
-`ansible/inventory/host_vars/fpgas.online.yml`), which holds no port. The port
-and address columns are where each board was seen in the live probe of
+`ansible/inventory/host_vars/fpgas.online.yml`), which holds no port. The host,
+port and address columns are where each board was seen in the live probe of
 2026-09-03 (below), not a standing placement.
 
 These boards contain an **iCE40UP5K FPGA** (FabricFox breakout) that emulates
