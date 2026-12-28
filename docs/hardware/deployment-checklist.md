@@ -11,16 +11,19 @@ This checklist does NOT cover adding a new device type — that requires new gat
 **PS1 (val2)** — `/etc/dnsmasq.d/pibs.conf`: add a `dhcp-host` entry for the new RPi's MAC address with hostname, IP, and a comment describing the board type.
 
 **Welland (tweed)** — nothing to add for the network: every switch port is its own VLAN and the Pi plugged into switch `s` port `p` becomes `pi-sw<s>-p<p>` at `10.21.s.p` automatically. Instead:
-- Plug the board into the right port (S3300 port N = Tiny Tapeout N for ports 1–10; TT FPGA boards on 33–36; Acorns on 29/43–48).
-- For a Tiny Tapeout board, add or enable its row in the `tt_boards` catalogue in fpgas.online-infra `ansible/inventory/host_vars/fpgas.online.yml` and run `ansible/web.yml --tags ttsite` (which also renders `/etc/fpgas-online/tt-boards.yaml` for the Pi NFS root).
-- For the welland.fpgas.online board list, update the packaged fixture in fpgas.online-site.
+- Plug the board in. Where each kind of board goes at Welland is in the site's [network topology](site-welland.md#network-topology). For a Tiny Tapeout board the software does not depend on the port: fpgas.online-infra's catalogue says "plug it in anywhere" and "Never add a switch or a port here" (`ansible/inventory/host_vars/fpgas.online.yml`, at infra bccf837).
+- For a Tiny Tapeout board, a row in the `tt_boards` catalogue in fpgas.online-infra `ansible/inventory/host_vars/fpgas.online.yml` is optional: there, "A board that is in no row is shown all the same", and a row only gives the board a page address, a title and a description. To give it one, add `usb_serial: "<serial>"` (quoted) to its row, as that file's comment says. Then deploy the web tier:
+  - `ansible/web.yml --tags ttsite`, the command this step gave, does nothing: "The playbooks carry no tags, so a run with `--tags` runs none of the roles." (fpgas.online-infra `docs/gateway/deploy.md`, section 3, at infra bccf837).
+  - That page, and infra's `README.md`, give the web tier deploy as `uv run ansible-playbook ansible/web.yml --limit fpgas.online`.
+  - Its `ttsite` role renders `/etc/fpgas-online/tt-boards.yaml` on the web server and loads it into the site (`manage.py ttsite_loadboards`), from `ansible/roles/ttsite/tasks/boards.yml`. The Pi NFS root gets no catalogue: "No catalogue goes into the root", and infra's `ansible/roles/fixpi/tasks/tt-site.yml` removes the file from the root, since the Pi's bridge learns what its board is from the board.
+- The welland.fpgas.online board list needs no fixture. It comes from fleet self-registration, each Pi's own report: infra's comment on it says "The /fpgas/ board list comes from it alone" (`ansible/inventory/host_vars/fpgas.online.yml`), and infra's `ansible/roles/site/tasks/django.yml` seeds no board data ("site PR #47 deleted the pibfpgas fixtures and their table"). What fpgas.online-site does with the report is in that repository, not read for this page.
 
 ### 2. Site documentation
 
 **File**: `docs/hardware/site-welland.md` or `docs/hardware/site-ps1.md`
 
-- Add the new host to the appropriate inventory table (Arty, NeTV2, Fomu, TT FPGA, Acorn/LiteFury, etc.)
-- Include: hostname, switch port, IP, RPi model, board type/serial, status
+- Add the new host to its board type's section (Arty, NeTV2, Fomu, TT FPGA, Acorn/LiteFury, etc.): to its table where the section has one (the Arty and Fomu sections of `site-welland.md` are prose)
+- Include what the section's table has columns for (for example the Pi's MAC and revision code, and the FPGA's serial or DNA). Status is not kept there: whether a board passes is in the [current verify results](../verify/current-results.md#current-results)
 
 ### 3. Hardware README deployment counts
 
@@ -41,7 +44,7 @@ This checklist does NOT cover adding a new device type — that requires new gat
 **File**: `verify_hardware.py`
 
 - Add the new host to the `HOSTS` dict with the correct board type, gateway, target IP, and any variant info
-- If the board type has a specific programming command, ensure `PROGRAM_COMMANDS` covers it
+- If the board type has a specific programming command, ensure `PROGRAM_CMD` or `HOST_PROGRAM_CMD` covers it
 
 ### 6. PoE switch configuration (physical)
 
@@ -54,11 +57,11 @@ On the PoE switch:
 After updating all files:
 
 1. **PXE boot**: Verify the RPi boots via PXE/NFS from the gateway
-2. **SSH access**: Confirm `ssh root@<gateway> 'ssh root@<new-host> hostname'` works
+2. **SSH access**: Confirm `ssh root@<gateway> 'ssh root@<new-host> hostname'` works. That form cannot work through the gateway's jump account, which "only provides the TCP forward" ([verify-hardware.md](../verify-hardware.md)). Use the form `_build_ssh_cmd` in `verify_hardware.py` builds, a jump through the gateway to the host: `ssh -o ProxyJump=<user>@<gateway> <user>@<host address> hostname`, where the host's user is `root` unless the host's entry names another (`host_user`)
 3. **FPGA detection**: Confirm the FPGA is detected (lsusb for USB devices, lspci for PCIe)
 4. **Programming**: Run `openFPGALoader` (or appropriate tool) to program a test bitstream
 5. **Test**: Run `verify_hardware.py --host <new-host>` to execute the full test suite
-6. **Commit**: Commit all documentation changes with a message like "Add pi42 Arty A7 to Welland site"
+6. **Commit**: Commit all documentation changes with a message like "Add pi-sw<s>-p<p> Arty A7 to Welland site"
 
 ## Example: Adding an Arty A7 at PS1
 
