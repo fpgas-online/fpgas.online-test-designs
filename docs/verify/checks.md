@@ -346,7 +346,7 @@ When it fails:
 
 | It says | Meaning, and what to do |
 |---|---|
-| `foboot fail: foboot (1209:5bf0) did not appear on USB within 10 s of the reset…` | the iCE40 booted (the `header` test says so) but foboot did not enumerate: look at the Fomu's USB path, and at the OpenVizsla when one is inline. The tests that need foboot (the DFU load, `uart`) are not run (`not run: it needs foboot to pass first`), and the board fails. When the reason says `only the foboot from before the reset is still listed` (inside its parentheses), the Fomu did not leave USB at the reset: check that it sits on the Pi's header and that its reset line (CRESET, GPIO27) reaches it |
+| `foboot fail: foboot (1209:5bf0) did not appear on USB within 10 s of the reset…` | the iCE40 booted (the `header` test says so) but foboot did not enumerate: look at the Fomu's USB path, and at the OpenVizsla when one is inline. The tests that load their design over DFU (`uart`, `flash`, `pmod`) are then not run (`not run: it needs foboot to pass first`), and the board fails. When the reason says `only the foboot from before the reset is still listed` (inside its parentheses), the Fomu did not leave USB at the reset: check that it sits on the Pi's header and that its reset line (CRESET, GPIO27) reaches it |
 
 The messages any check can give (a design that would not load, a test that did not finish, a tool or package missing, a planned check that has no boot-check test) are in [common failures](common-failures.md#common-failures).
 
