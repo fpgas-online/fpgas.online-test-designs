@@ -65,6 +65,8 @@ For tests that do not use UART as the primary interface (e.g., PCIe enumeration)
 
 ¹ A design is built, but the Fomu EVT's PMOD pins reach no pin of the Pi's header it sits on ([fpgas.online-test-designs issue 202: the Fomu EVT's PMOD pins reach no pin of the Pi's header](https://github.com/fpgas-online/fpgas.online-test-designs/issues/202)).
 
+"Yes" means a design is built for the board. Not every host test takes every board: `designs/pmod-loopback/host/test_pmod_loopback.py` has no Acorn, `designs/pmod-pin-id/host/identify_pmod_pins.py` has no NeTV2 or Fomu, and `designs/uart/host/test_uart.py` has no Acorn, whose UART the Acorn check tests over its P2 cable (`p2-uart`).
+
 Source: [Project README Test Matrix](../../README.md#test-matrix)
 
 ## Test Descriptions
