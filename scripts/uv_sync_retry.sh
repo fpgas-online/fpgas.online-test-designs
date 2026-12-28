@@ -19,17 +19,25 @@
 # each attempt also has a wall-clock limit, UV_SYNC_ATTEMPT_SECONDS (default 300: a sync that works takes about
 # 20 s in CI). An attempt that reaches it is ended (its whole process group: uv and every git it started), after
 # the processes still running and their state are printed, so that the next case names where it waited. It
-# then counts as a stall and is retried. Two attempts and the 10 s each is given to end fit in the build
-# workflows' 15-minute step. Anything else that fails, or a second stall, fails the step as before, with both logs
-# kept and uv's own exit status (124 for an attempt ended at the limit).
+# then counts as a stall and is retried. Two attempts, and the up to 15 s each is given to end (10 s after TERM,
+# 5 after KILL), fit in the build workflows' 15-minute step. Anything else that fails, or a second stall, fails
+# the step as before, with both logs kept and uv's own exit status (124 for an attempt ended at the limit).
+#
+# uv runs with stdin from /dev/null and GIT_TERMINAL_PROMPT=0: the attempt's process group is not the terminal's,
+# so a read from the terminal (git asking for a user name) would stop the whole attempt without a word. git then
+# fails instead, and says why.
 set -euo pipefail
 me=uv_sync_retry.sh # the name its messages begin with
 
 export GIT_HTTP_LOW_SPEED_LIMIT="${GIT_HTTP_LOW_SPEED_LIMIT:-1000}"
 export GIT_HTTP_LOW_SPEED_TIME="${GIT_HTTP_LOW_SPEED_TIME:-60}"
+export GIT_TERMINAL_PROMPT="${GIT_TERMINAL_PROMPT:-0}"
 limit="${UV_SYNC_ATTEMPT_SECONDS:-300}"
 case "$limit" in
-  '' | *[!0-9]* | 0) echo "$me: UV_SYNC_ATTEMPT_SECONDS must be a whole number of seconds above 0, not '$limit'" >&2; exit 2 ;;
+  '' | *[!0-9]* | 0)
+    echo "$me: UV_SYNC_ATTEMPT_SECONDS must be a whole number of seconds above 0, not '$limit'" >&2
+    exit 2
+    ;;
 esac
 
 log="$(mktemp)"
@@ -37,37 +45,77 @@ trap 'rm -f "$log" "$log.tee"' EXIT
 # The attempt's process group, while one runs. It is not the terminal's or the step's group, so a Ctrl-C or a
 # cancelled step reaches only this script: pass it on, or uv would go on running without it.
 group=""
-trap 'if [ -n "$group" ]; then kill -TERM -- "-$group" || true; fi; exit 130' INT TERM
+trap 'if [ -n "$group" ]; then kill -TERM -- "-$group" || true; fi; exit 130' INT
+trap 'if [ -n "$group" ]; then kill -TERM -- "-$group" || true; fi; exit 143' TERM
 
 # Whether process $1 is still running (a process that has exited but not been waited for is not). Linux: /proc.
 running() {
   local s
-  s="$(cat "/proc/$1/status" 2>&1)" || return 1  # gone between two reads: not running
+  s="$(cat "/proc/$1/status" 2>&1)" || return 1 # gone between two reads: not running
   ! grep -q '^State:[[:space:]]*Z' <<< "$s"
 }
 
-# The processes of process group $1, each with its state, what the kernel says it waits in, its command line and
-# its sockets and pipes: read from /proc alone, so that it needs no ps or pgrep (the PCIe build runs this in a
-# container image that is not ours).
-show_group() {
-  local stat rest pgrp p
+# The pids of process group $1 that are still running (not zombies), one per line: read from /proc alone, so that
+# it needs no ps or pgrep (the PCIe build runs this in a container image that is not ours).
+group_pids() {
+  local stat p rest
+  local -a fields
   for stat in /proc/[0-9]*/stat; do
     p="${stat#/proc/}"
     p="${p%/stat}"
     rest="$(cat "$stat" 2>&1)" || continue
-    rest="${rest##*) }"  # after the command name, which may hold spaces: state ppid pgrp ...
+    rest="${rest##*) }" # after the command name, which may hold spaces: state ppid pgrp ...
     read -r -a fields <<< "$rest"
-    pgrp="${fields[2]:-}"
-    [ "$pgrp" = "$1" ] || continue
+    if [ "${fields[2]:-}" = "$1" ] && [ "${fields[0]}" != Z ]; then
+      echo "$p"
+    fi
+  done
+  return 0
+}
+
+# Each process of group $1, with its state, what the kernel says it waits in, its command line and its sockets
+# and pipes.
+show_group() {
+  local p rest
+  local -a fields
+  for p in $(group_pids "$1"); do
+    rest="$(cat "/proc/$p/stat" 2>&1)" || continue
+    rest="${rest##*) }"
+    read -r -a fields <<< "$rest"
     echo "$me: pid $p ppid ${fields[1]} state ${fields[0]} waits in $(cat "/proc/$p/wchan" 2>&1):" \
-      "$(tr '\0' ' ' < "/proc/$p/cmdline" 2>&1 | cut -c1-300)"
+      "$(tr '\0\n' '  ' < "/proc/$p/cmdline" 2>&1 | cut -c1-300)"
     ls -l "/proc/$p/fd" 2>&1 | grep -E 'socket|pipe' | sed "s/^/$me:   /" || true
   done
 }
 
+# Ends process group $1, whose leader is our job $1: TERM to the whole group, up to 10 s for every process of it
+# to exit, then KILL to whatever is left. A process can outlive its leader (a git that is slow to stop), so this
+# waits on the group, not on the leader alone.
+end_group() {
+  local left start
+  kill -TERM -- "-$1" || true
+  start=$SECONDS
+  while [ -n "$(group_pids "$1")" ] && ((SECONDS - start < 10)); do
+    sleep 1
+  done
+  left="$(group_pids "$1")"
+  if [ -n "$left" ]; then
+    echo "$me: still running 10 s after TERM, killing:" $left >&2
+    kill -KILL -- "-$1" || true
+    start=$SECONDS
+    while [ -n "$(group_pids "$1")" ] && ((SECONDS - start < 5)); do
+      sleep 1
+    done
+    left="$(group_pids "$1")"
+    if [ -n "$left" ]; then
+      echo "$me: still running 5 s after KILL (waiting in the kernel):" $left >&2
+    fi
+  fi
+}
+
 # One attempt: `uv sync` in a process group of its own, its output both shown and kept in $log. Sets $status to
-# uv's exit status, or, with $ended set to 1, to 124 if the attempt reached the limit and was ended. If uv succeeded but writing its log
-# failed, says so and exits with tee's status, as before.
+# uv's exit status, or, with $ended set to 1, to 124 if the attempt reached the limit and was ended. If uv
+# succeeded but writing its log failed, says so and exits with tee's status, as before.
 attempt() {
   : > "$log"
   rm -f "$log.tee"
@@ -77,25 +125,18 @@ attempt() {
   set -o monitor
   bash -c 'uv sync "$@" 2>&1 | tee "$0"; c=("${PIPESTATUS[@]}")
     if [ "${c[0]}" -eq 0 ] && [ "${c[1]}" -ne 0 ]; then echo "${c[1]}" > "$0.tee"; fi
-    exit "${c[0]}"' "$log" "$@" &
-  local pid=$! waited=0
+    exit "${c[0]}"' "$log" "$@" < /dev/null &
+  local pid=$! start=$SECONDS
   group="$pid"
   ended=0
   set +o monitor
   while running "$pid"; do
-    if [ "$waited" -ge "$limit" ]; then
-      echo "$me: uv sync has run for ${limit} s (UV_SYNC_ATTEMPT_SECONDS), ending it (issue #465)." >&2
+    if ((SECONDS - start >= limit)); then
+      echo "$me: uv sync has run for ${limit} s, ending it (issue #465); set UV_SYNC_ATTEMPT_SECONDS to allow" \
+        "more." >&2
       echo "$me: the processes still running, and what each waits on:" >&2
       show_group "$pid" >&2
-      kill -TERM -- "-$pid" || true
-      local grace=0
-      while running "$pid" && [ "$grace" -lt 10 ]; do
-        sleep 1
-        grace=$((grace + 1))
-      done
-      if running "$pid"; then
-        kill -KILL -- "-$pid" || true
-      fi
+      end_group "$pid"
       wait "$pid"
       set -e
       group=""
@@ -104,7 +145,6 @@ attempt() {
       return
     fi
     sleep 1
-    waited=$((waited + 1))
   done
   wait "$pid"
   status=$?

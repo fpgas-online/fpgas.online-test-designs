@@ -10,6 +10,7 @@ import threading
 import time
 
 import pytest
+import yaml
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
 SCRIPT = REPO / "scripts" / "uv_sync_retry.sh"
@@ -45,6 +46,9 @@ after 133000 ms: Connection timed out" >&2; exit 2 ;;
   exit124) echo "error: something else" >&2; exit 124 ;;
   hang) echo "   Updating https://github.com/litex-hub/pythondata-software-picolibc.git (HEAD)"
       sleep 1000 & echo $! >> "$FAKE_UV_CALLS.children"; wait ;;
+  hang-stubborn) echo "   Updating https://github.com/litex-hub/pythondata-software-picolibc.git (HEAD)"
+      (trap '' TERM; exec sleep 1000) & echo $! >> "$FAKE_UV_CALLS.children"; wait ;;
+  prompt) echo "GIT_TERMINAL_PROMPT=${GIT_TERMINAL_PROMPT-unset}"; read -r line || echo "stdin is empty" ;;
   *) echo "fake uv: no outcome for call $n" >&2; exit 99 ;;
 esac
 """
@@ -66,9 +70,9 @@ def _run(tmp_path, outcomes, env=None, url=""):
         FAKE_UV_OUTCOMES=str(tmp_path / "outcomes"),
         FAKE_UV_URL=url,
         FAKE_UV_REPORTS=str(REPORTS),
-        GIT_TERMINAL_PROMPT="0",
-        **(env or {}),
+        **{"GIT_TERMINAL_PROMPT": "0", **(env or {})},
     )
+    full_env = {k: v for k, v in full_env.items() if v is not None}  # None in env: unset it
     started = time.monotonic()
     proc = subprocess.run(
         ["bash", str(SCRIPT), "--extra", "build"], env=full_env, capture_output=True, text=True, timeout=120
@@ -215,22 +219,27 @@ def test_the_attempt_limit_must_be_whole_seconds_above_zero(tmp_path, value):
 
 
 def test_every_install_step_has_time_for_both_attempts():
-    """Two attempts at the default limit, each with its 10 s to end, must fit in the step's own timeout-minutes, or
-    the step is cut off before the retry has its turn."""
-    default = int(re.search(r'UV_SYNC_ATTEMPT_SECONDS:-([0-9]+)', SCRIPT.read_text()).group(1))
-    needed = 2 * (default + 10)
-    checked = 0
+    """Two attempts at the step's limit, each with up to 15 s to end, must fit in the step's own timeout-minutes (or,
+    if it sets none, its job's), or the step is cut off before the retry has its turn. Every step that runs the
+    script is read, a block `run: |` too, with UV_SYNC_ATTEMPT_SECONDS from the step's or the job's env."""
+    default = int(re.search(r"UV_SYNC_ATTEMPT_SECONDS:-([0-9]+)", SCRIPT.read_text()).group(1))
+    checked = []
     for wf in sorted(WORKFLOWS.glob("*.yml")):
-        lines = wf.read_text().splitlines()
-        for n, line in enumerate(lines):
-            # The PCIe build's container runs the script in its deps stage (build_in_container.sh).
-            if line.strip().startswith("run:") and ("uv_sync_retry.sh" in line or re.search(r"build_in_container\.sh .* deps$", line)):
-                step = lines[max(0, n - 3):n]
-                minutes = [int(m.group(1)) for s in step if (m := re.search(r"timeout-minutes:\s*([0-9]+)", s))]
-                if minutes:
-                    checked += 1
-                    assert minutes[-1] * 60 >= needed + 60, f"{wf.name}:{n + 1}: {minutes[-1]} min"
-    assert checked > 40
+        for name, job in yaml.safe_load(wf.read_text())["jobs"].items():
+            for step in job.get("steps", []):
+                run = step.get("run", "")
+                # The PCIe build's container runs the script in its deps stage (build_in_container.sh).
+                if "uv_sync_retry.sh" not in run and not re.search(r"build_in_container\.sh .* deps\b", run):
+                    continue
+                env = {**job.get("env", {}), **step.get("env", {})}
+                limit = int(env.get("UV_SYNC_ATTEMPT_SECONDS", default))
+                minutes = step.get("timeout-minutes", job.get("timeout-minutes"))
+                where = f"{wf.name}: job {name}, step {step.get('name')!r}"
+                assert minutes is not None, f"{where}: no timeout-minutes on the step or the job"
+                assert minutes * 60 >= 2 * (limit + 15) + 60, f"{where}: {minutes} min for {limit} s attempts"
+                checked.append(where)
+    assert len(checked) > 40
+    assert any(w.startswith("uv-sync-retry.yml") for w in checked)
 
 
 def test_uv_exiting_124_by_itself_is_not_taken_for_an_ended_attempt(tmp_path):
@@ -251,16 +260,42 @@ def test_a_terminated_wrapper_ends_the_attempt_it_runs(tmp_path):
     (tmp_path / "calls").write_text("")
     (tmp_path / "outcomes").write_text("hang\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_HTTP_LOW_SPEED")}
-    env.update(PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}", FAKE_UV_CALLS=str(tmp_path / "calls"),
-               FAKE_UV_OUTCOMES=str(tmp_path / "outcomes"), FAKE_UV_REPORTS=str(REPORTS))
-    proc = subprocess.Popen(["bash", str(SCRIPT), "--extra", "build"], env=env, stdout=subprocess.PIPE,
-                            stderr=subprocess.PIPE, text=True)
+    env.update(
+        PATH=f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        FAKE_UV_CALLS=str(tmp_path / "calls"),
+        FAKE_UV_OUTCOMES=str(tmp_path / "outcomes"),
+        FAKE_UV_REPORTS=str(REPORTS),
+    )
+    proc = subprocess.Popen(
+        ["bash", str(SCRIPT), "--extra", "build"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+    )
     children = tmp_path / "calls.children"
     deadline = time.monotonic() + 20
     while not (children.exists() and children.read_text().strip()) and time.monotonic() < deadline:
         time.sleep(0.1)
     proc.terminate()
     proc.communicate(timeout=20)
-    assert proc.returncode == 130
+    assert proc.returncode == 143
     time.sleep(1)
     assert not any(_alive(int(c)) for c in children.read_text().split())
+
+
+def test_a_process_that_outlives_term_is_killed_before_the_retry(tmp_path):
+    """TERM goes to the whole group; whatever is still running 10 s later (a git slow to stop) gets KILL, so that
+    nothing of the first attempt holds uv's cache or a git lock during the retry."""
+    proc, calls, _ = _run(tmp_path, ["hang-stubborn", "ok"], env={"UV_SYNC_ATTEMPT_SECONDS": "2"})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert "still running 10 s after TERM, killing:" in proc.stderr
+    assert len(calls) == 2
+    children = (tmp_path / "calls.children").read_text().split()
+    assert children and not any(_alive(int(c)) for c in children)
+
+
+def test_uv_gets_no_terminal_to_wait_on(tmp_path):
+    """The attempt's process group is not the terminal's, so a read from the terminal would stop it silently: uv
+    runs with stdin from /dev/null, and git is told not to prompt."""
+    proc, calls, _ = _run(tmp_path, ["prompt"], env={"GIT_TERMINAL_PROMPT": None})
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert len(calls) == 1
+    assert "GIT_TERMINAL_PROMPT=0" in proc.stdout
+    assert "stdin is empty" in proc.stdout
