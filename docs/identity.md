@@ -32,10 +32,10 @@ rpi-hwid's `FpgaBoard` fields:
 | `serial` | string | the USB serial number (Arty: its FT2232H; TT: the demo board's microcontroller) | the board is not found on USB, or has no USB serial (the Fomu: foboot has none) |
 | `dna` | string | the Xilinx device DNA, 16 hex digits: `0x0054b48664b04854` | not read: the board has no DNA (TT, Fomu). The Acorn reads it over BAR0, or over JTAG when BAR0 cannot be used; the Arty and NeTV2 over JTAG (`openFPGALoader --read-dna`). When the JTAG read fails or is not run (the chain did not show the one FPGA expected, or the scan that showed it exited non-zero), `dna_error` says why the DNA itself was not read. A DNA of all zeros or all ones means the DNA port is not being read, so it is no DNA: on the Acorn the other path's is used if it is good, and otherwise `dna_error` says so |
 | `idcode` | string | the whole 32-bit JTAG IDCODE, 8 hex digits: `0x13636093` | the board has no JTAG link to the Pi (TT, Fomu), or the JTAG test was not run. The NeTV2 is found by scanning its JTAG chain, so it has the IDCODE that scan read even when its JTAG test is not run |
-| `flash` | string | the flash part: `S25FL256S`, `S25FS256S`, told apart by RDID byte 6 (the family ID); the family's name, `S25Fx256S`, when byte 6 is not known. Never sent for the Arty and NeTV2: openFPGALoader's name for the JEDEC ID comes from its own list of parts, not from the chip, and several parts share an ID (the NeTV2's Macronix `0xc22017` does), so rpi-hwid names the family from the JEDEC ID, the extended ID and the SFDP instead | the flash was not read, its part is not known, or (Arty, NeTV2) the chip does not name it |
+| `flash` | string | the flash part. On the Acorn: `S25FL256S`, `S25FS256S`, told apart by RDID byte 6 (the family ID); the family's name, `S25Fx256S`, when byte 6 is not known; `S25FL512S` or `S25FL128S` by their JEDEC ID alone. On the Fomu: `W25Q128JV`. Never sent for the Arty and NeTV2: openFPGALoader's name for the JEDEC ID comes from its own list of parts, not from the chip, and several parts share an ID (the NeTV2's Macronix `0xc22017` does), so rpi-hwid names the family from the JEDEC ID, the extended ID and the SFDP instead | the flash was not read, its part is not known, or (Arty, NeTV2) the chip does not name it |
 | `flash_jedec` | string | RDID bytes 1-3, 6 hex digits: `0x010219` | the flash was not read |
-| `flash_extended_id` | string | RDID bytes 4-6, 6 hex digits: `0x4d0180` | the flash was not read, or (Arty, NeTV2) its family defines no RDID bytes after the JEDEC ID |
-| `flash_sfdp` | string | the SFDP revision the flash answered Read SFDP with, `major.minor`: `1.6`; or `none` when its answer has no SFDP signature, which is what an S25FL256S gives (see [SFDP](#sfdp)) | the flash was not read; `flash_sfdp_error` says why when the flash's IDs were read but Read SFDP failed |
+| `flash_extended_id` | string | RDID bytes 4-6, 6 hex digits: `0x4d0180` | the flash was not read; on the Fomu always (its check reads the three JEDEC ID bytes only); on the Arty and NeTV2, when the flash's family defines no RDID bytes after the JEDEC ID |
+| `flash_sfdp` | string | the SFDP revision the flash answered Read SFDP with, `major.minor`: `1.6`; or `none` when its answer has no SFDP signature, which is what an S25FL256S gives (see [SFDP](#sfdp)) | the flash was not read; on the Fomu always (its check does not read SFDP); `flash_sfdp_error` says why when the flash's IDs were read but Read SFDP failed |
 | `flash_uid` | string | the flash's factory unique ID, plain hex | the flash was not read; on the Arty and NeTV2, also when `flash_uid_state` is not `read` (the Acorn and the Fomu keep a `blank` ID, all zeros or all ones) |
 | `flash_uid_bits` | number | the unique ID's length in bits: `128` | the flash was not read, or `flash_uid_state` is `none` |
 | `flash_uid_state` | string | `read`; `blank` when every byte read is `00` or `ff`; `none` (Arty, NeTV2) when no unique ID was read: with `flash_uid_note` the chip said it has none, without it openFPGALoader knows no unique ID command for the part, which says nothing about the chip (rpi-hwid makes no label then) | the flash was not read |
@@ -60,12 +60,12 @@ fpgas-verify's own fields:
 | `idcode_manufacturer` | string | `Xilinx`, `Lattice`, `Altera` (no board here has one), or `unknown` | as `idcode` |
 | `idcode_device` | string | `XC7A200T`, or `unknown` | as `idcode` |
 | `flash_size_bytes` | number | the flash's size from its RDID (Arty, NeTV2: the SFDP's density, or openFPGALoader's size when it did not take it from its list of parts): `33554432` | the flash was not read, or its RDID gives no size |
-| `flash_status` | string | status register 1, 2 hex digits: `0x00` | the flash was not read |
-| `flash_config` | string | the configuration register, 2 hex digits: `0x02` | the flash was not read |
-| `flash_quad` | boolean | the configuration register's QUAD bit | the flash was not read |
+| `flash_status` | string | status register 1, 2 hex digits: `0x00` | the flash was not read; on the Arty and NeTV2 always (openFPGALoader's flash-info JSON does not give it) |
+| `flash_config` | string | the configuration register, 2 hex digits: `0x02` | the flash was not read; on the Arty, NeTV2 and Fomu always (only the Acorn's check reads it) |
+| `flash_quad` | boolean | the configuration register's QUAD bit | as `flash_config` |
 | `flash_uid_opcode` | string | the command that read the unique ID: `0x4b` | as `flash_uid_bits` |
-| `tinytapeout_note` | string | why the [Tiny Tapeout fields](#tiny-tapeout-fields) were not read: rpi-hwid is not installed (the board then has no `variant`, and its check is an error) | not a TT board, or rpi-hwid is installed |
-| `tinytapeout_error` | string | why rpi-hwid could not give the Tiny Tapeout fields: it failed, gave no usable answer, did not see the board, found no Tiny Tapeout SDK on it, gave an empty field, or could not read `mcu`, `chip`, `demoboard` or `sdk` | not a TT board, rpi-hwid gave the fields, or it is not installed |
+| `tinytapeout_note` | string | why the [Tiny Tapeout fields](#tiny-tapeout-fields) were not read: rpi-hwid is not installed (the board then has no `variant`, and its check is an error) | not a TT board, rpi-hwid is installed, or the board's `main.py` is not known to be the SDK's own (`tinytapeout_error` then) |
+| `tinytapeout_error` | string | why the Tiny Tapeout fields could not be read: the board's `main.py` is not known to be the SDK's own (or could not be checked), said with or without rpi-hwid; the SDK did not start; rpi-hwid could not be run, failed, gave no usable answer, did not see the board, found no Tiny Tapeout SDK on it, gave a field that is not text or an empty one, or could not read `mcu`, `chip`, `demoboard` or `sdk` (on a board with a Tiny Tapeout chip, `chip` only) | not a TT board, rpi-hwid gave the fields, or it is not installed and the board's `main.py` is the SDK's own |
 | `tinytapeout_die` | string | which die the chip is, where several dies have one shuttle name in their ROM: `ttgf0p2`, `ttgf0p2-powergate`, or `ttgf0p2-unknown` when the commit is neither's; told apart by the ROM's `commit` (`DIES` in [`tt_fpga.py`](../verify/src/fpgas_online_verify/boards/tt_fpga.py)) | not a TT board, or the shuttle name is one die's alone (`shuttle` then names the die) |
 
 ### Tiny Tapeout fields
@@ -81,14 +81,14 @@ rpi-hwid leaves out was not read, and is missing from the identity too.
 | Field | Type | Value | Missing when |
 |---|---|---|---|
 | `usb_serial` | string | the USB serial number of the demo board's microcontroller, the same as `serial`; the site drops a TT board without it | the board is not found on USB |
-| `mcu` | string | the demo board's microcontroller: `RP2350`, `RP2040` | rpi-hwid did not read the board (`tinytapeout_note` or `tinytapeout_error` says why), or did not give the field |
+| `mcu` | string, or null on a board with a Tiny Tapeout chip whose microcontroller rpi-hwid does not know | the demo board's microcontroller: `RP2350`, `RP2040` | rpi-hwid did not read the board (`tinytapeout_note` or `tinytapeout_error` says why), or did not give the field |
 | `shuttle` | string or null | the Tiny Tapeout shuttle of the chip, from its ROM: `tt06` | as `mcu` |
 | `chip` | string | `asic`, or `fpga` for the FPGA breakout | as `mcu` |
 | `repo` | string or null | the chip's repository, from its ROM | as `mcu` |
 | `commit` | string or null | the chip's commit, from its ROM | as `mcu` |
-| `demoboard` | string | the demo board as the SDK detected it: `TTDBv3 [3.2]` | as `mcu` |
+| `demoboard` | string, or null on a board with a Tiny Tapeout chip whose SDK detected no demo board | the demo board as the SDK detected it: `TTDBv3 [3.2]` | as `mcu` |
 | `demoboard_version` | string or null | the demo board version that shipped with the shuttle's kit: `v2.0.1` | as `mcu` |
-| `sdk` | string | the Tiny Tapeout SDK release on the board | as `mcu` |
+| `sdk` | string, or null on a board with a Tiny Tapeout chip (the check does not require it there) | the Tiny Tapeout SDK release on the board | as `mcu` |
 
 ## SFDP
 
@@ -220,7 +220,7 @@ A HAT with an ID EEPROM is read on the header's ID bus (GPIO0/1). A HAT without 
 (B), shows only as chips on the user bus (GPIO2/3). So when the ID bus gives no header, the check runs rpi-hwid
 again with `--user-bus`. That repeats the whole read, with a 120 s limit of its own, and scans the user bus too.
 
-The scan runs after the check has found the boards and before it takes any board's lock. Whether it runs depends on
+The scan runs after the check has found the boards and before any board's check takes its lock (a probe holds a board's lock only while it looks for it). Whether it runs depends on
 the boards:
 
 * It never runs where a board's own wires are on GPIO2/3: the Acorn, the Arty and the Tiny Tapeout demo boards. The

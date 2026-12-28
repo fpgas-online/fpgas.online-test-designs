@@ -13,7 +13,7 @@ Every fpgas-verify page is listed in [fpgas-verify](../verify.md).
 | No board | Orange Pis, or a Pi whose board is off, report `missing`, a fail; the Pi still boots and takes ssh |
 | Result | anything but `pass` leaves the unit failed; the summary is in `journalctl -b -u fpgas-verify` |
 | Site | the fleet app ([site](https://github.com/fpgas-online/fpgas.online-site) `fleet/src/fleet/services.py`) keeps each Pi's state for **this boot**: `verifying` from `fpga-verifying` until `fpga-verified`, then its result. `/fleet/` lists them |
-| Gate | with `FPGAS_REQUIRE_VERIFIED = True` (infra `site_require_fpga_verified`, on for Welland), `/fpgas/` offers only Pis whose state is `pass` |
+| Gate | every page that offers a board offers only a Pi that has checked in recently and whose state for **this boot** is `pass` (site `fleet/src/fleet/services.py`, `is_offered`), and leaves out a board that is held; there is no setting to turn this off |
 
 ## Events
 
@@ -25,12 +25,13 @@ The check tells the site what it is doing as it goes. `fleet-event` (from
 | Event | When | Details |
 |---|---|---|
 | `fpga-verifying` | the check starts | `started_at` |
+| `pi-identified` | once the boards are known, or the search for them failed, and before any board is reported found; only in a whole check on a Pi, which reads the Pi's own facts | `schema` (`pi-identity/1`), `reader`, then the Pi's own facts for its label, or `reader_error` when they could not be read; and `user_bus` (what became of the user-bus scan) with the facts, and with a scan that failed ([the Pi's own facts](../identity.md#the-pis-own-facts-pi-identified), [`pi_identity.py`](../../verify/src/fpgas_online_verify/pi_identity.py)) |
 | `fpga-board-found` | for each board found | `board`, `variant` (`-` for a Tiny Tapeout board, which says what it is later), `where` (PCI slot, USB path or JTAG IDCODE) |
 | `fpga-no-board` | no board was found | `reason` |
 | `fpga-board-identified` | exactly once for each board found: an Acorn once PCIe and JTAG have said who it is, any other board before its tests; a board whose check stops first, or that is not checked (`--test` naming none of its tests), from what finding it showed | `schema` (`fpga-identity/1`) and the board's [identity](../identity.md) |
 | `fpga-test-started` | each test starts | `board`, `test` |
 | `fpga-test-finished` | each test ends | `board`, `test`, `result`, `reason` |
-| `fpga-verified` | the check is done | the report, flattened: `result`, `mode`, `reason`, `recovery0`, `recovery1`… (what the check did about a board hidden from the Pi, a sentence each, when neither `reason` nor a board's warnings say it); per board `board0` (`netv2 a7-35 fail`), `board0_reason`, `board0_tests` (`jtag=pass uart=pass ddr=fail flash=pass`), `board0_not_run` (the names in `not_run`, when there are any), `board0_not_run_<test>` (why that test did not run), `board0_planned`, `board0_groups`, `board0_not_applicable_<check>` ([the planned-tests fields](#the-planned-tests-fields)), `board0_left_running` (the design's name), `board0_warnings` (the board's `warnings`, [the report](report-and-state.md)), `board0_bitstreams`, `board0_state_*`, `board0_identity_*` |
+| `fpga-verified` | the check is done | the report, flattened: `result`, `mode`, `reason`, `recovery0`, `recovery1`… (what the check did about a board hidden from the Pi, a sentence each, when neither `reason` nor a board's warnings say it); per board `board0` (`netv2 a7-35 fail`), `board0_reason`, `board0_tests` (`jtag=pass uart=pass ddr=fail flash=pass`), `board0_not_run` (the names in `not_run`, when there are any), `board0_not_run_<test>` (why that test did not run), `board0_planned`, `board0_groups`, `board0_not_applicable_<check>` ([the planned-tests fields](#the-planned-tests-fields)), `board0_left_running` (the design's name), `board0_warnings` (the board's `warnings`, [the report](report-and-state.md)), `board0_bitstreams`, `board0_state_*`, `board0_identity_*`, `board0_identity_error` (why the board's identity is not there, when it could not be flattened); and `changed0`, `changed1`… (each change since the state the last check recorded, [the report](report-and-state.md)) |
 
 * `board` is the board's name, or `name@where` when there are two of a kind.
 * In `board0`, a Xilinx PCIe card that the Acorn's check found but whose IDs name another board (a PCIe Screamer, a
@@ -101,14 +102,16 @@ installed version and (with no report) journal over SSH. It only reads, so it is
 
 ```bash
 uv run --no-project python scripts/collect_verify_status.py \
-    --ssh-config ../fpgas.online-infra/ansible/ssh.cfg            # every port on both Welland switches
-uv run --no-project python scripts/collect_verify_status.py --host 10.21.2.47 --json tmp/verify.json
+    --ssh-config ../fpgas.online-infra/ansible/ssh.cfg            # every port --ports names
+uv run --no-project python scripts/collect_verify_status.py --host <a Pi's address> --json tmp/verify.json
 ```
 
-* It goes through tweed (`ansible@10.99.21.2`) as `root` to `10.21.<switch>.<port>`: switch 1 ports 1-40 and
-  switch 2 ports 1-48, except sw2 p30 (not on the fpgas root). See the script's `--help` for `--jump`, `--ports`, `--host`, ….
+* It goes through a jump host (`--jump`, or `$FPGAS_JUMP_HOST`) as `root` (`--user`) to each Pi, at an address made
+  from its switch and port. Give `--jump`, `--ports` and `--exclude` for your site. The defaults written into the
+  script today are one site's values, and the address pattern has no option yet, so the script does not yet
+  serve another site ([test-designs issue 532](https://github.com/fpgas-online/fpgas.online-test-designs/issues/532)). See the script's `--help` for `--host`, ….
 * Exit: 2 if the jump host is unreachable; 1 if no Pi, or some Pi, could not be read; else 0.
 * The Pis share one host key, kept as `fpgas-netboot-pi` in `~/.config/fpgas-online/netboot_known_hosts`
   (learnt on first use). After a deliberate rekey:
   `ssh-keygen -R fpgas-netboot-pi -f ~/.config/fpgas-online/netboot_known_hosts`.
-* The site's `/fleet/` page shows the same overall result per Pi, but not the tests.
+* The site's `/fleet/` page shows each Pi's boot check result, and a column for each check.
