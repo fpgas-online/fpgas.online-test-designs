@@ -17,11 +17,13 @@
 tr -d '\0' < /proc/device-tree/serial-number
 ```
 
+No run of this command on a blade is recorded in this repository.
+
 **3.** For the second way, on the gateway, copy the shared directory, under any name, and point the blade's link in `/srv/tftp/` at the copy. For the first way there is nothing to do in this step.
 
 **4.** On the gateway, keep a copy of `config.txt` and of `cmdline.txt`. Then make the two changes, in the shared directory (the first way) or in the blade's own copy (the second way):
 
-1. In `config.txt`, in its `[all]` section, change `enable_uart=1` to `enable_uart=0`. Also take out the line `uart_2ndstage=1` (the firmware's own boot messages on the header's serial pins).
+1. In `config.txt`, change `enable_uart=1` to `enable_uart=0`, in whichever section of the file holds it (no file of ours records which). Also take out the line `uart_2ndstage=1` (the firmware's own boot messages on the header's serial pins).
 2. In `cmdline.txt`, which is one line, take out the word `console=serial0,115200`.
 
 **5.** Ask the site operator, then boot the blade again. A reboot ends a visitor's session on the blade, the same harm as a power-off.
