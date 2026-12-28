@@ -8,11 +8,11 @@
                           ┌────────────────────────────────────┐
                           │  tweed.welland.mithis.com          │
 Internet ─── eth-uplink ──│  Debian 13 (trixie)                │
- (10.99.21.2, via ten64)  │  x86_64, kernel 6.12.105           │
-                          │  Intel Core i5-3610ME              │
+ (10.99.21.2, via the     │                                    │
+  upstream router)        │  dnsmasq (DHCP/DNS/TFTP/PXE)       │
                           │                                    │
-                          │  dnsmasq (DHCP/DNS/TFTP/PXE)       │
-              eth-local ──│  10.21.0.1/16, one VLAN per port   │
+                          │  Pis: 10.21.0.0/16                 │
+              eth-local ──│  10.21.0.1/24, one VLAN per port   │
         (GSM7252PS "sw1"  │  domain: fpgas.welland.mithis.com  │
          + S3300 "sw2")   └───────────┬────────────────────────┘
                                       │
@@ -54,14 +54,11 @@ tables.
 | Property   | Value                                                                                |
 | ---------- | ------------------------------------------------------------------------------------ |
 | Role       | Network gateway, DHCP/DNS/TFTP/PXE server, NFS root server, web tier (welland.fpgas.online + tinytapeout.fpgas.online) |
-| Hardware   | Intel Core i5-3610ME (3rd Gen, QM77 chipset)                                         |
 | OS         | Debian 13 (trixie)                                                                   |
-| Kernel     | 6.12.105+deb13-amd64                                                                 |
-| eth-uplink | 10.99.21.2/30 + 2404:e80:a137:9921::2/126, point-to-point to ten64 (10.99.21.1), which publishes tweed's web names |
-| eth-local  | 10.21.0.1/16 trunk to the switches (per-port VLAN sub-interfaces)                    |
+| eth-uplink | 10.99.21.2/30 + 2404:e80:a137:9921::2/126, point-to-point to the upstream router (10.99.21.1), which publishes tweed's web names |
+| eth-local  | 10.21.0.1/24 trunk to the switches (per-port VLAN sub-interfaces); the Pis' addresses are in 10.21.0.0/16 (fpgas.online-infra `roles/vlan_ports/templates/eth-local.network.j2`) |
 | Domain     | fpgas.welland.mithis.com                                                             |
-| PCI        | 2× Intel 82574L GbE, Tundra PCI bridge, Matrox G200eW                                |
-| NFS roots  | `/srv/nfs/rpi/bookworm/{boot,root}` (armhf + arm64 kernels, `overlayroot=tmpfs`); apt packages `fpgas-online-tt` 0.0.post52, `fpgas-online-tt-demos` 0.0.post21, `fpgas-online-cam` 0.0.post43 |
+| NFS roots  | `/srv/nfs/rpi/bookworm/{boot,root}` (armhf + arm64 kernels, `overlayroot=tmpfs`)     |
 | SSH access | operators: `ssh tim@10.21.0.1` / `ssh carl@…` over WireGuard (infra `operators` role, passwordless sudo). Automation from ten64: `ssh -i ~/.ssh/fpgas.online-ansible -o IdentitiesOnly=yes -o IdentityAgent=none ansible@10.99.21.2`. Jump only: `pi@tweed.welland.mithis.com` (below) |
 
 Tweed does **not** host any FPGA boards directly. It serves as the network gateway and PXE boot server for the RPi fleet. The RPis are on the `eth-local` (10.21.0.0/16) network.
