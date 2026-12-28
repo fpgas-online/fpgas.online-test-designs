@@ -1734,10 +1734,12 @@ ISSUES = "https://github.com/fpgas-online/fpgas.online-test-designs/issues/"
 
 
 def bench_run(c):
-    """The line at the top of a building page of carrier `c`: nobody has carried the procedure out, and the issue of
-    the bench run that will. Plain words: "waiting for its bench run" told a reader nothing (docs issue 254)."""
+    """The line at the top of a building page of carrier `c`: nobody has carried the procedure out as written, and the
+    issue of the bench run that will. Plain words: "waiting for its bench run" told a reader nothing. "As written",
+    because cables of this design were made before these pages, by other instructions: the sentence is about the
+    pages, not about whether such a cable exists."""
     issue = BENCH_RUN[c.key]
-    return f"Nobody has carried out this procedure ([test-designs issue #{issue}]({ISSUES}{issue}))."
+    return f"Nobody has carried out this procedure as written ([test-designs issue #{issue}]({ISSUES}{issue}))."
 
 
 # connector -> (file name part, the cable's name). Part `<part>-1` prepares that cable's wires and `<part>-2` fills

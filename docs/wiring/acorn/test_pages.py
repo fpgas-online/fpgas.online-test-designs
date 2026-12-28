@@ -244,7 +244,7 @@ def test_the_unproven_pattern_finds_the_sentences_the_pages_had(words):
 
 @pytest.mark.parametrize(
     "words",
-    ["Nobody has carried out this procedure ([test-designs issue #218](x)).", "it must not beep",
+    ["Nobody has carried out this procedure as written ([test-designs issue #218](x)).", "it must not beep",
      "the card is not fitted", "Photos: Waveshare (PoE M.2 HAT+ (B))", "run the check"],
 )  # fmt: skip
 def test_the_unproven_pattern_leaves_plain_instructions_alone(words):
