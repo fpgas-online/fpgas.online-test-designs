@@ -22,7 +22,7 @@ verify_hardware.py
 
 There are two types of SSH connections:
 
-**Gateway hosts**: RPis on a private 10.21.0.0/16 network behind a site
+**Gateway hosts**: RPis on a private network (`<the site's private range>`) behind a site
 gateway (`GATEWAYS`). Every command is one OpenSSH hop through the gateway
 with `ProxyJump`, so there is no nested quoting:
 
@@ -34,7 +34,7 @@ local ──ssh -o ProxyJump=pi@tweed.welland.mithis.com──> <user>@<a Pi's a
   and `ssh-keyscan`, an sshd `ForceCommand` wrapper, no sudo), managed by
   fpgas.online-infra `roles/jump`. It only provides the TCP forward; the
   Pi authenticates your own key.
-  `tweed.welland.mithis.com` resolves to `10.21.0.1` over WireGuard and to
+  `tweed.welland.mithis.com` resolves to `<the gateway's WireGuard address>` over WireGuard and to
   tweed's public IPv6.
 - Each host entry names its **login user** (`user`, default `root`). The
   Welland Acorn Pi 5s only allow `pi` (pubkey) with passwordless sudo, so
