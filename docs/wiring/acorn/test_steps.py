@@ -887,8 +887,8 @@ def test_the_bench_run_line_names_the_carrier_s_issue(key):
     c = wiring.CARRIERS[key]
     issue = steps.BENCH_RUN[key]
     assert steps.bench_run(c) == (
-        f"This procedure is waiting for its bench run: [issue #{issue}]"
-        f"(https://github.com/fpgas-online/fpgas.online-test-designs/issues/{issue})."
+        f"Nobody has carried out this procedure ([test-designs issue #{issue}]"
+        f"(https://github.com/fpgas-online/fpgas.online-test-designs/issues/{issue}))."
     )
     assert len(set(steps.BENCH_RUN.values())) == len(wiring.CARRIERS) == len(steps.BENCH_RUN)
     whole = steps.procedure(c)
