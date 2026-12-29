@@ -11,8 +11,14 @@ Collected 2026-10-02T03:50:20Z from the 24 Welland Pis that answered, all runnin
 `0.0.post771`, by:
 
 ```bash
-uv run --no-project python scripts/collect_verify_status.py --ssh-config ../fpgas.online-infra/ansible/ssh.cfg
+uv run --no-project python scripts/collect_verify_status.py --jump USER@JUMPHOST --subnet A.B \
+    --ports 'SWITCH:FIRST-LAST ...' --exclude 'SWITCH:PORT ...' --known-hosts FILE --host-key-alias ALIAS \
+    --ssh-config ../fpgas.online-infra/ansible/ssh.cfg
 ```
+
+That run gave only `--ssh-config`: the script then held one site's values as defaults. It now takes them as
+options; [Collecting the result of every Pi](fleet.md#collecting-the-result-of-every-pi) says where a site keeps
+each.
 
 pi-sw2-p47's row is from a later check, at 2026-10-02T03:56:17Z, once its flash held the pinned release
 (`vivado-bitstreams-acorn-pcie-20261001-ge568a408e7bd`). Rerun the collector to refresh this section.
