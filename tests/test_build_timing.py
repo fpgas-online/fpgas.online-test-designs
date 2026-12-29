@@ -190,8 +190,9 @@ def _check_line(line, workflow, job_id, problems):
     line carries past one of these. Its program (its first word after any NAME=value and any reserved word: if,
     then, do, !, time, {) may not be a variable or a matrix value, or a path with a segment that is one: what it
     runs cannot be read. The words of an array assignment, `stages=("$@")`, are data. This fails closed on some
-    lines that run no variable: `[[ -n $X && $Y ]]`, `(( $n > 3 ))`, `echo $(date) $X`: write them otherwise, or
-    list them in NOT_BUILD_LINES.
+    lines that run no variable: `[[ -n $X && $Y ]]`, `(( $n > 3 ))`, `echo $(date) $X`, a ) or a backtick pair in
+    a string before a variable (`echo "built `date` $V"`), and each line of an array written over several lines whose
+    value starts with a variable: write them otherwise, or list them in NOT_BUILD_LINES.
     Each miss is a problem that names the line."""
     named, state, skip = set(), None, False
     start, array, previous = True, False, ""
@@ -205,11 +206,12 @@ def _check_line(line, workflow, job_id, problems):
                 array = True  # NAME=( … ): an array's values, until its ) or the end of the command
             else:  # no state is kept across these: a command may begin after any of them
                 array, start = False, True
+            previous = ""
             continue
         if re.fullmatch(r"[;&|]+", part):  # every ;&| ends the command: nothing earlier carries past it
             if state not in (None, "uv", "uv tool"):
                 miss(f"runs {state} with no file of ours{_UNLISTED}")
-            state, skip, start, array = None, False, True, False
+            state, skip, start, array, previous = None, False, True, False, ""
             continue
         word = _clean(part)
         if not word:  # a lone quote, left by the split
@@ -637,6 +639,8 @@ def test_no_quote_or_comment_hides_a_build(line):
         ('[[ -n "$X" && $Y == 1 ]]', "runs $Y, a variable"),
         ("(( $n > 3 ))", "runs $n, a variable"),
         ('x=(a ; "$S"', "runs $S, a variable"),
+        ('x= ; ( "$S" )', "runs $S, a variable"),
+        ('FOO= && ("$S")', "runs $S, a variable"),
         ("python3.13t -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.12-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.13td -m designs.uart.gateware.uart_soc_tt", "runs a module"),
