@@ -8,7 +8,10 @@ What must hold:
   * a real failure (auth, network, a tag the ruleset refuses) is reported, not taken for one of the above.
 """
 
+import hashlib
 import importlib.util
+import json
+import os
 import pathlib
 import subprocess
 
@@ -28,50 +31,98 @@ rel = _load("packaging/release.py", "packaging_release")
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 
 
-class FakeGh:
-    """GitHub's releases: {tag: asset names}, oldest first. `race`: assets another run uploads to the same
-    release just before ours. `elsewhere`: {asset: tag}, assets another run puts on that (older) release while
-    ours is being uploaded."""
+@pytest.fixture(autouse=True)
+def _no_pause(monkeypatch):
+    """No test waits out the 15 s between attempts; the tests of the pause set it themselves."""
+    monkeypatch.setenv("GH_API_PAUSE", "0")
+    monkeypatch.delenv("GH_API_ATTEMPTS", raising=False)
 
-    def __init__(self, releases=None, race=(), create_race=False, elsewhere=None):
-        self.releases = {tag: set(assets) for tag, assets in (releases or {}).items()}
+
+def whole(data=b"x"):
+    """An asset as GitHub lists it once an upload is complete."""
+    return {"state": "uploaded", "size": len(data), "digest": "sha256:" + hashlib.sha256(data).hexdigest()}
+
+
+class FakeGh:
+    """GitHub's releases: {tag: {asset name: {state, size, digest}}}, oldest first; given as {tag: names}, each asset
+    is whole and holds b"x".
+
+    `race`: assets whose upload GitHub stored although it answered with a refusal. `elsewhere`: {asset: tag}, assets
+    another run puts on that (older) release while ours is being uploaded. `fail`: {kind: outcomes}, where kind is
+    "list" (any `gh api` read) or a `gh release` subcommand, and each outcome, used in turn before the call works, is
+    "refuse" (refused, nothing done) or "refuse-after" (refused after GitHub did it)."""
+
+    def __init__(self, releases=None, race=(), create_race=False, elsewhere=None, fail=None):
+        self.releases = {tag: {n: whole() for n in assets} for tag, assets in (releases or {}).items()}
         self.race, self.create_race, self.calls = set(race), create_race, []
         self.elsewhere = dict(elsewhere or {})
+        self.fail = {k: list(v) for k, v in (fail or {}).items()}
+
+    def names(self):
+        return {tag: set(assets) for tag, assets in self.releases.items()}
 
     def __call__(self, *args):
         self.calls.append(args)
-        if args[0] == "api" and "select(" in args[-1]:  # carriers(): the releases with one asset, created_at order
-            name = args[-1].split('.name == "')[1].split('"')[0]
-            return "\n".join(f"2026-10-03T00:00:{i:02d}Z {tag}" for i, (tag, a) in enumerate(self.releases.items())
-                             if name in a)  # fmt: skip
+        kind = "list" if args[0] == "api" else args[1]
+        plan = self.fail.get(kind)
+        outcome = plan.pop(0) if plan else "works"
+        if outcome == "refuse":
+            raise rel.ReleaseError(f"gh {kind}: HTTP 503: No server is currently available to service your request")
+        out = self._do(args)
+        if outcome == "refuse-after":
+            raise rel.ReleaseError(f"gh {kind}: HTTP 502: the answer was lost after GitHub did it")
+        return out
+
+    def _do(self, args):
         if args[0] == "api":
-            return "\n".join(sorted(name for assets in self.releases.values() for name in assets))
-        if args[:2] == ("release", "view"):
+            jq = args[-1]
+            if jq == getattr(rel, "LISTING", None):
+                return "\n".join(
+                    json.dumps({"tag": tag, "created": f"2026-10-03T00:00:{i:02d}Z",
+                                "assets": [{"name": n, **meta} for n, meta in assets.items()]})
+                    for i, (tag, assets) in enumerate(self.releases.items())
+                )  # fmt: skip
+            if "select(" in jq:  # main's carriers() before #549: the releases with one asset, created_at order
+                name = jq.split('.name == "')[1].split('"')[0]
+                return "\n".join(
+                    f"2026-10-03T00:00:{i:02d}Z {tag}" for i, (tag, a) in enumerate(self.releases.items()) if name in a
+                )
+            return "\n".join(sorted(n for assets in self.releases.values() for n in assets))  # main's published()
+        if args[:2] == ("release", "view"):  # main's _exists() before #549
             if args[2] not in self.releases:
                 raise rel.ReleaseError("gh release view: release not found")
             return ""
         if args[:2] == ("release", "create"):
-            if self.create_race:  # the other workflow of this build made it between our view and our create
-                self.releases[args[2]] = set()
+            if args[2] in self.releases:
+                raise rel.ReleaseError(f"gh release create: a release with the same tag name already exists: {args[2]}")
+            self.releases[args[2]] = {}
+            if self.create_race:  # the other workflow of this build made it between our look and our create
                 raise rel.ReleaseError("gh release create: HTTP 422: Validation Failed (already_exists)")
-            self.releases[args[2]] = set()
             return ""
         if args[:2] == ("release", "delete-asset"):
-            self.releases[args[2]].remove(args[3])
+            if args[3] not in self.releases[args[2]]:
+                raise rel.ReleaseError(f"gh release delete-asset: asset {args[3]} not found in release {args[2]}")
+            del self.releases[args[2]][args[3]]
             return ""
         if args[:2] == ("release", "upload"):
-            name = pathlib.Path(args[3]).name
+            assert "--clobber" not in args, "a published file is never replaced"
+            path = pathlib.Path(args[3])
+            name = path.name
             if name in self.elsewhere:
-                self.releases[self.elsewhere.pop(name)].add(name)
+                self.releases[self.elsewhere.pop(name)][name] = whole()
+            if name in self.releases[args[2]]:
+                raise rel.ReleaseError(f"gh release upload: asset under the same name already exists: [{name}]")
+            self.releases[args[2]][name] = whole(path.read_bytes())
             if name in self.race:
-                self.releases[args[2]].add(name)
-                raise rel.ReleaseError(f"gh release upload: asset {name} already exists")
-            self.releases[args[2]].add(name)
+                raise rel.ReleaseError("gh release upload: HTTP 502: the answer was lost")
             return ""
         raise AssertionError(args)
 
+    def made(self, kind):
+        return [c for c in self.calls if c[:2] == ("release", kind)]
+
     def created(self):
-        return [c for c in self.calls if c[:2] == ("release", "create")]
+        return self.made("create")
 
 
 def _deb(tmp_path, name):
@@ -88,8 +139,8 @@ def test_a_build_gets_its_own_release_at_the_built_commit(tmp_path):
     assert create[2] == "build-0.0.post7"
     assert create[create.index("--target") + 1] == COMMIT
     assert "--prerelease" in create
-    assert gh.releases["build-0.0.post7"] == {"x_0.0.post7_all.deb"}
-    assert gh.releases["v0.0"] == {"old_0.0.post1_all.deb"}
+    assert gh.names()["build-0.0.post7"] == {"x_0.0.post7_all.deb"}
+    assert gh.names()["v0.0"] == {"old_0.0.post1_all.deb"}
 
 
 def test_a_file_any_release_already_carries_is_not_published_again(tmp_path):
@@ -100,7 +151,7 @@ def test_a_file_any_release_already_carries_is_not_published_again(tmp_path):
         _deb(tmp_path, n) for n in ("pinned_20261001+gabc_all.deb", "driver_0.0.post5_all.deb", "x_0.0.post7_all.deb")
     ]
     assert rel.publish(debs, "0.0.post7", COMMIT, gh=gh) == ["x_0.0.post7_all.deb"]
-    assert gh.releases["build-0.0.post7"] == {"x_0.0.post7_all.deb"}
+    assert gh.names()["build-0.0.post7"] == {"x_0.0.post7_all.deb"}
 
 
 def test_a_build_with_nothing_new_makes_no_release(tmp_path):
@@ -114,13 +165,13 @@ def test_the_second_workflow_of_a_build_adds_to_the_release_the_first_made(tmp_p
     gh = FakeGh({"build-0.0.post7": {"x_0.0.post7_all.deb"}})
     rel.publish([_deb(tmp_path, "y_0.0.post7_arm64.deb")], "0.0.post7", COMMIT, gh=gh)
     assert not gh.created()
-    assert gh.releases["build-0.0.post7"] == {"x_0.0.post7_all.deb", "y_0.0.post7_arm64.deb"}
+    assert gh.names()["build-0.0.post7"] == {"x_0.0.post7_all.deb", "y_0.0.post7_arm64.deb"}
 
 
 def test_losing_the_race_to_create_the_release_is_not_a_failure(tmp_path):
     gh = FakeGh(create_race=True)
     rel.publish([_deb(tmp_path, "y_0.0.post7_arm64.deb")], "0.0.post7", COMMIT, gh=gh)
-    assert gh.releases["build-0.0.post7"] == {"y_0.0.post7_arm64.deb"}
+    assert gh.names()["build-0.0.post7"] == {"y_0.0.post7_arm64.deb"}
 
 
 def test_a_create_the_tag_ruleset_refuses_is_a_failure(tmp_path):
@@ -147,7 +198,7 @@ def test_a_file_another_commit_s_run_put_on_an_older_release_meanwhile_is_kept_t
     gh = FakeGh({"build-0.0.post6": set()}, elsewhere={"x_0.0.post5_all.deb": "build-0.0.post6"})
     deb = _deb(tmp_path, "x_0.0.post5_all.deb")
     assert rel.publish([deb], "0.0.post7", COMMIT, gh=gh) == []
-    assert gh.releases == {"build-0.0.post6": {"x_0.0.post5_all.deb"}, "build-0.0.post7": set()}
+    assert gh.names() == {"build-0.0.post6": {"x_0.0.post5_all.deb"}, "build-0.0.post7": set()}
 
 
 def test_a_file_published_while_earlier_files_uploaded_is_not_uploaded_again(tmp_path):
@@ -157,11 +208,11 @@ def test_a_file_published_while_earlier_files_uploaded_is_not_uploaded_again(tmp
 
     def other_run_publishes_b(*args):
         if args[:2] == ("release", "upload") and args[3].endswith("a_0.0.post7_all.deb"):
-            gh.releases["build-0.0.post6"].add("b_0.0.post5_all.deb")
+            gh.releases["build-0.0.post6"]["b_0.0.post5_all.deb"] = whole()
         return real(*args)
 
     assert rel.publish([a, b], "0.0.post7", COMMIT, gh=other_run_publishes_b) == ["a_0.0.post7_all.deb"]
-    assert gh.releases["build-0.0.post7"] == {"a_0.0.post7_all.deb"}
+    assert gh.names()["build-0.0.post7"] == {"a_0.0.post7_all.deb"}
 
 
 def test_an_upload_that_really_failed_is_a_failure(tmp_path):
@@ -175,21 +226,6 @@ def test_an_upload_that_really_failed_is_a_failure(tmp_path):
         rel.publish([_deb(tmp_path, "x_0.0.post7_all.deb")], "0.0.post7", COMMIT, gh=Broken())
 
 
-def test_a_release_view_that_fails_for_another_reason_is_reported_as_itself(tmp_path):
-    """Only a missing release is created; an auth or network failure must not turn into a bogus create."""
-
-    class Offline(FakeGh):
-        def __call__(self, *args):
-            if args[:2] == ("release", "view"):
-                raise rel.ReleaseError("gh release view: HTTP 401: Bad credentials")
-            return super().__call__(*args)
-
-    gh = Offline()
-    with pytest.raises(rel.ReleaseError, match="401"):
-        rel.publish([_deb(tmp_path, "x_0.0.post7_all.deb")], "0.0.post7", COMMIT, gh=gh)
-    assert not gh.created()
-
-
 def test_an_asset_is_uploaded_under_the_name_github_stores(tmp_path):
     """GitHub turns `~` into a dot. Uploaded as built, the next run would not find it and would upload again."""
     assert rel.stored_name("p_0.0.post7~deb12_armhf.deb") == "p_0.0.post7.deb12_armhf.deb"
@@ -197,7 +233,7 @@ def test_an_asset_is_uploaded_under_the_name_github_stores(tmp_path):
     gh = FakeGh()
     deb = _deb(tmp_path, "p_0.0.post7~deb12_armhf.deb")
     rel.publish([deb], "0.0.post7", COMMIT, gh=gh)
-    assert gh.releases["build-0.0.post7"] == {"p_0.0.post7.deb12_armhf.deb"}
+    assert gh.names()["build-0.0.post7"] == {"p_0.0.post7.deb12_armhf.deb"}
     assert rel.publish([deb], "0.0.post7", COMMIT, gh=gh) == []
 
 
@@ -207,6 +243,194 @@ def test_two_files_stored_under_one_name_are_refused(tmp_path):
     b = _deb(tmp_path / "other", "p_1.a_all.deb")
     with pytest.raises(rel.ReleaseError, match="both be stored"):
         rel.publish([a, b], "0.0.post7", COMMIT, gh=FakeGh())
+
+
+def test_a_release_listing_that_fails_is_reported_as_itself(tmp_path):
+    """Only a missing release is created; an auth or network failure of the listing must not turn into a bogus
+    create. (The listing's own retries are scripts/gh_api_retry.sh's, run by gh(): see the tests of gh() below.)"""
+    gh = FakeGh(fail={"list": ["works", "refuse"]})  # published() works; the look before the create is refused
+    with pytest.raises(rel.ReleaseError, match="503"):
+        rel.publish([_deb(tmp_path, "x_0.0.post7_all.deb")], "0.0.post7", COMMIT, gh=gh)
+    assert not gh.created()
+
+
+# -- a refused write is repeated only after a fresh listing shows its effect is not there (#549) ----------------
+
+
+class Pauses(list):
+    def __call__(self, seconds):
+        self.append(seconds)
+
+
+@pytest.mark.parametrize("kind", ["create", "upload"])
+def test_a_write_refused_once_with_nothing_done_is_tried_again(tmp_path, kind, monkeypatch):
+    monkeypatch.setenv("GH_API_PAUSE", "15")
+    gh, pauses = FakeGh(fail={kind: ["refuse"]}), Pauses()
+    deb = _deb(tmp_path, "x_0.0.post7_all.deb")
+    assert rel.publish([deb], "0.0.post7", COMMIT, gh=gh, sleep=pauses) == ["x_0.0.post7_all.deb"]
+    assert len(gh.made(kind)) == 2
+    assert pauses == [15]
+    assert gh.names()["build-0.0.post7"] == {"x_0.0.post7_all.deb"}
+
+
+@pytest.mark.parametrize(
+    "kind, what",
+    [("create", "creating build-0.0.post7"), ("upload", "uploading x_0.0.post7_all.deb to build-0.0.post7")],
+)
+def test_a_write_refused_every_time_fails_naming_it(tmp_path, kind, what, monkeypatch):
+    monkeypatch.setenv("GH_API_PAUSE", "15")
+    gh, pauses = FakeGh(fail={kind: ["refuse"] * 4}), Pauses()
+    with pytest.raises(rel.ReleaseError, match=f"^{what} failed on all 4 attempts, 15 s apart; the last error: .*503"):
+        rel.publish([_deb(tmp_path, "x_0.0.post7_all.deb")], "0.0.post7", COMMIT, gh=gh, sleep=pauses)
+    assert len(gh.made(kind)) == 4
+    assert pauses == [15, 15, 15]
+
+
+def test_a_create_refused_after_github_made_it_is_not_made_twice(tmp_path, capsys):
+    gh = FakeGh(fail={"create": ["refuse-after"]})
+    assert rel.publish([_deb(tmp_path, "x_0.0.post7_all.deb")], "0.0.post7", COMMIT, gh=gh) == ["x_0.0.post7_all.deb"]
+    assert len(gh.created()) == 1
+    assert "build-0.0.post7 exists: made meanwhile" in capsys.readouterr().out
+
+
+def test_an_upload_refused_after_github_stored_it_is_not_uploaded_twice_and_is_kept(tmp_path, capsys):
+    gh = FakeGh(fail={"upload": ["refuse-after"]})
+    deb = _deb(tmp_path, "x_0.0.post7_all.deb")
+    assert rel.publish([deb], "0.0.post7", COMMIT, gh=gh) == ["x_0.0.post7_all.deb"]
+    assert len(gh.made("upload")) == 1
+    assert gh.releases["build-0.0.post7"]["x_0.0.post7_all.deb"] == whole(deb.read_bytes())
+    assert "is on build-0.0.post7, whole: the refused upload stored it" in capsys.readouterr().out
+
+
+def test_a_stored_upload_found_after_a_refusal_is_checked_against_older_releases(tmp_path):
+    """A behaviour change (#549). Before, a refused upload whose file was then found anywhere was taken for another
+    run's and skipped: the copy this run had just stored stayed on this release even when an older release also
+    carried it. Now a copy found on this release, whole and with this file's bytes, is this run's, and the rule for
+    an older release applies to it."""
+    gh = FakeGh(
+        {"build-0.0.post6": set()}, race={"x_0.0.post5_all.deb"}, elsewhere={"x_0.0.post5_all.deb": "build-0.0.post6"}
+    )
+    assert rel.publish([_deb(tmp_path, "x_0.0.post5_all.deb")], "0.0.post7", COMMIT, gh=gh) == []
+    assert gh.names() == {"build-0.0.post6": {"x_0.0.post5_all.deb"}, "build-0.0.post7": set()}
+
+
+@pytest.mark.parametrize(
+    "broken, found",
+    [
+        ({"size": 2}, "found state uploaded, 2 bytes, sha256:"),
+        ({"digest": "sha256:" + "0" * 64}, "found state uploaded, 3 bytes, sha256:" + "0" * 64),
+        ({"state": "starter"}, "found state starter, 3 bytes, sha256:"),
+    ],
+    ids=["other size", "other digest", "state not uploaded"],
+)
+def test_a_copy_on_this_release_that_is_not_this_file_whole_stops_and_nothing_is_deleted(tmp_path, broken, found):
+    deb = tmp_path / "x_0.0.post7_all.deb"
+    deb.write_bytes(b"deb")
+
+    class Broken(FakeGh):  # the refused upload left a copy that is not this file, whole
+        def _do(self, args):
+            out = super()._do(args)
+            if args[:2] == ("release", "upload"):
+                self.releases[args[2]]["x_0.0.post7_all.deb"].update(broken)
+            return out
+
+    gh = Broken(fail={"upload": ["refuse-after"]})
+    with pytest.raises(rel.ReleaseError) as e:
+        rel.publish([deb], "0.0.post7", COMMIT, gh=gh)
+    message = str(e.value)
+    want = whole(b"deb")
+    assert message.startswith("release build-0.0.post7 carries an asset x_0.0.post7_all.deb that is not this build's")
+    assert f"expected state uploaded, 3 bytes, {want['digest']}; " in message
+    assert found in message
+    assert "Nothing was deleted or replaced. Look at x_0.0.post7_all.deb on the release build-0.0.post7" in message
+    assert len(gh.made("upload")) == 1
+    assert not gh.made("delete-asset")
+    assert "x_0.0.post7_all.deb" in gh.releases["build-0.0.post7"]
+
+
+def _older_release_race(fail):
+    """This run's copy lands on build-0.0.post7 while another run puts the same file on the older build-0.0.post6:
+    this run must delete its own copy."""
+    return FakeGh({"build-0.0.post6": set()}, elsewhere={"x_0.0.post5_all.deb": "build-0.0.post6"}, fail=fail)
+
+
+def test_a_delete_refused_once_with_nothing_done_is_tried_again(tmp_path):
+    gh = _older_release_race({"delete-asset": ["refuse"]})
+    assert rel.publish([_deb(tmp_path, "x_0.0.post5_all.deb")], "0.0.post7", COMMIT, gh=gh) == []
+    assert len(gh.made("delete-asset")) == 2
+    assert gh.names() == {"build-0.0.post6": {"x_0.0.post5_all.deb"}, "build-0.0.post7": set()}
+
+
+def test_a_delete_refused_after_github_did_it_is_not_repeated(tmp_path):
+    gh = _older_release_race({"delete-asset": ["refuse-after"]})
+    assert rel.publish([_deb(tmp_path, "x_0.0.post5_all.deb")], "0.0.post7", COMMIT, gh=gh) == []
+    assert len(gh.made("delete-asset")) == 1
+    assert gh.names() == {"build-0.0.post6": {"x_0.0.post5_all.deb"}, "build-0.0.post7": set()}
+
+
+def test_a_delete_refused_every_time_fails_and_says_which(tmp_path):
+    """Two releases carrying one name with different bytes is what the rule forbids: it must not pass quietly."""
+    gh = _older_release_race({"delete-asset": ["refuse"] * 4})
+    failed = r"^deleting x_0\.0\.post5_all\.deb from build-0\.0\.post7 failed on all 4"
+    with pytest.raises(rel.ReleaseError, match=failed):
+        rel.publish([_deb(tmp_path, "x_0.0.post5_all.deb")], "0.0.post7", COMMIT, gh=gh)
+    assert len(gh.made("delete-asset")) == 4
+
+
+@pytest.mark.parametrize("attempts", ["0", "08", "x", ""])
+def test_retry_settings_it_cannot_use_stop_before_any_write(tmp_path, monkeypatch, attempts):
+    monkeypatch.setenv("GH_API_ATTEMPTS", attempts)
+    gh = FakeGh()
+    with pytest.raises(rel.ReleaseError, match="GH_API_ATTEMPTS must be"):
+        rel.publish([_deb(tmp_path, "x_0.0.post7_all.deb")], "0.0.post7", COMMIT, gh=gh)
+    assert not gh.created()
+
+
+# -- gh(): reads through scripts/gh_api_retry.sh, writes once ----------------------------------------------------
+
+FAKE_GH_BIN = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_GH_CALLS"
+n=$(wc -l < "$FAKE_GH_CALLS")
+if [ "$n" -le "$FAKE_GH_FAILS" ]; then echo "HALF"; echo "gh: HTTP 503" >&2; exit 1; fi
+echo "good output"
+"""
+
+
+def _gh_on_path(tmp_path, monkeypatch, fails):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "gh").write_text(FAKE_GH_BIN)
+    (tmp_path / "bin" / "gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_GH_CALLS", str(tmp_path / "calls"))
+    monkeypatch.setenv("FAKE_GH_FAILS", str(fails))
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    return tmp_path / "calls"
+
+
+def test_a_read_refused_once_is_tried_again_by_the_script(tmp_path, monkeypatch, capsys):
+    calls = _gh_on_path(tmp_path, monkeypatch, 1)
+    assert rel.gh("api", "repos/o/r/releases", "--jq", ".x") == "good output\n"
+    assert calls.read_text().splitlines() == ["api repos/o/r/releases --jq .x"] * 2
+    assert "attempt 1 of 4 of 'gh api repos/o/r/releases' failed (exit 1)" in capsys.readouterr().err
+
+
+def test_a_read_refused_every_time_fails_loudly(tmp_path, monkeypatch):
+    calls = _gh_on_path(tmp_path, monkeypatch, 99)
+    with pytest.raises(rel.ReleaseError, match="::error title=gh api failed 4 times::'gh api repos/o/r/releases'"):
+        rel.gh("api", "repos/o/r/releases")
+    assert len(calls.read_text().splitlines()) == 4
+
+
+def test_a_write_is_run_once_by_gh_and_not_by_the_script(tmp_path, monkeypatch):
+    calls = _gh_on_path(tmp_path, monkeypatch, 1)
+    with pytest.raises(rel.ReleaseError, match="503"):
+        rel.gh("release", "upload", "build-0.0.post7", "x.deb")
+    assert calls.read_text().splitlines() == ["release upload build-0.0.post7 x.deb"]
+
+
+def test_no_write_uses_clobber():
+    """A published file is never replaced."""
+    assert "clobber" not in (REPO / "packaging" / "release.py").read_text().replace("Never --clobber", "")
 
 
 # -- the version ---------------------------------------------------------------------------------------------
@@ -258,9 +482,9 @@ def test_listings_ask_for_the_largest_page():
 
 
 def test_an_upload_no_release_lists_is_an_error(tmp_path):
-    class Unlisted(FakeGh):
+    class Unlisted(FakeGh):  # after the upload, no release lists the asset
         def __call__(self, *args):
-            if args[0] == "api" and "select(" in args[-1]:
+            if args[0] == "api" and self.made("upload"):
                 return ""
             return super().__call__(*args)
 
