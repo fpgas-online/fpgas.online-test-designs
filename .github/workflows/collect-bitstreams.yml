@@ -301,7 +301,7 @@ jobs:
             exit 1
           fi
 
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/download-artifact
         with:
           name: all-bitstreams
           path: bitstreams
@@ -364,7 +364,7 @@ jobs:
         with:
           fetch-depth: 0 # the release is named by the version: git describe against the vX.Y series tag
 
-      - uses: actions/download-artifact@v4
+      - uses: ./.github/actions/download-artifact
         with:
           name: fpgas-online-verify-debs
           path: dist

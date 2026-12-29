@@ -1,0 +1,127 @@
+# .github/actions/download-artifact/action.yml
+#
+# actions/download-artifact, tried once more after a failure (issue #553). On main 7cd57ec one ECONNRESET while a job
+# fetched an artifact of its own run failed the job, and the Acorn publish was skipped. The action tries a refused
+# HTTP request again (502, 504, 500, 503, 429) and the blob download again, but throws a network error (ECONNRESET,
+# ENOTFOUND, ETIMEDOUT, ECONNREFUSED, EHOSTUNREACH) at once, and it has no input for retries.
+#
+# - "Make a directory for each attempt" makes a new, empty directory under $RUNNER_TEMP for this step.
+# - "Download" runs the action into <that directory>/1, with continue-on-error.
+# - Only if it failed: "Clear the first attempt" says so and removes <that directory>/1, which the action may have
+#   left half-extracted (it never clears its path, and its own retries extract over it again), then "Download again"
+#   runs the action into the new, empty <that directory>/2. A second failure fails the step, and so the job, and
+#   "Name the artifact that failed" names the artifact.
+# - "Put the files in place" copies the attempt that succeeded into `path`, as the action would have extracted it
+#   there (a `name`, or a `pattern` with merge-multiple, straight into `path`; a `pattern` without it into
+#   `path/<artifact name>/`), then removes the step's directory. Unlike the action, it makes `path` even when a
+#   `pattern` matches nothing.
+#
+# When the first attempt fails and the second succeeds, the run is green but keeps the action's own
+# "##[error]Unable to download artifact(s): ..." annotation from the first attempt; the warning beside it says that a
+# second attempt was made.
+#
+# `name` and `pattern` count as empty when they are only whitespace, as the action reads them trimmed (an empty pair
+# would download every artifact of the run). `path` is never `~...`: the action expands `~` and this action does not.
+#
+# Every download in this repository's workflows is this action, after actions/checkout (a local action is read from
+# the checkout); tests/test_download_artifact.py holds them to it.
+name: Download an artifact, tried once more after a failure
+description: actions/download-artifact into an empty directory, once more into another after a failure, then in place
+
+inputs:
+  name:
+    description: The artifact's name (give name or pattern)
+    required: false
+    default: ""
+  pattern:
+    description: A glob of artifact names (give name or pattern)
+    required: false
+    default: ""
+  merge-multiple:
+    description: With pattern, put every matching artifact's files in path itself, as actions/download-artifact does
+    required: false
+    default: "false"
+  path:
+    description: Where the files go, relative to the workspace or absolute
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Make a directory for each attempt
+      id: dir
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        PATTERN: ${{ inputs.pattern }}
+        DEST: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        name=${NAME//[[:space:]]/}
+        pattern=${PATTERN//[[:space:]]/}
+        if { [ -n "$name" ] && [ -n "$pattern" ]; } || { [ -z "$name" ] && [ -z "$pattern" ]; }; then
+          echo "::error title=download-artifact::give exactly one of name and pattern (name '$NAME', pattern '$PATTERN')"
+          exit 1
+        fi
+        if [ -z "${DEST//[[:space:]]/}" ] || [ "${DEST#\~}" != "$DEST" ]; then
+          echo "::error title=download-artifact::path '$DEST' must be relative to the workspace or absolute"
+          exit 1
+        fi
+        dir=$(mktemp -d "$RUNNER_TEMP/download-artifact.XXXXXXXX")
+        echo "dir=$dir" >> "$GITHUB_OUTPUT"
+
+    - name: Download
+      id: first
+      continue-on-error: true
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        pattern: ${{ inputs.pattern }}
+        merge-multiple: ${{ inputs.merge-multiple }}
+        path: ${{ steps.dir.outputs.dir }}/1
+
+    - name: Clear the first attempt
+      if: steps.first.outcome == 'failure'
+      shell: bash
+      env:
+        DIR: ${{ steps.dir.outputs.dir }}
+        WHAT: ${{ inputs.name && format('the artifact {0}', inputs.name) || format('the artifacts {0}', inputs.pattern) }}
+      run: |
+        set -euo pipefail
+        echo "::warning title=download-artifact::downloading $WHAT failed once; trying once more into an empty directory"
+        rm -rf -- "$DIR/1"
+        test ! -e "$DIR/2"
+
+    - name: Download again
+      id: second
+      if: steps.first.outcome == 'failure'
+      uses: actions/download-artifact@v4
+      with:
+        name: ${{ inputs.name }}
+        pattern: ${{ inputs.pattern }}
+        merge-multiple: ${{ inputs.merge-multiple }}
+        path: ${{ steps.dir.outputs.dir }}/2
+
+    - name: Name the artifact that failed
+      if: failure() && steps.second.outcome == 'failure'
+      shell: bash
+      env:
+        WHAT: ${{ inputs.name && format('the artifact {0}', inputs.name) || format('the artifacts {0}', inputs.pattern) }}
+      run: |
+        echo "::error title=download-artifact::downloading $WHAT failed twice; the job stops (the action's message is above)"
+
+    - name: Put the files in place
+      shell: bash
+      env:
+        DIR: ${{ steps.dir.outputs.dir }}
+        ATTEMPT: ${{ steps.first.outcome == 'success' && '1' || '2' }}
+        DEST: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        case "$DEST" in
+          /*) ;;
+          *) DEST="$GITHUB_WORKSPACE/$DEST" ;;
+        esac
+        mkdir -p -- "$DEST" "$DIR/$ATTEMPT"  # the action makes no directory when a pattern matches nothing
+        cp -a -- "$DIR/$ATTEMPT/." "$DEST/"
+        rm -rf -- "$DIR"
