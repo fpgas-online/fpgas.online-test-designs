@@ -251,7 +251,9 @@ def test_the_environment_variables_still_give_the_jump_host_and_known_hosts(monk
     assert f"UserKnownHostsFile={tmp_path / 'kh'}" in fake.calls[1]
 
 
-@pytest.mark.parametrize("subnet", ["192", "192.0.2", "192.0.", "a.b", "999.999", "192.256", "010.001", "10.00"])
+@pytest.mark.parametrize(
+    "subnet", ["192", "192.0.2", "192.0.", "a.b", "999.999", "192.256", "010.001", "10.00", "1\u0663.0"]
+)
 def test_a_subnet_that_is_not_two_parts_is_refused(monkeypatch, tmp_path, capsys, subnet):
     fake = FakeSSH()
     with pytest.raises(SystemExit):

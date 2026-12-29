@@ -45,8 +45,9 @@ import subprocess
 import sys
 
 SSH_TIMEOUT = 60
-# The first two parts of an IPv4 address, each 0-255 with no leading zero (some resolvers read 010 as octal 8).
-SUBNET_RE = re.compile(r"(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})")
+# The first two parts of an IPv4 address, each 0-255 in ASCII digits with no leading zero (some resolvers
+# read 010 as octal 8; \d would take other scripts' digits too).
+SUBNET_RE = re.compile(r"(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})")
 
 BOARD_TITLES = {
     "acorn": "Acorn",
