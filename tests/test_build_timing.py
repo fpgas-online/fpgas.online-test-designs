@@ -8,7 +8,8 @@ constrain_openxc7_clocks() on openXC7) makes nextpnr strict; the probe in test-d
 The property: in a "Build: " workflow step, or a .sh of ours that a step reaches by a literal path, every .py or
 .sh named must be a file of ours, every .py named is checked to build strict (or is a helper, or listed in
 KNOWN_NOT_STRICT), and a program that runs a file (uv run, uv tool run, uvx, python, pypy, sh, bash, a ./ script)
-must be given a literal .py or .sh of ours as its first operand; anything else fails the test, unless its line is
+must be given a literal .py or .sh of ours as its first operand, and no command's program may be a variable or a
+matrix value (`"$PY" x.py`, `"$S"`, `${{ matrix.script }}`); anything else fails the test, unless its line is
 listed, by exact text and with its reason, in NOT_BUILD_LINES (a pytest run, ruff, a comment, a message) (#520).
 
 How: the lines (of each step, and of each step of a local composite action a step uses) are read as raw text,
@@ -17,8 +18,8 @@ into commands at runs of ;&|; quotes and backslashes are taken out of a word, as
 calls another workflow, and a "Build: " workflow with no script found, fail.
 
 What it does NOT see:
-- an interpreter or script held in a variable or a matrix value and run as the program: `"$PY" x.py`,
-  `$PYTHON "$S"`, a bare `"$S"` or `${{ matrix.script }}`;
+- an interpreter or script held in a variable and run through a program not in the list: `exec "$S"`,
+  `sudo "$S"`, `env "$S"`, `timeout 600 "$S"`, `nohup "$S"`;
 - a program not in the list above: `exec`, `eval`, `source` or `.` of a file, `make`, a Python script of ours
   that runs another script, and any other runner;
 - a script reached through a file that is not a .sh of ours at a literal path: a Makefile, or a .sh named through
@@ -33,6 +34,7 @@ and its bases), to a strict call. Importing a module that has one is not enough.
 """
 
 import ast
+import functools
 import importlib.util
 import pathlib
 import re
@@ -110,9 +112,12 @@ NOT_BUILD_LINES = {
 
 
 _FILE = re.compile(r"[\w./${}+-]+\.(?:py|sh)\b")  # a .py or .sh named in a word
-_RUNNER = re.compile(r"(?:[^=\s]*/)?(?:python[\d.]*|pypy[\d.]*|bash|sh|uvx)")  # runs the file it is given
-# Options that take the next word as their value: uv's (before `run` and after it), and python's -W and -X.
-_VALUE_OPTIONS = {
+# Runs the file it is given. A Python by any versioned name: python3.12, python3.13t, python3.12-dbg, pypy3.
+_PY_NAME = r"(?:python|pypy)(?:\d[\d.]*)?(?:t|d|m|td)?(?:-dbg)?"  # not pythondata-software-picolibc, a package
+_RUNNER = re.compile(rf"(?:[^=\s]*/)?(?:{_PY_NAME}|bash|sh|uvx)")
+# Options that take the next word as their value, by the program that owns them (#520): uv's (before `run` and
+# after it, and uvx's), and python's -W and -X. bash takes no value for -p, so `bash -p "$S"` runs $S.
+_UV_VALUE_OPTIONS = {
     "--with",
     "--extra",
     "--python",
@@ -128,9 +133,19 @@ _VALUE_OPTIONS = {
     "--only-group",
     "--cache-dir",
     "--config-file",
-    "-W",
-    "-X",
 }
+_PYTHON_VALUE_OPTIONS = {"-W", "-X"}
+_PYTHON = re.compile(rf"(?:[^=\s]*/)?{_PY_NAME}")  # a Python runner, as in _RUNNER
+_UNLISTED = "; if the line builds nothing, list its exact text in NOT_BUILD_LINES with its reason"
+# Reserved words a command's program follows: `if "$S"`, `then "$S"`, `! "$S"`, `time "$S"`.
+_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "time"}
+
+
+def _value_options(state):
+    """The options that take a value for the program a command is in: uv's for uv and uvx, python's for python."""
+    if state in ("uv", "uv tool", "uv run", "uv tool run") or (state or "").rsplit("/", 1)[-1] == "uvx":
+        return _UV_VALUE_OPTIONS
+    return _PYTHON_VALUE_OPTIONS if state and _PYTHON.fullmatch(state) else set()
 
 
 def _clean(text):
@@ -144,6 +159,12 @@ def _ours(token):
     return path if "$" not in path and (ROOT / path).is_file() else None
 
 
+@functools.cache
+def _read(path):
+    """A file of ours, read once per run (#520: the mutations read the same .sh files again and again)."""
+    return (ROOT / path).read_text()
+
+
 def _step_text(run):
     """A step's commands, with each shell script of ours it runs appended, and each one those run, and so on (the
     PCIe builds' build_in_container.sh, scripts/uv_sync_retry.sh through $GITHUB_WORKSPACE)."""
@@ -153,7 +174,7 @@ def _step_text(run):
             path = _ours(token)
             if path and path.endswith(".sh") and path not in seen:
                 seen.add(path)
-                todo.append((ROOT / path).read_text())
+                todo.append(_read(path))
                 text += "\n" + todo[-1]
     return text.replace("\\\n", " ")  # a command continued over lines is one line
 
@@ -162,29 +183,62 @@ def _check_line(line, workflow, job_id, problems):
     """The .py files of ours a raw line names, with no shell parsing. The line is cut into commands at runs of ;&|
     (so `&&`, `||` and pipes too). In each command, the first operand of a program that runs a file (uv run, uv
     tool run, uvx, python, pypy, sh, bash, a ./ script) must be a literal .py or .sh of ours, or another such
-    program (`uv run --with x python a.py`); options, and the values of _VALUE_OPTIONS, are passed over. Every .py
-    or .sh named anywhere must be ours, and no module may be run (-m). Each miss is a problem that names the line."""
+    program (`uv run --with x python a.py`); options are passed over, with the next word too where the option takes
+    a value for that program (_value_options). Every .py or .sh named anywhere must be ours, and python or uv run
+    may run no module (-m, --module); a -m given to another program (`gcc -march`, `git commit -m`) is no module.
+    A command begins at the start of the line, after any ;&|, and after any (, ) or backtick; nothing earlier on the
+    line carries past one of these. Its program (its first word after any NAME=value and any reserved word: if,
+    then, do, !, time, {) may not be a variable or a matrix value, or a path with a segment that is one: what it
+    runs cannot be read. The words of an array assignment, `stages=("$@")`, are data. This fails closed on some
+    lines that run no variable: `[[ -n $X && $Y ]]`, `(( $n > 3 ))`, `echo $(date) $X`, a ) or a backtick pair in
+    a string before a variable (`echo "built `date` $V"`), and each line of an array written over several lines whose
+    value starts with a variable: write them otherwise, or list them in NOT_BUILD_LINES.
+    Each miss is a problem that names the line."""
     named, state, skip = set(), None, False
+    start, array, previous = True, False, ""
 
     def miss(what):
         problems.append(f"{workflow}: job {job_id} {what}: {line.strip()}")
 
     for part in [*(p for p in re.split(r"(\s+|[;&|]+|[()`]+)", line) if p and not p.isspace()), ";"]:
-        if re.fullmatch(r"[()`]+", part):  # a subshell or backticks: the words inside them count
+        if re.fullmatch(r"[()`]+", part):  # a subshell, $( ), backticks, a case pattern's ): the words count
+            if part == "(" and re.fullmatch(r"[A-Za-z_]\w*\+?=", previous):
+                array = True  # NAME=( … ): an array's values, until its ) or the end of the command
+            else:  # no state is kept across these: a command may begin after any of them
+                array, start = False, True
+            previous = ""
             continue
-        if re.fullmatch(r"[;&|]+", part):
+        if re.fullmatch(r"[;&|]+", part):  # every ;&| ends the command: nothing earlier carries past it
             if state not in (None, "uv", "uv tool"):
-                miss(f"runs {state} with no file of ours")
-            state, skip = None, False
+                miss(f"runs {state} with no file of ours{_UNLISTED}")
+            state, skip, start, array, previous = None, False, True, False, ""
             continue
         word = _clean(part)
+        if not word:  # a lone quote, left by the split
+            continue
+        previous = word
+        if word == "{":  # a group or a function's body: a command begins, whatever came before
+            start = True
+        elif start and not array and (re.match(r"[A-Za-z_]\w*\+?=", word) or word in _KEYWORDS):
+            pass  # an assignment, or a reserved word before the command: the program is still to come
+        elif start and not array:
+            start = False
+            # a variable, or a path with a segment that is one (~/$S, bin/$S): a $ inside a segment may be in a
+            # quoted pattern, which this reading cuts at its | (grep -E "a${gap}b|c")
+            if re.match(r"(?:[\w.~-]*/)*\$", word) and not _FILE.findall(word):
+                miss(
+                    f"runs {word}, a variable, as the program: write the program out; if the line builds"
+                    " nothing, list its exact text in NOT_BUILD_LINES with its reason"
+                )
+                continue
         files = _FILE.findall(word)
         for token in files:
             if _ours(token):
                 named.add(_ours(token))
             else:
                 miss(f"names {token}, which is no file of ours")
-        if re.fullmatch(r"-m\S*|--module(=.*)?", word):
+        module_runner = state == "uv run" or bool(state and _PYTHON.fullmatch(state))
+        if not skip and module_runner and re.fullmatch(r"-m\S*|--module(=.*)?", word):
             miss("runs a module")
         if skip:
             skip = False
@@ -195,28 +249,35 @@ def _check_line(line, workflow, job_id, problems):
                 state = word
         elif state in ("uv", "uv tool"):  # uv's options, then its command
             if word.startswith("-"):
-                skip = word in _VALUE_OPTIONS
+                skip = word in _value_options(state)
             elif (state, word) in (("uv", "run"), ("uv tool", "run")):
                 state += " run"
             else:
                 state = "uv tool" if (state, word) == ("uv", "tool") else None
         elif word.startswith("-"):  # a runner's option, before its first operand
-            skip = word in _VALUE_OPTIONS
+            skip = word in _value_options(state)
         elif files:
             state = None
         elif _RUNNER.fullmatch(word):
             state = word
         else:
-            miss(f"runs {state} with no file of ours")
+            miss(f"runs {state} with no file of ours{_UNLISTED}")
             state = None
     return {path for path in named if path.endswith(".py")}
+
+
+@functools.cache
+def _load(text):
+    """A workflow's text, parsed once per run: the mutations change one workflow and read the others again. The
+    dict is shared by every caller: read it, never change it."""
+    return yaml.safe_load(text)
 
 
 def _build_workflows(texts=None):
     """(path, name, workflow) of every "Build: " workflow; texts may give a workflow file's text in place of the
     file's own, by its name (test_a_mutation_of_a_build_step_is_caught_or_checked)."""
     for path in sorted(WORKFLOWS.glob("*.yml")):
-        workflow = yaml.safe_load((texts or {}).get(path.name) or path.read_text())
+        workflow = _load((texts or {}).get(path.name) or _read(path.relative_to(ROOT)))
         if str(workflow.get("name", "")).startswith("Build: "):
             yield path, str(workflow["name"]), workflow
 
@@ -244,6 +305,7 @@ def _job_lines(job):
                 yield " ".join(line.split())
 
 
+@functools.cache
 def _build_lines():
     """Every line of every "Build: " step."""
     return {
@@ -261,26 +323,51 @@ def _build_scripts(texts=None):
     calls another workflow.
     """
     scripts, artifacts, problems = {}, {}, []
-    for path, name, workflow in _build_workflows(texts):
-        found = 0
-        for job_id, job in workflow["jobs"].items():
-            if "uses" in job:
-                problems.append(f"{path.name}: job {job_id} calls another workflow, which this test cannot read")
-            uploads = {
-                str(step.get("with", {}).get("name", ""))
-                for step in job.get("steps", [])
-                if str(step.get("uses", "")).startswith("actions/upload-artifact")
-            }
-            for line in _job_lines(job):
-                if line in NOT_BUILD_LINES:
-                    continue
-                for script in _check_line(line, path.name, job_id, problems) - set(HELPERS):
-                    scripts.setdefault(script, set()).add(name)
-                    artifacts.setdefault(script, set()).update(uploads)
-                    found += 1
-        if not found:
-            problems.append(f"{path.name} ({name}) builds no script this test can find")
+    for path, name, _workflow in _build_workflows(texts):
+        text = (texts or {}).get(path.name) or _read(path.relative_to(ROOT))
+        found, found_problems = _workflow_scripts(path.name, text)
+        for script, uploads in found:
+            scripts.setdefault(script, set()).add(name)
+            artifacts.setdefault(script, set()).update(uploads)
+        problems += found_problems
     return scripts, artifacts, problems
+
+
+def _is_test(path):
+    """A file of tests: under tests/, or named test_*.py (designs/pmod-pin-id/host/test_identify_pmod_pins.py)."""
+    return path.startswith("tests/") or pathlib.PurePath(path).name.startswith("test_")
+
+
+@functools.cache
+def _workflow_scripts(filename, text):
+    """(((script, frozenset of artifact names), ...), (problems, ...)) of one "Build: " workflow, by its file name
+    and text: cached, so a mutation reads only the workflow it changes again (#520). A test file named on a line is
+    a problem that points to NOT_BUILD_LINES, not a design built without strict timing (#520)."""
+    workflow = _load(text)
+    name = str(workflow["name"])
+    found, problems = [], []
+    for job_id, job in workflow["jobs"].items():
+        if "uses" in job:
+            problems.append(f"{filename}: job {job_id} calls another workflow, which this test cannot read")
+        uploads = frozenset(
+            str(step.get("with", {}).get("name", ""))
+            for step in job.get("steps", [])
+            if str(step.get("uses", "")).startswith("actions/upload-artifact")
+        )
+        for line in _job_lines(job):
+            if line in NOT_BUILD_LINES:
+                continue
+            for script in sorted(_check_line(line, filename, job_id, problems) - set(HELPERS)):
+                if _is_test(script):
+                    problems.append(
+                        f"{filename}: job {job_id} names the test file {script}: a line that runs tests builds"
+                        f" nothing; list its exact text in NOT_BUILD_LINES with that reason: {line}"
+                    )
+                else:
+                    found.append((script, uploads))
+    if not found:
+        problems.append(f"{filename} ({name}) builds no script this test can find")
+    return tuple(found), tuple(problems)
 
 
 SCRIPTS, ARTIFACTS, PROBLEMS = _build_scripts()
@@ -504,7 +591,7 @@ def test_no_quote_or_comment_hides_a_build(line):
         ("uv run ${{ matrix.script }}", "runs uv run with no file of ours"),
         ('bash "$BUILD"', "runs bash with no file of ours"),
         ('sh -c "$CMD"', "runs sh with no file of ours"),
-        ("./$SCRIPT --build", "runs ./$SCRIPT with no file of ours"),
+        ("./$SCRIPT --build", "runs ./$SCRIPT"),
         ('uv run python designs/spram/gateware/spram_soc_tt.py && uv run "$S"', "runs uv run with no file of ours"),
         ("cd designs/pcie-enumeration && bash ./build_in_container.sh acorn cle-101 build", "no file of ours"),
         ("bash designs/pcie-enumeration/build_in_containr.sh", "no file of ours"),
@@ -519,12 +606,113 @@ def test_no_quote_or_comment_hides_a_build(line):
         ('(uv run "$S")', "runs uv run with no file of ours"),
         ('out=`uv run "$S"`', "runs uv run with no file of ours"),
         ('python < "$S"', "runs python with no file of ours"),
+        ('bash -p "$S" designs/pcie-enumeration/build_in_container.sh', "runs bash with no file of ours"),
+        ('sh -X "$S" designs/pcie-enumeration/build_in_container.sh', "runs sh with no file of ours"),
+        ('python -p "$S" designs/uart/gateware/uart_soc_tt.py', "runs python with no file of ours"),
+        ("uv run --with x -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("python3 -mpytest tests/test_spram.py", "runs a module"),
+        ("/usr/bin/python3 --module=pytest", "runs a module"),
+        ('"$PY" -m designs.uart.gateware.uart_soc_tt', "runs $PY, a variable, as the program"),
+        ("A=1 B=2 $PYTHON designs/uart/gateware/uart_soc_tt.py", "runs $PYTHON, a variable, as the program"),
+        ('echo x && (cd d; "$S")', "runs $S, a variable, as the program"),
+        ("out=`$PY x`", "runs $PY, a variable, as the program"),
+        ('echo $("$PY" x)', "runs $PY, a variable, as the program"),
+        ("echo `$PY x`", "runs $PY, a variable, as the program"),
+        ("${{ matrix.script }}", "write the program out"),
+        ('if true; then "$S"; fi', "runs $S, a variable"),
+        ('for s in a b; do "$s"; done', "runs $s, a variable"),
+        ('true || ! "$S"', "runs $S, a variable"),
+        ('{ "$S"; }', "runs $S, a variable"),
+        ('time "$S"', "runs $S, a variable"),
+        ('while "$S"; do true; done', "runs $S, a variable"),
+        ('case x in x) "$S" ;; esac', "runs $S, a variable"),
+        ('build() { "$PY" x; }', "runs $PY, a variable"),
+        ("~/$S --build", "runs ~/$S, a variable"),
+        ("bin/$S --build", "runs bin/$S, a variable"),
+        ("../$S --build", "runs ../$S, a variable"),
+        ('echo [[ ; uv run "$S"', "runs uv run with no file of ours"),
+        ("echo [[ ; cat f | python3", "runs python3 with no file of ours"),
+        ('echo "((" ; "$S"', "runs $S, a variable"),
+        ('echo "a`b" ; out=`"$S"`', "runs $S, a variable"),
+        ('case x in (a) "$S" ;; esac', "runs $S, a variable"),
+        ('echo $((a+(b))); case x in y) "$S" ;; esac', "runs $S, a variable"),
+        ('[[ -n "$X" && $Y == 1 ]]', "runs $Y, a variable"),
+        ("(( $n > 3 ))", "runs $n, a variable"),
+        ('x=(a ; "$S"', "runs $S, a variable"),
+        ('x= ; ( "$S" )', "runs $S, a variable"),
+        ('FOO= && ("$S")', "runs $S, a variable"),
+        ("python3.13t -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("python3.12-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("python3.13td -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("python3.13t-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ('python3.13t "$S"', "runs python3.13t with no file of ours"),
+        ('uv run "$S"', "list its exact text in NOT_BUILD_LINES"),
     ],
 )
 def test_a_build_this_cannot_read_is_a_problem(line, problem):
     problems = []
     _check_line(line, "w.yml", "j", problems)
     assert any(problem in p for p in problems), problems
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "gcc -march=rv32i -mabi=ilp32 -c x.c && uv run python designs/uart/gateware/uart_soc_tt.py",
+        'git commit -m "a build" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        "uv run python designs/uart/gateware/uart_soc_tt.py -m 1",
+        "uvx -p 3.12 designs/uart/gateware/uart_soc_tt.py && echo -m",
+        "uv run python -X dev -W ignore designs/uart/gateware/uart_soc_tt.py",
+        "uv run --with -mx python designs/uart/gateware/uart_soc_tt.py",
+    ],
+)
+def test_a_dash_m_that_runs_no_module_is_no_problem(line):
+    """#520: -m is a module only for python or uv run, before their operand: `gcc -march`, `git commit -m` and an
+    argument of the script are not; and an option takes a value only for the program that owns it."""
+    problems = []
+    assert _check_line(line, "w.yml", "j", problems) == {"designs/uart/gateware/uart_soc_tt.py"}
+    assert not problems
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'stages=("$@") && uv run python designs/uart/gateware/uart_soc_tt.py',
+        'GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_tt.py',
+        '"$GITHUB_WORKSPACE/scripts/uv_sync_retry.sh" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        'echo "$PY" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        "for s in a b; do uv run python designs/uart/gateware/uart_soc_tt.py; done",
+        "n=$((n + 1)) && grep -E 'a${gap}b|c' f && uv run python designs/uart/gateware/uart_soc_tt.py",
+        '[ ! "$X" ] && uv run python designs/uart/gateware/uart_soc_tt.py',
+        'case "$X" in a|b) uv run python designs/uart/gateware/uart_soc_tt.py ;; esac',
+    ],
+)
+def test_a_variable_that_is_not_the_program_is_no_problem(line):
+    """#520: a variable in an array's values, an assignment, a path to a script of ours or an argument is not a
+    command's program."""
+    problems = []
+    assert _check_line(line, "w.yml", "j", problems) == {"designs/uart/gateware/uart_soc_tt.py"}
+    assert not problems
+
+
+def test_a_test_file_on_a_new_line_points_to_the_list_and_is_no_design():
+    """#520: a new line that runs tests is a problem that names the line and NOT_BUILD_LINES, and its test files are
+    not reported as designs built without strict timing."""
+    line = "uv run --extra build --with pytest pytest -v -rs tests/test_spram.py tests/test_build_timing.py"
+    text = (WORKFLOWS / _UART).read_text().replace(_U, line + " && " + _U)
+    scripts, _, problems = _build_scripts({_UART: text})
+    assert not {s for s in scripts if _is_test(s)}, sorted(scripts)
+    named = [p for p in problems if "names the test file" in p]
+    assert len(named) == 2 and all("NOT_BUILD_LINES" in p and line in p for p in named), problems
+    assert "designs/uart/gateware/uart_soc_tt.py" in scripts
+
+
+def test_a_mutation_leaves_the_workflows_as_they_are_read():
+    """#520: the workflows are parsed and checked once and cached; a mutation must neither be served the cached
+    result of the file it changes nor change what the next reading of the real files gives."""
+    text = (WORKFLOWS / _UART).read_text().replace(_U, 'uv run "$SCRIPT"')
+    assert any("runs uv run with no file of ours" in p for p in _build_scripts({_UART: text})[2])
+    assert _build_scripts() == (SCRIPTS, ARTIFACTS, PROBLEMS)
 
 
 @pytest.mark.parametrize(("line", "reason"), sorted(NOT_BUILD_LINES.items()))
@@ -565,7 +753,7 @@ def test_a_shell_script_of_ours_is_followed_through_github_workspace_and_inside_
 
 # Mutations of the Build workflows, each with what the test must make of it: "caught" (a problem), "checked" (the
 # design is still named, and so checked strict) or "unseen" (neither: one of the module docstring's NOT-seen forms,
-# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L1-L5).
+# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L2-L9, Y1-Y5, V1-V9).
 _U = "uv run python designs/uart/gateware/uart_soc_tt.py"
 _B = 'GIT_CEILING_DIRECTORIES="$PWD" ' + _U
 _UART, _PCIE, _TTD = "build-uart-test.yml", "pcie-enumeration-build.yml", "tt-display-build.yml"
@@ -682,11 +870,25 @@ MUTATIONS = [
     ("X8 pypy3 $S", _UART, _U, 'pypy3 "$S"', "caught"),
     ("X9 python3 here-doc", _UART, _U, "python3 <<'PY'", "caught"),
     ("X10 (uv run $S)", _UART, _B + " \\", '(uv run "$S" --build)\n          true \\', "caught"),
-    ("L1 $PY $SCRIPT", _UART, _U, '"$PY" "$SCRIPT"', "unseen"),
+    ("Y1 bash -p $S x.sh", _PCIE, _SH, 'bash -p "$S" designs/pcie-enumeration/build_in_container.sh', "caught"),
+    ("Y2 sh -X $S x.sh", _PCIE, _SH, 'sh -X "$S" designs/pcie-enumeration/build_in_container.sh', "caught"),
+    ("Y3 a new pytest line", _UART, _U, "uv run --with pytest pytest tests/test_spram.py", "caught"),
+    ("Y4 gcc -march, then the build", _UART, _U, "gcc -march=rv32i -c x.c && " + _U, "checked"),
+    ("V1 $PY $SCRIPT", _UART, _U, '"$PY" "$SCRIPT"', "caught"),
     ("L2 exec $S", _UART, _U, 'exec "$S"', "unseen"),
     ("L3 source $S", _UART, _U, 'source "$S"', "unseen"),
-    ("L4 a bare $S", _UART, _U, '"$S"', "unseen"),
+    ("V2 a bare $S", _UART, _U, '"$S"', "caught"),
     ("L5 make", _UART, _U, "make build", "unseen"),
+    ("L8 sudo $S", _UART, _U, 'sudo "$S"', "unseen"),
+    ("L9 timeout 600 $S", _UART, _U, 'timeout 600 "$S"', "unseen"),
+    ("V3 $PY -m", _UART, _U, '"$PY" -m designs.uart.gateware.uart_soc_tt', "caught"),
+    ("V4 $PYTHON -m", _UART, _U, "$PYTHON -m designs.uart.gateware.uart_soc_tt", "caught"),
+    ("V5 a matrix value as the program", _UART, _U, "${{ matrix.script }} --build", "caught"),
+    ("V6 $PY x.py", _UART, _U, '"$PY" designs/uart/gateware/uart_soc_tt.py', "caught"),
+    ("V7 X=1 $PY, then the build", _UART, _U, 'X=1 "$PY" x && ' + _U, "caught"),
+    ("V8 if true; then $S", _UART, _U, 'if true; then "$S"; fi', "caught"),
+    ("V9 a function's body", _UART, _U, 'build() { "$PY" x; } && build', "caught"),
+    ("Y5 python3.13t -m", _UART, _U, "python3.13t -m designs.uart.gateware.uart_soc_tt", "caught"),
 ]
 _TARGET = {
     _UART: "designs/uart/gateware/uart_soc_tt.py",
