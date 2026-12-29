@@ -22,6 +22,9 @@ repository and pulls each `<package>_<version>_<arch>.deb` it does not have yet.
     its effect is not there (a refused write may still have happened), up to GH_API_ATTEMPTS times. After a
     refused upload, a copy found on this release must be whole and this build's file; anything else stops
     the job, and nothing is deleted.
+  * A copy of one of this run's files that is not whole (its state is not `uploaded`, or it has no size or
+    digest) stops the job wherever it is found: at the start, before each upload and before keeping the
+    oldest copy. It is never counted as published, never replaced and never deleted; a person decides (#551).
   * An asset is named as GitHub will store it: every character but letters, digits and `. _ + -` becomes a
     dot (`~` in a version does), so the names compared here are the names GitHub lists.
 
@@ -164,9 +167,61 @@ def releases(gh=gh):
     )
 
 
+def whole(asset):
+    """Whether a listed asset is a complete upload: the state exactly `uploaded`, a size above 0 and a sha256 digest.
+
+    Anything else is not whole. GitHub's schema lists the states `uploaded` and `open`, but its upload endpoint's
+    documentation names a third, `starter`, for "an empty asset" a failed upload may leave; so no list of bad states
+    is kept here (#551)."""
+    size, digest = asset.get("size"), asset.get("digest")
+    return (
+        asset.get("state") == "uploaded"
+        and isinstance(size, int)
+        and not isinstance(size, bool)
+        and size > 0
+        and isinstance(digest, str)
+        and re.fullmatch(r"sha256:[0-9a-f]{64}", digest) is not None
+    )
+
+
+def stop_if_not_whole(listing, names, tag):
+    """Stop the job if any release in `listing` carries one of `names` (this run's files) in a copy that is not whole.
+
+    Such a copy is neither published nor absent: its name is taken, and only a person can say whether
+    fpgas-online/apt already pulled those bytes. So nothing is deleted, replaced or uploaded; the error names every
+    such copy and says what a person does. A broken asset of another name is left to the run that publishes it (#551).
+    `tag` is this build's release, named in the error so that a person knows which run stopped."""
+    names = set(names)
+    broken = [(r["tag"], a) for r in listing for a in r["assets"] if a["name"] in names and not whole(a)]
+    if not broken:
+        return
+    lines = []
+    for where, a in broken:
+        name = a["name"]
+        # The apt check holds on any release: fpgas-online/apt reads every release, this build's own included.
+        steps = [
+            f"Look at {name} on the release {where}",
+            f"before deleting, check whether fpgas-online/apt already pulled {name} from {where}, since it would then "
+            "hold those bytes",
+            "if it is a partial upload (GitHub's documentation says an asset left by a failed upload can be safely "
+            "deleted), delete that asset by hand and run this job again",
+        ]
+        lines.append(
+            f"release {where} carries an asset {name} that is not whole: state {a.get('state')}, size {a.get('size')}, "
+            f"digest {a.get('digest')} (a whole asset has the state uploaded, a size and a sha256 digest). "
+            + "; ".join(f"{n}. {s}" for n, s in enumerate(steps, 1))
+            + "."
+        )
+    raise NotThisFile(
+        "\n".join(lines) + f"\nNothing was deleted or replaced, and nothing more was uploaded by this run (for {tag})."
+    )
+
+
 def published(gh=gh):
-    """The name of every asset on every release of this repository."""
-    return {a["name"] for r in releases(gh) for a in r["assets"]}
+    """The name of every asset that some release of this repository carries whole (packaging/acorn-litepcie/plan.py
+    builds what is not in it). A name with only broken copies is not published: the run that builds it then stops on
+    the broken copy in stop_if_not_whole, instead of leaving it on the release unnoticed (#551)."""
+    return {a["name"] for r in releases(gh) for a in r["assets"] if whole(a)}
 
 
 def carriers(name, gh=gh):
@@ -241,7 +296,9 @@ def publish(debs, version, commit, gh=gh, sleep=time.sleep):
     """Upload what no release has yet to `build-<version>`. Returns the names this build's release keeps."""
     tag = f"build-{version}"
     files = named(debs)
-    have = published(gh)
+    listing = releases(gh)
+    stop_if_not_whole(listing, files, tag)  # before anything: a broken copy of one of these is for a person (#551)
+    have = {a["name"] for r in listing for a in r["assets"]}
     new = {name: path for name, path in files.items() if name not in have}
     for name in sorted(files.keys() - new.keys()):
         print(f"already published: {name}")
@@ -252,7 +309,9 @@ def publish(debs, version, commit, gh=gh, sleep=time.sleep):
     kept = []
     with tempfile.TemporaryDirectory() as tmp:
         for name, path in sorted(new.items()):
-            if name in published(gh):  # another run, of this commit or another, got there first
+            listing = releases(gh)
+            stop_if_not_whole(listing, [name], tag)
+            if any(a["name"] == name for r in listing for a in r["assets"]):  # another run got there first
                 print(f"published meanwhile by another run: {name}")
                 continue
             upload = pathlib.Path(tmp) / name  # under the stored name, so GitHub renames nothing
@@ -270,7 +329,9 @@ def publish(debs, version, commit, gh=gh, sleep=time.sleep):
             print(
                 f"uploaded {name} to {tag}" if uploaded else f"{name} is on {tag}, whole: the refused upload stored it"
             )
-            on = carriers(name, gh)
+            listing = releases(gh)
+            stop_if_not_whole(listing, [name], tag)  # never give up a whole copy for one that is not
+            on = [r["tag"] for r in listing if any(a["name"] == name for a in r["assets"])]
             if not on:
                 raise ReleaseError(f"{name} was uploaded to {tag}, but no release lists it")
             oldest = on[0]
