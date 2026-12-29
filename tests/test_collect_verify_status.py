@@ -90,7 +90,7 @@ def test_ports_are_switch_then_port_and_the_address_is_subnet_switch_port():
 
 def test_name_and_sort_follow_switch_then_port():
     assert cvs.name_from_address("192.0.2.47", SUBNET) == "pi-sw2-p47"
-    assert cvs.name_from_address("rpi5-netv2", SUBNET) == "rpi5-netv2"
+    assert cvs.name_from_address("some-host", SUBNET) == "some-host"
     assert cvs.name_from_address("198.51.2.47", SUBNET) == "198.51.2.47"  # another subnet's address, as it is
     names = ["pi-sw2-p9", "pi-sw1-p38", "pi-sw2-p10", "other"]
     assert sorted(names, key=cvs.sort_key) == ["pi-sw1-p38", "pi-sw2-p9", "pi-sw2-p10", "other"]
@@ -251,12 +251,38 @@ def test_the_environment_variables_still_give_the_jump_host_and_known_hosts(monk
     assert f"UserKnownHostsFile={tmp_path / 'kh'}" in fake.calls[1]
 
 
-@pytest.mark.parametrize("subnet", ["192", "192.0.2", "192.0.", "a.b", ""])
+@pytest.mark.parametrize("subnet", ["192", "192.0.2", "192.0.", "a.b", "999.999", "192.256"])
 def test_a_subnet_that_is_not_two_parts_is_refused(monkeypatch, tmp_path, capsys, subnet):
     fake = FakeSSH()
     with pytest.raises(SystemExit):
         _main(monkeypatch, tmp_path, fake, "--ports", "1:1", "--subnet", subnet)
     assert "expected the first two parts of an address" in capsys.readouterr().err and fake.calls == []
+
+
+@pytest.mark.parametrize("option", ["--subnet", "--ports", "--known-hosts", "--host-key-alias"])
+def test_an_empty_site_value_is_as_good_as_none(monkeypatch, tmp_path, capsys, option):
+    fake = FakeSSH()
+    args = {"--subnet": SUBNET, "--ports": "1:1", "--known-hosts": str(tmp_path / "kh"), "--host-key-alias": ALIAS}
+    args[option] = ""
+    argv = ["--jump", "user@jump.example", "--exclude", ""] + [x for kv in args.items() for x in kv]
+    monkeypatch.setattr(cvs.subprocess, "run", fake)
+    with pytest.raises(SystemExit):
+        cvs.main(argv)
+    assert option in capsys.readouterr().err.split("give ", 1)[1] and fake.calls == []
+
+
+def test_an_empty_known_hosts_variable_is_as_good_as_none(monkeypatch, capsys):
+    monkeypatch.setenv("FPGAS_NETBOOT_KNOWN_HOSTS", "")
+    monkeypatch.setattr(cvs.subprocess, "run", FakeSSH())
+    with pytest.raises(SystemExit):
+        cvs.main(["--jump", "", "--subnet", SUBNET, "--host-key-alias", ALIAS, "--host", "192.0.1.10"])
+    assert "--known-hosts (or $FPGAS_NETBOOT_KNOWN_HOSTS)" in capsys.readouterr().err
+
+
+def test_a_bad_ports_spec_is_refused_with_host_too(monkeypatch, tmp_path, capsys):
+    with pytest.raises(SystemExit):
+        _main(monkeypatch, tmp_path, FakeSSH(), "--host", "192.0.1.10", "--ports", "zz")
+    assert "expected SWITCH:PORTS" in capsys.readouterr().err
 
 
 def test_no_site_option_has_a_default_but_its_environment_variable():
@@ -274,13 +300,15 @@ def test_no_site_option_has_a_default_but_its_environment_variable():
 
 
 # Kinds of site value the script must not hold, in any string or comment: an IPv4 address, or the start of one
-# with a placeholder for the rest; an account@host; a home-directory path.
+# with a placeholder or wildcard for the rest; an account@host (any case); a home-directory path.
 SITE_LITERALS = [
     re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b"),
-    re.compile(r"\b\d{1,3}\.\d{1,3}\.(?:[a-zA-Z{<]|\d{1,3}\b)"),
-    re.compile(r"\b[a-z_][a-z0-9_.-]*@[a-z0-9][a-z0-9.-]*"),
-    re.compile(r"~/"),
+    re.compile(r"\b\d{1,3}\.\d{1,3}\.(?:[a-zA-Z{<*]|\d{1,3}\b)"),
+    re.compile(r"\b[a-z_][a-z0-9_.-]*@[a-z0-9][a-z0-9.-]*", re.IGNORECASE),
+    re.compile(r"~/|/home/|/root/|/Users/"),
 ]
+# In a comment, a bare address prefix too (strings hold version numbers such as "Rev 1.3", comments here do not).
+COMMENT_PREFIX = re.compile(r"\b\d{1,3}\.\d{1,3}\b")
 # ...and, as a whole string, a port list or an address prefix.
 WHOLE_SITE_VALUES = [re.compile(r"\d+:\d+(?:[-,]\d+)*(?: \d+:\d+(?:[-,]\d+)*)*"), re.compile(r"\d{1,3}\.\d{1,3}")]
 
@@ -291,10 +319,25 @@ def test_the_script_holds_no_site_value():
     with open(_MOD_PATH, "rb") as f:
         for tok in tokenize.tokenize(f.readline):
             if tok.type in (tokenize.STRING, tokenize.COMMENT) or tok.type == getattr(tokenize, "FSTRING_MIDDLE", -1):
-                found += [(tok.start[0], m.group()) for rx in SITE_LITERALS for m in rx.finditer(tok.string)]
+                found += [
+                    (tok.start[0], m.group())
+                    for rx in SITE_LITERALS
+                    for m in rx.finditer(tok.string)
+                    if not ("@" in m.group() and m.group().isupper())  # USER@JUMPHOST: a placeholder, in capitals
+                ]
+            if tok.type == tokenize.COMMENT:
+                found += [(tok.start[0], m.group()) for m in COMMENT_PREFIX.finditer(tok.string)]
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
             found += [(node.lineno, node.value) for rx in WHOLE_SITE_VALUES if rx.fullmatch(node.value)]
+        # a port list written as Python values: a collection of (switch, port) pairs of numbers
+        if isinstance(node, (ast.Set, ast.List, ast.Tuple)) and any(
+            isinstance(e, ast.Tuple)
+            and len(e.elts) == 2
+            and all(isinstance(x, ast.Constant) and type(x.value) is int for x in e.elts)
+            for e in node.elts
+        ):
+            found.append((node.lineno, ast.unparse(node)))
     assert found == []
 
 
@@ -310,6 +353,11 @@ def test_the_script_holds_no_site_value():
         'HELP = "at 172.16.SWITCH.PORT"',
         'JUMP = "admin@gateway.example"',
         'ARGV = f"{user}@192.0.2.3"',
+        "# the Pis are all on 172.16, behind the gateway",
+        'GLOB = "Pis at 172.16.*.*"',
+        "EXCLUDED = {(4, 7)}",
+        'KH = "/home/someone/.config/x/known_hosts"',
+        'JUMP = "Admin@Gateway.example"',
     ],
 )
 def test_the_site_value_check_catches_each_kind(tmp_path, monkeypatch, line):

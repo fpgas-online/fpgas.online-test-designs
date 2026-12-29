@@ -45,7 +45,7 @@ import subprocess
 import sys
 
 SSH_TIMEOUT = 60
-SUBNET_RE = re.compile(r"\d{1,3}\.\d{1,3}")  # the first two parts of an IPv4 address
+SUBNET_RE = re.compile(r"(\d{1,3})\.(\d{1,3})")  # the first two parts of an IPv4 address, each 0-255
 
 BOARD_TITLES = {
     "acorn": "Acorn",
@@ -349,7 +349,9 @@ def is_unreachable(record):
 # -- the command ---------------------------------------------------------------------------------------------
 
 
-# The options that belong to a site: (option, its environment variable or None, needed with --host).
+# The options that belong to a site: (option, its environment variable or None, needed with --host). Only --jump
+# and --exclude may be '' (none); an empty value of any other is as good as none given.
+MAY_BE_EMPTY = ("--jump", "--exclude")
 SITE_OPTIONS = (
     ("--jump", "FPGAS_JUMP_HOST", True),
     ("--subnet", None, True),
@@ -396,14 +398,21 @@ def build_parser():
 
 
 def missing_site_options(options):
-    """Each site option not given (and not in its environment variable), as the user would write it."""
+    """Each site option not given (and not in its environment variable), or given empty where it may not be, as the
+    user would write it."""
     out = []
     for option, env, with_host in SITE_OPTIONS:
         if options.host and not with_host:
             continue
-        if getattr(options, option[2:].replace("-", "_")) is None:
+        value = getattr(options, option[2:].replace("-", "_"))
+        if value is None or (value == "" and option not in MAY_BE_EMPTY):
             out.append(f"{option} (or ${env})" if env else option)
     return out
+
+
+def subnet_ok(subnet):
+    m = SUBNET_RE.fullmatch(subnet)
+    return bool(m) and all(int(part) <= 255 for part in m.groups())
 
 
 def main(argv=None):
@@ -412,15 +421,13 @@ def main(argv=None):
     missing = missing_site_options(options)
     if missing:
         parser.error("these belong to the site and have no default; give " + ", ".join(missing))
-    if not SUBNET_RE.fullmatch(options.subnet):
-        parser.error(f"--subnet {options.subnet!r}: expected the first two parts of an address, A.B")
-    ports = []
-    if not options.host:
-        try:
-            excluded = set(parse_ports(options.exclude))
-            ports = [sp for sp in parse_ports(options.ports) if sp not in excluded]
-        except ValueError as e:
-            parser.error(str(e))
+    if not subnet_ok(options.subnet):
+        parser.error(f"--subnet {options.subnet!r}: expected the first two parts of an address, A.B, each 0-255")
+    try:  # checked whenever given, though --host overrides them
+        excluded = set(parse_ports(options.exclude or ""))
+        ports = [sp for sp in parse_ports(options.ports or "") if sp not in excluded]
+    except ValueError as e:
+        parser.error(str(e))
     options.known_hosts = os.path.expanduser(options.known_hosts)
     pathlib.Path(options.known_hosts).parent.mkdir(parents=True, exist_ok=True)
 
