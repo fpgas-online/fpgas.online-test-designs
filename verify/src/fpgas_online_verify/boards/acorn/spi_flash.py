@@ -195,7 +195,9 @@ def check_image_whole(data):
       the type-1 packet before it. Any other word is not a packet;
     * every packet's words must be in the file;
     * frame data must be written (FDRI) before the first CMD write of DESYNC (0x0D);
-    * after DESYNC, the file may hold only NOPs, then erased flash (0xFF bytes, as in a slot read back from a card).
+    * no packet reads a register (an image to load has none, and a read's count is not of words in the file);
+    * after DESYNC, the file may hold only NOPs, then erased flash (0xFF bytes, as in a slot read back from a card
+      whose flash is erased after the image).
 
     Not checked: the CRC values, or whether the frames are the right ones. A file with the right shape but wrong
     content still loads as it did before this check, or fails in the FPGA's own CRC check."""
@@ -214,6 +216,8 @@ def check_image_whole(data):
             count = word & 0x7FFFFFF
         else:
             raise FlashError(f"word {word:#010x} at {pos:#x} is not a configuration packet: the image is damaged")
+        if op == 1:  # a read's count is of words the FPGA sends back, not words here: no image to load has one
+            raise FlashError(f"the packet at {pos:#x} reads a register: this is not an image to load")
         end = pos + 4 + 4 * count
         if end > len(data):
             raise FlashError(
@@ -231,8 +235,14 @@ def check_image_whole(data):
     while pos + 4 <= len(data) and int.from_bytes(data[pos : pos + 4], "big") == NOP:
         pos += 4
     rest = data[pos:]
-    if rest.count(0xFF) != len(rest):
-        raise FlashError(f"after its DESYNC command the image holds {rest[:4].hex()} at {pos:#x}, not NOPs")
+    bad = len(rest) - len(rest.lstrip(b"\xff"))  # the first byte that is not erased flash
+    if bad < len(rest):
+        at = pos + bad
+        if bad == 0 and len(rest) < 4:
+            raise FlashError(f"the image ends in a part word ({rest.hex()}) at {at:#x}, after its DESYNC command")
+        raise FlashError(
+            f"after its DESYNC command the image holds {data[at : at + 4].hex()} at {at:#x}, not NOPs or erased flash"
+        )
 
 
 class Flash:

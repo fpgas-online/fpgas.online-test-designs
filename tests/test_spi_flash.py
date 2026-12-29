@@ -379,9 +379,18 @@ NO_FRAMES = OPERATIONAL[:84] + DESYNC + NOP * 4  # the header writes, then DESYN
         (OPERATIONAL[:FRAMES_END] + b"\xff" * 64, r"word 0xffffffff at 0x11128 is not a configuration packet"),
         (OPERATIONAL[:FRAMES_END] + bytes(64), r"word 0x00000000 at 0x11128 is not a configuration packet"),
         (NO_FRAMES, r"writes no frame data \(FDRI\) before its DESYNC command at 0x54"),
-        (OPERATIONAL + DESYNC, r"after its DESYNC command the image holds 30008001 at 0x11170, not NOPs"),
-        (OPERATIONAL + b"\xff" * 8 + NOP, r"after its DESYNC command the image holds ffffffff at 0x11170, not NOPs"),
-        (OPERATIONAL[:-2], r"after its DESYNC command the image holds 2000 at 0x1116c, not NOPs"),
+        (OPERATIONAL + DESYNC, r"after its DESYNC command the image holds 30008001 at 0x11170, not NOPs or erased"),
+        # the byte named is the first that is not 0xFF, not where the padding starts
+        (OPERATIONAL + b"\xff" * 8 + NOP, r"the image holds 20000000 at 0x11178, not NOPs or erased flash"),
+        (OPERATIONAL + bytes(8), r"the image holds 00000000 at 0x11170, not NOPs or erased flash"),
+        (OPERATIONAL[:-2], r"the image ends in a part word \(2000\) at 0x1116c, after its DESYNC command"),
+        # an FDRI write with no words, and no type-2 packet after it, writes no frame data
+        (OPERATIONAL[:84] + fdri(0)[:4] + DESYNC + NOP * 4, r"writes no frame data \(FDRI\) before its DESYNC"),
+        # a read packet (opcode 01): a type-1 read of STAT (register 0x07), one word
+        (
+            OPERATIONAL[:84] + (0x28000001 | 0x07 << 13).to_bytes(4, "big") + OPERATIONAL[84:],
+            r"the packet at 0x54 reads a register: this is not an image to load",
+        ),
     ],
 )
 def test_an_image_that_is_not_whole_is_refused_before_any_erase_or_write(bus, chip, data, why):
@@ -390,7 +399,7 @@ def test_an_image_that_is_not_whole_is_refused_before_any_erase_or_write(bus, ch
     with pytest.raises(sf.FlashError, match=why):
         sf.Flash(bus, allow_write=True).write_image(sf.OPERATIONAL_ADDR, data, idcode=0x03636093)
     assert chip.erases == []
-    assert not set(chip.opcodes) & {0x06, 0x12, 0x21, 0xDC}  # no WREN, program, or erase was sent
+    assert not set(chip.opcodes) & {0x06, 0x12, 0x21, 0xDC, 0x01, 0xC7, 0x60}  # no WREN, write, program or erase
     assert bytes(chip.mem) == before
 
 
