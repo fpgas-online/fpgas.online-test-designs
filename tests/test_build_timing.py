@@ -8,7 +8,8 @@ constrain_openxc7_clocks() on openXC7) makes nextpnr strict; the probe in test-d
 The property: in a "Build: " workflow step, or a .sh of ours that a step reaches by a literal path, every .py or
 .sh named must be a file of ours, every .py named is checked to build strict (or is a helper, or listed in
 KNOWN_NOT_STRICT), and a program that runs a file (uv run, uv tool run, uvx, python, pypy, sh, bash, a ./ script)
-must be given a literal .py or .sh of ours as its first operand; anything else fails the test, unless its line is
+must be given a literal .py or .sh of ours as its first operand, and no command's program may be a variable or a
+matrix value (`"$PY" x.py`, `"$S"`, `${{ matrix.script }}`); anything else fails the test, unless its line is
 listed, by exact text and with its reason, in NOT_BUILD_LINES (a pytest run, ruff, a comment, a message) (#520).
 
 How: the lines (of each step, and of each step of a local composite action a step uses) are read as raw text,
@@ -17,8 +18,7 @@ into commands at runs of ;&|; quotes and backslashes are taken out of a word, as
 calls another workflow, and a "Build: " workflow with no script found, fail.
 
 What it does NOT see:
-- an interpreter or script held in a variable or a matrix value and run as the program: `"$PY" x.py`,
-  `$PYTHON "$S"`, a bare `"$S"` or `${{ matrix.script }}`;
+- an interpreter or script held in a variable and run through a program not in the list: `exec "$S"`;
 - a program not in the list above: `exec`, `eval`, `source` or `.` of a file, `make`, a Python script of ours
   that runs another script, and any other runner;
 - a script reached through a file that is not a .sh of ours at a literal path: a Makefile, or a .sh named through
@@ -183,21 +183,38 @@ def _check_line(line, workflow, job_id, problems):
     program (`uv run --with x python a.py`); options are passed over, with the next word too where the option takes
     a value for that program (_value_options). Every .py or .sh named anywhere must be ours, and python or uv run
     may run no module (-m, --module); a -m given to another program (`gcc -march`, `git commit -m`) is no module.
+    A command's program (its first word after any NAME=value) may not be a variable or a matrix value: what it runs
+    cannot be read. The words of an array assignment, `stages=("$@")`, are data, not a command.
     Each miss is a problem that names the line."""
     named, state, skip = set(), None, False
+    start, array, previous = True, False, ""
 
     def miss(what):
         problems.append(f"{workflow}: job {job_id} {what}: {line.strip()}")
 
     for part in [*(p for p in re.split(r"(\s+|[;&|]+|[()`]+)", line) if p and not p.isspace()), ";"]:
         if re.fullmatch(r"[()`]+", part):  # a subshell or backticks: the words inside them count
+            if part == "(" and re.fullmatch(r"[A-Za-z_]\w*\+?=", previous):
+                array = True  # NAME=( … ): an array's values
+            elif ")" in part:
+                array, start = False, False
+            else:
+                start = True  # a subshell or a command substitution begins a command
             continue
         if re.fullmatch(r"[;&|]+", part):
             if state not in (None, "uv", "uv tool"):
                 miss(f"runs {state} with no file of ours{_UNLISTED}")
-            state, skip = None, False
+            state, skip, start, array = None, False, True, False
             continue
-        word = _clean(part)
+        word = previous = _clean(part)
+        if start and not array and not re.match(r"[A-Za-z_]\w*\+?=", word):
+            start = False
+            if word.startswith("$") and not _FILE.findall(word):
+                miss(
+                    f"runs {word}, a variable, as the program: write the program out; if the line builds"
+                    " nothing, list its exact text in NOT_BUILD_LINES with its reason"
+                )
+                continue
         files = _FILE.findall(word)
         for token in files:
             if _ours(token):
@@ -579,6 +596,13 @@ def test_no_quote_or_comment_hides_a_build(line):
         ("uv run --with x -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3 -mpytest tests/test_spram.py", "runs a module"),
         ("/usr/bin/python3 --module=pytest", "runs a module"),
+        ('"$PY" -m designs.uart.gateware.uart_soc_tt', "runs $PY, a variable, as the program"),
+        ("A=1 B=2 $PYTHON designs/uart/gateware/uart_soc_tt.py", "runs $PYTHON, a variable, as the program"),
+        ('echo x && (cd d; "$S")', "runs $S, a variable, as the program"),
+        ("out=`$PY x`", "runs $PY, a variable, as the program"),
+        ('echo $("$PY" x)', "runs $PY, a variable, as the program"),
+        ("echo `$PY x`", "runs $PY, a variable, as the program"),
+        ("${{ matrix.script }}", "write the program out"),
         ("python3.13t -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.12-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.13td -m designs.uart.gateware.uart_soc_tt", "runs a module"),
@@ -607,6 +631,24 @@ def test_a_build_this_cannot_read_is_a_problem(line, problem):
 def test_a_dash_m_that_runs_no_module_is_no_problem(line):
     """#520: -m is a module only for python or uv run, before their operand: `gcc -march`, `git commit -m` and an
     argument of the script are not; and an option takes a value only for the program that owns it."""
+    problems = []
+    assert _check_line(line, "w.yml", "j", problems) == {"designs/uart/gateware/uart_soc_tt.py"}
+    assert not problems
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'stages=("$@") && uv run python designs/uart/gateware/uart_soc_tt.py',
+        'GIT_CEILING_DIRECTORIES="$PWD" uv run python designs/uart/gateware/uart_soc_tt.py',
+        '"$GITHUB_WORKSPACE/scripts/uv_sync_retry.sh" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        'echo "$PY" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        "for s in a b; do uv run python designs/uart/gateware/uart_soc_tt.py; done",
+    ],
+)
+def test_a_variable_that_is_not_the_program_is_no_problem(line):
+    """#520: a variable in an array's values, an assignment, a path to a script of ours or an argument is not a
+    command's program."""
     problems = []
     assert _check_line(line, "w.yml", "j", problems) == {"designs/uart/gateware/uart_soc_tt.py"}
     assert not problems
@@ -670,7 +712,7 @@ def test_a_shell_script_of_ours_is_followed_through_github_workspace_and_inside_
 
 # Mutations of the Build workflows, each with what the test must make of it: "caught" (a problem), "checked" (the
 # design is still named, and so checked strict) or "unseen" (neither: one of the module docstring's NOT-seen forms,
-# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L1-L7, Y1-Y5).
+# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L2-L5, Y1-Y5, V1-V7).
 _U = "uv run python designs/uart/gateware/uart_soc_tt.py"
 _B = 'GIT_CEILING_DIRECTORIES="$PWD" ' + _U
 _UART, _PCIE, _TTD = "build-uart-test.yml", "pcie-enumeration-build.yml", "tt-display-build.yml"
@@ -791,13 +833,16 @@ MUTATIONS = [
     ("Y2 sh -X $S x.sh", _PCIE, _SH, 'sh -X "$S" designs/pcie-enumeration/build_in_container.sh', "caught"),
     ("Y3 a new pytest line", _UART, _U, "uv run --with pytest pytest tests/test_spram.py", "caught"),
     ("Y4 gcc -march, then the build", _UART, _U, "gcc -march=rv32i -c x.c && " + _U, "checked"),
-    ("L1 $PY $SCRIPT", _UART, _U, '"$PY" "$SCRIPT"', "unseen"),
+    ("V1 $PY $SCRIPT", _UART, _U, '"$PY" "$SCRIPT"', "caught"),
     ("L2 exec $S", _UART, _U, 'exec "$S"', "unseen"),
     ("L3 source $S", _UART, _U, 'source "$S"', "unseen"),
-    ("L4 a bare $S", _UART, _U, '"$S"', "unseen"),
+    ("V2 a bare $S", _UART, _U, '"$S"', "caught"),
     ("L5 make", _UART, _U, "make build", "unseen"),
-    ("L6 $PY -m", _UART, _U, '"$PY" -m designs.uart.gateware.uart_soc_tt', "unseen"),
-    ("L7 $PYTHON -m", _UART, _U, "$PYTHON -m designs.uart.gateware.uart_soc_tt", "unseen"),
+    ("V3 $PY -m", _UART, _U, '"$PY" -m designs.uart.gateware.uart_soc_tt', "caught"),
+    ("V4 $PYTHON -m", _UART, _U, "$PYTHON -m designs.uart.gateware.uart_soc_tt", "caught"),
+    ("V5 a matrix value as the program", _UART, _U, "${{ matrix.script }} --build", "caught"),
+    ("V6 $PY x.py", _UART, _U, '"$PY" designs/uart/gateware/uart_soc_tt.py', "caught"),
+    ("V7 X=1 $PY, then the build", _UART, _U, 'X=1 "$PY" x && ' + _U, "caught"),
     ("Y5 python3.13t -m", _UART, _U, "python3.13t -m designs.uart.gateware.uart_soc_tt", "caught"),
 ]
 _TARGET = {
