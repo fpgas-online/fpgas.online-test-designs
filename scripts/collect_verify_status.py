@@ -9,21 +9,28 @@ rebooted, so it is safe while other people use the boards.
 That report is what the Pi published as its `fpga-verified` fleet-event, which the site's `/fleet/` pages
 and its `verified_serials` gate read; this shows every test in it, not just the overall result.
 
-    uv run --no-project python scripts/collect_verify_status.py \\
-        --ssh-config ../fpgas.online-infra/ansible/ssh.cfg
-    uv run --no-project python scripts/collect_verify_status.py --host 10.21.2.47 --json tmp/verify.json
+    uv run --no-project python scripts/collect_verify_status.py --jump USER@JUMPHOST --subnet A.B \\
+        --ports 'SWITCH:FIRST-LAST ...' --exclude 'SWITCH:PORT ...' \\
+        --known-hosts FILE --host-key-alias ALIAS --ssh-config SSH_CONFIG
+    uv run --no-project python scripts/collect_verify_status.py --jump USER@JUMPHOST --subnet A.B \\
+        --known-hosts FILE --host-key-alias ALIAS --host ADDRESS --json tmp/verify.json
 
-By default it tries every access port on both Welland switches (Pi on switch s, port p = 10.21.s.p) but
-the Orange Pis' FEL host (sw2 p30), and lists the ports with no Pi on them at the end. It first checks the
-jump host, and exits 2 if that cannot be reached; it exits 1 if it read no Pi at all, if a Pi answered but
-could not be read, or if an address given with --host did not answer.
+Every value that belongs to a site is an option, with no default: the jump host (--jump, or
+$FPGAS_JUMP_HOST; '' for none), the address prefix of its Pis (--subnet: the Pi on switch s, port p is at
+A.B.s.p), the ports to try (--ports) and those not to (--exclude; '' for none), where the Pis' shared host
+key is kept (--known-hosts, or $FPGAS_NETBOOT_KNOWN_HOSTS) and the alias it is kept under
+(--host-key-alias). The site's own records give them. A run without one stops and names every one that is
+missing; --ports and --exclude are not needed with --host.
+
+It tries every port of --ports but those of --exclude, and lists the ports with no Pi on them at the end.
+It first checks the jump host, and exits 2 if that cannot be reached; it exits 1 if it read no Pi at all,
+if a Pi answered but could not be read, or if an address given with --host did not answer.
 
 Every Pi boots the same netboot root, so they share one host key, which survives root rebuilds (infra
-keeps the root's /etc/ssh/ssh_host_* out of the image rsync). It is checked under one alias,
-`fpgas-netboot-pi`, in its own known-hosts file (--known-hosts), learned on first use. After a deliberate
-rekey, forget it with `ssh-keygen -R fpgas-netboot-pi -f <that file>` (never -H). The jump host's key is
-checked as the SSH config says. Run it from a host that can reach the jump host: the WireGuard network or
-the site LAN.
+keeps the root's /etc/ssh/ssh_host_* out of the image rsync). It is checked under one alias
+(--host-key-alias), in its own known-hosts file (--known-hosts), learned on first use. After a deliberate
+rekey, forget it with `ssh-keygen -R ALIAS -f <that file>` (never -H). The jump host's key is checked as
+the SSH config says. Run it from a host that can reach the jump host.
 """
 
 import argparse
@@ -37,13 +44,8 @@ import re
 import subprocess
 import sys
 
-DEFAULT_JUMP = "ansible@10.99.21.2"  # tweed, the Welland gateway, as fpgas.online-infra's automation reaches it
-DEFAULT_PORTS = "1:1-40 2:1-48"  # gsm7252ps-s2 (sw1) access ports 1-40, s3300-1 (sw2) 1-48
-DEFAULT_EXCLUDE = "2:30"  # the Orange Pis' FEL host: not on the fpgas root, and it refuses the key
-DEFAULT_KNOWN_HOSTS = "~/.config/fpgas-online/netboot_known_hosts"
-HOST_KEY_ALIAS = "fpgas-netboot-pi"  # every Pi shares the netboot root's host key
-SUBNET = "10.21"
 SSH_TIMEOUT = 60
+SUBNET_RE = re.compile(r"\d{1,3}\.\d{1,3}")  # the first two parts of an IPv4 address
 
 BOARD_TITLES = {
     "acorn": "Acorn",
@@ -104,7 +106,7 @@ print(json.dumps({
 
 
 def parse_ports(spec):
-    """(switch, port) pairs from a spec: "1:1-40 2:1-48,50" -> [(1, 1), ..., (1, 40), (2, 1), ..., (2, 48), (2, 50)].
+    """(switch, port) pairs from a spec: "1:1-3 2:5-6,9" -> [(1, 1), (1, 2), (1, 3), (2, 5), (2, 6), (2, 9)].
 
     A malformed spec is a ValueError that says what was expected."""
     out = []
@@ -121,13 +123,13 @@ def parse_ports(spec):
     return out
 
 
-def address(switch, port):
-    return f"{SUBNET}.{switch}.{port}"
+def address(subnet, switch, port):
+    return f"{subnet}.{switch}.{port}"
 
 
-def name_from_address(ip):
-    """10.21.2.47 -> pi-sw2-p47, the name the site gives that port's Pi; anything else as it is."""
-    m = re.fullmatch(re.escape(SUBNET) + r"\.(\d+)\.(\d+)", ip)
+def name_from_address(ip, subnet):
+    """SUBNET.2.47 -> pi-sw2-p47, the name the site gives that port's Pi; anything else as it is."""
+    m = re.fullmatch(re.escape(subnet) + r"\.(\d+)\.(\d+)", ip)
     return f"pi-sw{m.group(1)}-p{m.group(2)}" if m else ip
 
 
@@ -146,14 +148,13 @@ def _ssh_base(ssh_config, connect_timeout):
     return [*argv, "-o", "BatchMode=yes", "-o", f"ConnectTimeout={connect_timeout}"]
 
 
-def ssh_argv(ip, jump=DEFAULT_JUMP, ssh_config=None, user="root", connect_timeout=10,
-             known_hosts=DEFAULT_KNOWN_HOSTS):  # fmt: skip
+def ssh_argv(ip, jump, known_hosts, host_key_alias, ssh_config=None, user="root", connect_timeout=10):
     """ssh to one Pi, running REMOTE from stdin. The -o options apply to the Pi only, not the jump host."""
     argv = [
         *_ssh_base(ssh_config, connect_timeout),
         # Every Pi has the netboot root's one host key: checked under one alias, whatever the address.
         "-o", f"UserKnownHostsFile={known_hosts}",
-        "-o", f"HostKeyAlias={HOST_KEY_ALIAS}",
+        "-o", f"HostKeyAlias={host_key_alias}",
         "-o", "CheckHostIP=no",
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "HashKnownHosts=no",
@@ -170,8 +171,8 @@ def jump_argv(jump, ssh_config=None, connect_timeout=10):
 
 
 def collect_one(ip, options):
-    argv = ssh_argv(ip, options.jump, options.ssh_config, options.user, options.connect_timeout,
-                    options.known_hosts)  # fmt: skip
+    argv = ssh_argv(ip, options.jump, options.known_hosts, options.host_key_alias, options.ssh_config, options.user,
+                    options.connect_timeout)  # fmt: skip
     try:
         r = subprocess.run(argv, input=REMOTE, capture_output=True, text=True, timeout=SSH_TIMEOUT, check=False)
     except subprocess.TimeoutExpired:
@@ -182,13 +183,13 @@ def collect_one(ip, options):
         if NO_PI.search(r.stderr or ""):
             record["no_pi"] = True
         return record
-    return parse_remote(ip, r.stdout)
+    return parse_remote(ip, r.stdout, options.subnet)
 
 
 # -- making sense of it -------------------------------------------------------------------------------------
 
 
-def parse_remote(ip, text):
+def parse_remote(ip, text, subnet):
     """One Pi's status record from what REMOTE printed."""
     try:
         raw = json.loads(text)
@@ -196,7 +197,7 @@ def parse_remote(ip, text):
         return {"address": ip, "error": f"unreadable answer: {text.strip()[:200]!r}"}
     record = {
         "address": ip,
-        "host": raw.get("hostname") or name_from_address(ip),
+        "host": raw.get("hostname") or name_from_address(ip, subnet),
         "model": raw.get("model", ""),
         "boot_id": raw.get("boot_id", ""),
         "version": raw.get("version"),
@@ -292,7 +293,7 @@ def by_board(records):
     return out
 
 
-def markdown(records, unreachable, collected_at):
+def markdown(records, unreachable, collected_at, subnet):
     found = [r for r in records if "error" not in r]
     lines = [f"Collected {collected_at} from {len(found)} Pis by `scripts/collect_verify_status.py`.", ""]
     lines += ["| Board | Pis | Result | Tests (passed / run) |", "|---|---|---|---|"]
@@ -311,16 +312,16 @@ def markdown(records, unreachable, collected_at):
     if failed:
         lines += ["", "Could not be read: " + ", ".join(f"{r['address']} ({short(r['error'], 60)})" for r in failed)]
     if unreachable:
-        lines += ["", f"No Pi answered on {len(unreachable)} ports: {compact(unreachable)}."]
+        lines += ["", f"No Pi answered on {len(unreachable)} ports: {compact(unreachable, subnet)}."]
     return "\n".join(lines) + "\n"
 
 
-def compact(addresses):
-    """["10.21.1.1", "10.21.1.2", "10.21.1.3", "10.21.2.5"] -> "sw1 p1-3; sw2 p5"."""
+def compact(addresses, subnet):
+    """SUBNET.1.1, SUBNET.1.2, SUBNET.1.3 and SUBNET.2.5 -> "sw1 p1-3; sw2 p5"; any other address as it is."""
     ports = collections.defaultdict(list)
     other = []
     for ip in addresses:
-        m = re.fullmatch(re.escape(SUBNET) + r"\.(\d+)\.(\d+)", ip)
+        m = re.fullmatch(re.escape(subnet) + r"\.(\d+)\.(\d+)", ip)
         if m:
             ports[int(m.group(1))].append(int(m.group(2)))
         else:
@@ -348,12 +349,28 @@ def is_unreachable(record):
 # -- the command ---------------------------------------------------------------------------------------------
 
 
-def main(argv=None):
+# The options that belong to a site: (option, its environment variable or None, needed with --host).
+SITE_OPTIONS = (
+    ("--jump", "FPGAS_JUMP_HOST", True),
+    ("--subnet", None, True),
+    ("--ports", None, False),
+    ("--exclude", None, False),
+    ("--known-hosts", "FPGAS_NETBOOT_KNOWN_HOSTS", True),
+    ("--host-key-alias", None, True),
+)
+
+
+def build_parser():
+    """The command's options. A site's values have no default here: only their environment variable, if any."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument(
         "--jump",
-        default=os.environ.get("FPGAS_JUMP_HOST", DEFAULT_JUMP),
-        help=f"the jump host, user@host ('' for none; default $FPGAS_JUMP_HOST or {DEFAULT_JUMP})",
+        default=os.environ.get("FPGAS_JUMP_HOST"),
+        help="the site's jump host, USER@HOST ('' for none; default $FPGAS_JUMP_HOST)",
+    )
+    parser.add_argument(
+        "--subnet",
+        help="the first two parts of the site's Pi addresses, A.B: the Pi on switch s, port p is at A.B.s.p",
     )
     parser.add_argument(
         "--ssh-config",
@@ -364,31 +381,46 @@ def main(argv=None):
     )
     parser.add_argument(
         "--known-hosts",
-        default=os.environ.get("FPGAS_NETBOOT_KNOWN_HOSTS", DEFAULT_KNOWN_HOSTS),
-        help=f"where the netboot Pis' shared host key is kept, as {HOST_KEY_ALIAS} "
-        f"(default $FPGAS_NETBOOT_KNOWN_HOSTS or {DEFAULT_KNOWN_HOSTS})",
+        default=os.environ.get("FPGAS_NETBOOT_KNOWN_HOSTS"),
+        help="where the netboot Pis' shared host key is kept (default $FPGAS_NETBOOT_KNOWN_HOSTS)",
     )
+    parser.add_argument("--host-key-alias", help="the name that shared host key is kept under in --known-hosts")
     parser.add_argument("--user", default="root", help="the login on the Pis (default root)")
-    parser.add_argument(
-        "--ports",
-        default=DEFAULT_PORTS,
-        help=f"SWITCH:PORTS ... to try, the Pi at 10.21.SWITCH.PORT (default {DEFAULT_PORTS!r})",
-    )
-    parser.add_argument(
-        "--exclude",
-        default=DEFAULT_EXCLUDE,
-        help=f"SWITCH:PORTS ... not to try (default {DEFAULT_EXCLUDE!r}, the Orange Pis' FEL host; '' for none)",
-    )
+    parser.add_argument("--ports", help="SWITCH:PORTS ... to try, e.g. 2:1-48 or 1:10,12,14-18")
+    parser.add_argument("--exclude", help="SWITCH:PORTS ... not to try ('' for none)")
     parser.add_argument("--host", action="append", help="read only this address (repeatable); overrides --ports")
     parser.add_argument("--connect-timeout", type=int, default=10, help="seconds for each SSH connection")
     parser.add_argument("--parallel", type=int, default=8, help="Pis read at once (default 8)")
     parser.add_argument("--json", type=pathlib.Path, help="also write every record, with the full reports, here")
+    return parser
+
+
+def missing_site_options(options):
+    """Each site option not given (and not in its environment variable), as the user would write it."""
+    out = []
+    for option, env, with_host in SITE_OPTIONS:
+        if options.host and not with_host:
+            continue
+        if getattr(options, option[2:].replace("-", "_")) is None:
+            out.append(f"{option} (or ${env})" if env else option)
+    return out
+
+
+def main(argv=None):
+    parser = build_parser()
     options = parser.parse_args(argv)
-    try:
-        excluded = set(parse_ports(options.exclude))
-        ports = [sp for sp in parse_ports(options.ports) if sp not in excluded]
-    except ValueError as e:
-        parser.error(str(e))
+    missing = missing_site_options(options)
+    if missing:
+        parser.error("these belong to the site and have no default; give " + ", ".join(missing))
+    if not SUBNET_RE.fullmatch(options.subnet):
+        parser.error(f"--subnet {options.subnet!r}: expected the first two parts of an address, A.B")
+    ports = []
+    if not options.host:
+        try:
+            excluded = set(parse_ports(options.exclude))
+            ports = [sp for sp in parse_ports(options.ports) if sp not in excluded]
+        except ValueError as e:
+            parser.error(str(e))
     options.known_hosts = os.path.expanduser(options.known_hosts)
     pathlib.Path(options.known_hosts).parent.mkdir(parents=True, exist_ok=True)
 
@@ -403,14 +435,14 @@ def main(argv=None):
             print(f"collect_verify_status: cannot reach the jump host {options.jump}: {why}", file=sys.stderr)
             return 2
 
-    addresses = options.host or [address(s, p) for s, p in ports]
+    addresses = options.host or [address(options.subnet, s, p) for s, p in ports]
     collected_at = datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z")
     with concurrent.futures.ThreadPoolExecutor(max_workers=options.parallel) as pool:
         records = list(pool.map(lambda ip: collect_one(ip, options), addresses))
     unreachable = [r["address"] for r in records if is_unreachable(r)]
     records = [r for r in records if not is_unreachable(r)]
-    records.sort(key=lambda r: sort_key(r.get("host") or name_from_address(r["address"])))
-    sys.stdout.write(markdown(records, unreachable, collected_at))
+    records.sort(key=lambda r: sort_key(r.get("host") or name_from_address(r["address"], options.subnet)))
+    sys.stdout.write(markdown(records, unreachable, collected_at, options.subnet))
     if options.json:
         options.json.parent.mkdir(parents=True, exist_ok=True)
         payload = {"collected_at": collected_at, "pis": records, "unreachable": unreachable}

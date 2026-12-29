@@ -1,9 +1,13 @@
 """Pure-function tests for scripts/collect_verify_status.py (no network): reading what a Pi answers, and the
 tables made from it."""
 
+import ast
 import importlib.util
 import json
 import pathlib
+import re
+import sys
+import tokenize
 
 import pytest
 
@@ -11,6 +15,24 @@ _MOD_PATH = pathlib.Path(__file__).resolve().parents[1] / "scripts" / "collect_v
 _spec = importlib.util.spec_from_file_location("collect_verify_status", _MOD_PATH)
 cvs = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(cvs)
+
+SUBNET = "192.0"  # placeholders: no site's values (the script has none either)
+ALIAS = "netboot-pi"
+# Every site option main() needs, but --known-hosts (_main gives it) and --ports (each test gives its own).
+SITE = ["--jump", "user@jump.example", "--subnet", SUBNET, "--host-key-alias", ALIAS, "--exclude", ""]
+SITE_ENV = ("FPGAS_JUMP_HOST", "FPGAS_NETBOOT_KNOWN_HOSTS")
+
+
+@pytest.fixture(autouse=True)
+def no_site_environment(monkeypatch):
+    """The developer's own $FPGAS_JUMP_HOST or $FPGAS_NETBOOT_KNOWN_HOSTS must not stand in for an option here."""
+    for name in SITE_ENV:
+        monkeypatch.delenv(name, raising=False)
+
+
+def parse_remote(ip, text):
+    return cvs.parse_remote(ip, text, SUBNET)
+
 
 UNIT_DONE = {"LoadState": "loaded", "ActiveState": "failed", "Result": "exit-code", "ExecMainStatus": "1"}
 
@@ -59,47 +81,51 @@ def test_a_bad_ports_spec_is_refused(spec):
         cvs.parse_ports(spec)
 
 
-def test_default_ports_are_every_access_port_on_both_switches():
-    ports = cvs.parse_ports(cvs.DEFAULT_PORTS)
-    assert len(ports) == 40 + 48
-    assert cvs.address(*ports[-1]) == "10.21.2.48"
+def test_ports_are_switch_then_port_and_the_address_is_subnet_switch_port():
+    ports = cvs.parse_ports("1:1-3 2:5,7")
+    assert ports == [(1, 1), (1, 2), (1, 3), (2, 5), (2, 7)]
+    assert cvs.address(SUBNET, *ports[-1]) == "192.0.2.7"
+    assert cvs.parse_ports("") == []
 
 
 def test_name_and_sort_follow_switch_then_port():
-    assert cvs.name_from_address("10.21.2.47") == "pi-sw2-p47"
-    assert cvs.name_from_address("rpi5-netv2") == "rpi5-netv2"
+    assert cvs.name_from_address("192.0.2.47", SUBNET) == "pi-sw2-p47"
+    assert cvs.name_from_address("rpi5-netv2", SUBNET) == "rpi5-netv2"
+    assert cvs.name_from_address("198.51.2.47", SUBNET) == "198.51.2.47"  # another subnet's address, as it is
     names = ["pi-sw2-p9", "pi-sw1-p38", "pi-sw2-p10", "other"]
     assert sorted(names, key=cvs.sort_key) == ["pi-sw1-p38", "pi-sw2-p9", "pi-sw2-p10", "other"]
 
 
 def test_compact_groups_consecutive_ports():
-    ips = ["10.21.1.1", "10.21.1.2", "10.21.1.3", "10.21.1.9", "10.21.2.5", "10.21.2.6"]
-    assert cvs.compact(ips) == "sw1 p1-3,p9; sw2 p5-6"
+    ips = ["192.0.1.1", "192.0.1.2", "192.0.1.3", "192.0.1.9", "192.0.2.5", "192.0.2.6"]
+    assert cvs.compact(ips, SUBNET) == "sw1 p1-3,p9; sw2 p5-6"
+    assert cvs.compact(["198.51.1.1"], SUBNET) == "198.51.1.1"
 
 
 # -- reaching a Pi -------------------------------------------------------------------------------------------
 
 
 def test_ssh_goes_through_the_jump_host_and_checks_the_shared_netboot_key():
-    argv = cvs.ssh_argv("10.21.2.47", jump="ansible@10.99.21.2", ssh_config="ssh.cfg", known_hosts="/k/nb")
+    argv = cvs.ssh_argv("192.0.2.47", jump="user@jump.example", known_hosts="/k/nb", host_key_alias=ALIAS,
+                        ssh_config="ssh.cfg")  # fmt: skip
     assert argv[:3] == ["ssh", "-F", "ssh.cfg"]
-    for option in ("BatchMode=yes", "UserKnownHostsFile=/k/nb", "HostKeyAlias=fpgas-netboot-pi", "CheckHostIP=no",
+    for option in ("BatchMode=yes", "UserKnownHostsFile=/k/nb", f"HostKeyAlias={ALIAS}", "CheckHostIP=no",
                    "StrictHostKeyChecking=accept-new", "HashKnownHosts=no", "ForwardAgent=no"):  # fmt: skip
         assert option in argv
     assert "StrictHostKeyChecking=no" not in argv and "UserKnownHostsFile=/dev/null" not in argv
-    assert argv[argv.index("-J") + 1] == "ansible@10.99.21.2"
-    assert argv[-3:] == ["root@10.21.2.47", "python3", "-"]
+    assert argv[argv.index("-J") + 1] == "user@jump.example"
+    assert argv[-3:] == ["root@192.0.2.47", "python3", "-"]
 
 
 def test_ssh_without_jump_or_config():
-    argv = cvs.ssh_argv("10.21.2.47", jump="", ssh_config=None, user="pi")
+    argv = cvs.ssh_argv("192.0.2.47", jump="", known_hosts="/k/nb", host_key_alias=ALIAS, ssh_config=None, user="pi")
     assert "-J" not in argv and "-F" not in argv
-    assert argv[-3] == "pi@10.21.2.47"
+    assert argv[-3] == "pi@192.0.2.47"
 
 
 def test_the_jump_host_check_runs_nothing_but_true():
-    argv = cvs.jump_argv("ansible@10.99.21.2", "ssh.cfg", 5)
-    assert argv[-2:] == ["ansible@10.99.21.2", "true"] and "HashKnownHosts=no" in argv
+    argv = cvs.jump_argv("user@jump.example", "ssh.cfg", 5)
+    assert argv[-2:] == ["user@jump.example", "true"] and "HashKnownHosts=no" in argv
 
 
 def test_the_remote_side_only_reads():
@@ -131,7 +157,7 @@ class FakeSSH:
 
 def _main(monkeypatch, tmp_path, fake, *args):
     monkeypatch.setattr(cvs.subprocess, "run", fake)
-    return cvs.main(["--known-hosts", str(tmp_path / "kh"), *args])
+    return cvs.main(["--known-hosts", str(tmp_path / "kh"), *SITE, *args])
 
 
 @pytest.mark.parametrize(
@@ -139,21 +165,22 @@ def _main(monkeypatch, tmp_path, fake, *args):
     [
         ((255, "channel 0: open failed: connect failed: No route to host\nstdio forwarding failed\n"), True),
         ((255, "stdio forwarding failed\n"), True),
-        ((255, "root@10.21.2.30: Permission denied (publickey).\n"), False),
-        ((255, "ssh: connect to host 10.21.2.30 port 22: Connection timed out\n"), False),
+        ((255, "root@192.0.2.30: Permission denied (publickey).\n"), False),
+        ((255, "ssh: connect to host 192.0.2.30 port 22: Connection timed out\n"), False),
         (cvs.subprocess.TimeoutExpired("ssh", 60), False),
     ],
 )
 def test_only_the_jump_hosts_forward_failures_mean_no_pi(answer, no_pi, monkeypatch):
-    monkeypatch.setattr(cvs.subprocess, "run", FakeSSH({"10.21.2.30": answer}))
-    options = cvs.argparse.Namespace(jump="j", ssh_config=None, user="root", connect_timeout=1, known_hosts="kh")
-    record = cvs.collect_one("10.21.2.30", options)
+    monkeypatch.setattr(cvs.subprocess, "run", FakeSSH({"192.0.2.30": answer}))
+    options = cvs.argparse.Namespace(jump="j", ssh_config=None, user="root", connect_timeout=1, known_hosts="kh",
+                                     host_key_alias=ALIAS, subnet=SUBNET)  # fmt: skip
+    record = cvs.collect_one("192.0.2.30", options)
     assert "error" in record and cvs.is_unreachable(record) is no_pi
 
 
 def test_main_exits_2_when_the_jump_host_cannot_be_reached(monkeypatch, tmp_path, capsys):
     fake = FakeSSH(jump_rc=255)
-    assert _main(monkeypatch, tmp_path, fake) == 2
+    assert _main(monkeypatch, tmp_path, fake, "--ports", "1:1") == 2
     assert len(fake.calls) == 1 and "cannot reach the jump host" in capsys.readouterr().err
 
 
@@ -163,25 +190,26 @@ def test_main_exits_1_when_no_pi_was_read(monkeypatch, tmp_path, capsys):
 
 
 def test_main_exits_0_when_every_pi_answered_and_the_rest_have_none(monkeypatch, tmp_path):
-    fake = FakeSSH({"10.21.1.10": answer(netv2_report())})
+    fake = FakeSSH({"192.0.1.10": answer(netv2_report())})
     assert _main(monkeypatch, tmp_path, fake, "--ports", "1:9-11") == 0
     assert (tmp_path / "kh").parent.is_dir()
 
 
 def test_main_exits_1_when_a_pi_answered_badly_or_timed_out(monkeypatch, tmp_path):
-    fake = FakeSSH({"10.21.1.10": answer(netv2_report()), "10.21.1.11": cvs.subprocess.TimeoutExpired("ssh", 60)})
+    fake = FakeSSH({"192.0.1.10": answer(netv2_report()), "192.0.1.11": cvs.subprocess.TimeoutExpired("ssh", 60)})
     assert _main(monkeypatch, tmp_path, fake, "--ports", "1:10-11") == 1
 
 
 def test_main_exits_1_when_a_named_host_did_not_answer(monkeypatch, tmp_path):
-    fake = FakeSSH({"10.21.1.10": answer(netv2_report())})
-    assert _main(monkeypatch, tmp_path, fake, "--host", "10.21.1.10", "--host", "10.21.1.11") == 1
+    fake = FakeSSH({"192.0.1.10": answer(netv2_report())})
+    assert _main(monkeypatch, tmp_path, fake, "--host", "192.0.1.10", "--host", "192.0.1.11") == 1
 
 
 def test_main_skips_the_excluded_ports(monkeypatch, tmp_path):
-    fake = FakeSSH({"10.21.2.29": answer(acorn_report())})
-    assert _main(monkeypatch, tmp_path, fake, "--ports", "2:29-31") == 0
-    assert not any(c[-3] == "root@10.21.2.30" for c in fake.calls[1:])
+    fake = FakeSSH({"192.0.2.4": answer(acorn_report())})
+    assert _main(monkeypatch, tmp_path, fake, "--ports", "2:4-6", "--exclude", "2:5") == 0
+    assert not any(c[-3] == "root@192.0.2.5" for c in fake.calls[1:])
+    assert any(c[-3] == "root@192.0.2.6" for c in fake.calls[1:])
 
 
 def test_main_refuses_a_bad_ports_spec_with_a_usage_error(monkeypatch, tmp_path, capsys):
@@ -190,11 +218,113 @@ def test_main_refuses_a_bad_ports_spec_with_a_usage_error(monkeypatch, tmp_path,
     assert e.value.code == 2 and "expected SWITCH:PORTS" in capsys.readouterr().err
 
 
+# -- a site's values are options, never defaults (issue 532) -------------------------------------------
+
+
+def test_a_run_without_the_site_options_stops_and_names_each_one(monkeypatch, capsys):
+    fake = FakeSSH()
+    monkeypatch.setattr(cvs.subprocess, "run", fake)
+    with pytest.raises(SystemExit) as e:
+        cvs.main([])
+    err = capsys.readouterr().err
+    assert e.value.code == 2 and fake.calls == []
+    for option in ("--jump (or $FPGAS_JUMP_HOST)", "--subnet", "--ports", "--exclude",
+                   "--known-hosts (or $FPGAS_NETBOOT_KNOWN_HOSTS)", "--host-key-alias"):  # fmt: skip
+        assert option in err
+
+
+def test_with_host_the_ports_are_not_needed_but_the_rest_are(monkeypatch, capsys):
+    monkeypatch.setattr(cvs.subprocess, "run", FakeSSH())
+    with pytest.raises(SystemExit):
+        cvs.main(["--host", "192.0.1.10", "--jump", ""])
+    err = capsys.readouterr().err.split("give ", 1)[1]
+    assert err.split(", ") == ["--subnet", "--known-hosts (or $FPGAS_NETBOOT_KNOWN_HOSTS)", "--host-key-alias\n"]
+
+
+def test_the_environment_variables_still_give_the_jump_host_and_known_hosts(monkeypatch, tmp_path):
+    fake = FakeSSH({"192.0.1.10": answer(netv2_report())})
+    monkeypatch.setattr(cvs.subprocess, "run", fake)
+    monkeypatch.setenv("FPGAS_JUMP_HOST", "user@jump.example")
+    monkeypatch.setenv("FPGAS_NETBOOT_KNOWN_HOSTS", str(tmp_path / "kh"))
+    assert cvs.main(["--subnet", SUBNET, "--host-key-alias", ALIAS, "--host", "192.0.1.10"]) == 0
+    assert fake.calls[0][-2:] == ["user@jump.example", "true"]
+    assert f"UserKnownHostsFile={tmp_path / 'kh'}" in fake.calls[1]
+
+
+@pytest.mark.parametrize("subnet", ["192", "192.0.2", "192.0.", "a.b", ""])
+def test_a_subnet_that_is_not_two_parts_is_refused(monkeypatch, tmp_path, capsys, subnet):
+    fake = FakeSSH()
+    with pytest.raises(SystemExit):
+        _main(monkeypatch, tmp_path, fake, "--ports", "1:1", "--subnet", subnet)
+    assert "expected the first two parts of an address" in capsys.readouterr().err and fake.calls == []
+
+
+def test_no_site_option_has_a_default_but_its_environment_variable():
+    defaults = {a.option_strings[0]: a.default for a in cvs.build_parser()._actions if a.option_strings}
+    assert {option for option, _, _ in cvs.SITE_OPTIONS} == {
+        "--jump",
+        "--subnet",
+        "--ports",
+        "--exclude",
+        "--known-hosts",
+        "--host-key-alias",
+    }
+    for option, _, _ in cvs.SITE_OPTIONS:
+        assert defaults[option] is None, option
+
+
+# Kinds of site value the script must not hold, in any string or comment: an IPv4 address, or the start of one
+# with a placeholder for the rest; an account@host; a home-directory path.
+SITE_LITERALS = [
+    re.compile(r"\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b"),
+    re.compile(r"\b\d{1,3}\.\d{1,3}\.(?:[a-zA-Z{<]|\d{1,3}\b)"),
+    re.compile(r"\b[a-z_][a-z0-9_.-]*@[a-z0-9][a-z0-9.-]*"),
+    re.compile(r"~/"),
+]
+# ...and, as a whole string, a port list or an address prefix.
+WHOLE_SITE_VALUES = [re.compile(r"\d+:\d+(?:[-,]\d+)*(?: \d+:\d+(?:[-,]\d+)*)*"), re.compile(r"\d{1,3}\.\d{1,3}")]
+
+
+def test_the_script_holds_no_site_value():
+    source = _MOD_PATH.read_text()
+    found = []
+    with open(_MOD_PATH, "rb") as f:
+        for tok in tokenize.tokenize(f.readline):
+            if tok.type in (tokenize.STRING, tokenize.COMMENT) or tok.type == getattr(tokenize, "FSTRING_MIDDLE", -1):
+                found += [(tok.start[0], m.group()) for rx in SITE_LITERALS for m in rx.finditer(tok.string)]
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.Constant) and isinstance(node.value, str):
+            found += [(node.lineno, node.value) for rx in WHOLE_SITE_VALUES if rx.fullmatch(node.value)]
+    assert found == []
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'DEFAULT_JUMP = "admin@192.0.2.3"',
+        'SUBNET = "172.16"',
+        'PORTS = "3:1-24 4:1-12"',
+        'EXCLUDE = "4:7"',
+        'KH = "~/.config/x/known_hosts"',
+        "# the Pi on switch s, port p = 172.16.s.p",
+        'HELP = "at 172.16.SWITCH.PORT"',
+        'JUMP = "admin@gateway.example"',
+        'ARGV = f"{user}@192.0.2.3"',
+    ],
+)
+def test_the_site_value_check_catches_each_kind(tmp_path, monkeypatch, line):
+    planted = tmp_path / "collect_verify_status.py"
+    planted.write_text(_MOD_PATH.read_text() + "\n" + line + "\n")
+    monkeypatch.setattr(sys.modules[__name__], "_MOD_PATH", planted)
+    with pytest.raises(AssertionError):
+        test_the_script_holds_no_site_value()
+
+
 # -- what a Pi says --------------------------------------------------------------------------------------------
 
 
 def test_a_report_gives_each_tests_result():
-    r = cvs.parse_remote("10.21.1.10", answer(netv2_report()))
+    r = parse_remote("192.0.1.10", answer(netv2_report()))
     assert r["host"] == "pi-sw1-p10"
     assert r["status"] == "fail"
     assert r["version"] == "0.0.post673"
@@ -204,38 +334,36 @@ def test_a_report_gives_each_tests_result():
 
 
 def test_a_pi_with_no_board_is_missing_with_the_reports_reason():
-    r = cvs.parse_remote("10.21.1.17", answer(missing_report()))
+    r = parse_remote("192.0.1.17", answer(missing_report()))
     assert r["status"] == "missing"
     assert r["boards"] == []
     assert "none of the installed boards" in r["reason"]
 
 
 def test_a_pcie_design_the_acorn_module_cannot_name_is_not_counted_as_an_acorn():
-    r = cvs.parse_remote("10.21.2.37", answer(acorn_report(kind="litex-other", result="fail")))
+    r = parse_remote("192.0.2.37", answer(acorn_report(kind="litex-other", result="fail")))
     assert r["boards"][0]["board"] == "pcie-other"
-    assert cvs.parse_remote("10.21.2.47", answer(acorn_report()))["boards"][0]["board"] == "acorn"
+    assert parse_remote("192.0.2.47", answer(acorn_report()))["boards"][0]["board"] == "acorn"
 
 
 def test_no_report_while_the_check_runs_is_verifying():
-    r = cvs.parse_remote("10.21.2.9", answer(unit={"LoadState": "loaded", "ActiveState": "activating"}))
+    r = parse_remote("192.0.2.9", answer(unit={"LoadState": "loaded", "ActiveState": "activating"}))
     assert r["status"] == "verifying"
 
 
 def test_no_unit_is_not_installed():
-    r = cvs.parse_remote("10.21.2.9", answer(unit={"LoadState": "not-found", "ActiveState": "inactive"}))
+    r = parse_remote("192.0.2.9", answer(unit={"LoadState": "not-found", "ActiveState": "inactive"}))
     assert r["status"] == "not installed"
 
 
 def test_no_report_says_the_journals_last_line():
-    r = cvs.parse_remote("10.21.2.9", answer(journal="Starting...\nfpgas-verify: error: no FPGA board is configured\n"))
+    r = parse_remote("192.0.2.9", answer(journal="Starting...\nfpgas-verify: error: no FPGA board is configured\n"))
     assert r["status"] == "no report"
     assert r["reason"] == "fpgas-verify: error: no FPGA board is configured"
 
 
 def test_an_old_report_while_a_new_check_runs_says_so():
-    r = cvs.parse_remote(
-        "10.21.1.10", answer(netv2_report(), unit={"LoadState": "loaded", "ActiveState": "activating"})
-    )
+    r = parse_remote("192.0.1.10", answer(netv2_report(), unit={"LoadState": "loaded", "ActiveState": "activating"}))
     assert r["status"] == "fail"
     assert "previous report" in r["note"]
 
@@ -243,8 +371,8 @@ def test_an_old_report_while_a_new_check_runs_says_so():
 def test_a_broken_report_or_answer_is_an_error_not_a_crash():
     raw = json.loads(answer())
     raw["report"] = "{not json"
-    assert cvs.parse_remote("10.21.1.10", json.dumps(raw))["error"] == "/run/fpgas-online/verify.json is not JSON"
-    assert "error" in cvs.parse_remote("10.21.1.10", "Traceback (most recent call last):")
+    assert parse_remote("192.0.1.10", json.dumps(raw))["error"] == "/run/fpgas-online/verify.json is not JSON"
+    assert "error" in parse_remote("192.0.1.10", "Traceback (most recent call last):")
 
 
 @pytest.mark.parametrize(
@@ -267,13 +395,13 @@ def test_model_short(model, short):
 
 def test_markdown_summarises_by_board_and_lists_every_pi():
     records = [
-        cvs.parse_remote("10.21.1.10", answer(netv2_report())),
-        cvs.parse_remote("10.21.1.12", answer(netv2_report(), hostname="pi-sw1-p12")),
-        cvs.parse_remote("10.21.1.17", answer(missing_report(), hostname="pi-sw1-p17")),
-        cvs.parse_remote("10.21.2.47", answer(acorn_report(), hostname="pi-sw2-p47", model="Raspberry Pi 5 Model B")),
-        {"address": "10.21.2.30", "error": "root@10.21.2.30: Permission denied (publickey)."},
+        parse_remote("192.0.1.10", answer(netv2_report())),
+        parse_remote("192.0.1.12", answer(netv2_report(), hostname="pi-sw1-p12")),
+        parse_remote("192.0.1.17", answer(missing_report(), hostname="pi-sw1-p17")),
+        parse_remote("192.0.2.47", answer(acorn_report(), hostname="pi-sw2-p47", model="Raspberry Pi 5 Model B")),
+        {"address": "192.0.2.30", "error": "root@192.0.2.30: Permission denied (publickey)."},
     ]
-    text = cvs.markdown(records, ["10.21.1.1", "10.21.1.2"], "2026-10-01T00:00:00Z")
+    text = cvs.markdown(records, ["192.0.1.1", "192.0.1.2"], "2026-10-01T00:00:00Z", SUBNET)
     lines = text.splitlines()
     assert lines[0].startswith("Collected 2026-10-01T00:00:00Z from 4 Pis")
     assert "| NeTV2 | 2 | fail 2 | uart 2/2, ddr 0/2, spiflash 2/2 |" in lines
@@ -283,7 +411,7 @@ def test_markdown_summarises_by_board_and_lists_every_pi():
     assert "| Pi 3B+ | NeTV2 | a7-35 | fail | uart=pass ddr=**fail** spiflash=pass |" in netv2_row
     assert "2026-09-30T17:42:32Z" in netv2_row
     assert any(line.startswith("| pi-sw1-p17 | Pi 3B+ | - | - | missing |") for line in lines)
-    assert "Could not be read: 10.21.2.30" in text
+    assert "Could not be read: 192.0.2.30" in text
     assert lines[-1] == "No Pi answered on 2 ports: sw1 p1-2."
 
 
@@ -295,5 +423,5 @@ def test_reasons_are_one_line_and_cannot_break_the_table():
 def test_a_board_with_no_tests_shows_a_dash():
     board = {"board": "acorn", "kind": "litex-other", "result": "fail", "reason": "not a design we built"}
     report = {"schema_version": 2, "result": "fail", "checked_at": "2026-09-30T18:06:51+00:00", "boards": [board]}
-    row = cvs.rows([cvs.parse_remote("10.21.2.37", answer(report))])[0]
+    row = cvs.rows([parse_remote("192.0.2.37", answer(report))])[0]
     assert row[2:7] == ["Unrecognised PCIe FPGA", "-", "fail", "-", "not a design we built"]
