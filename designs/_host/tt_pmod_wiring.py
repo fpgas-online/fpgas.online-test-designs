@@ -2551,8 +2551,8 @@ def parse_args(argv=None):
         "--cabling",
         choices=["auto", *sorted(CABLINGS)],
         default="auto",
-        help="expected cabling profile; auto (the default) checks against the same one, and with --controller rp2350 "
-        "holds the FPGA breakout's iCE40 in reset (asic, as the boot check gives it, never does)",
+        help="the cabling to check against: asic, the one every board has; auto (the default) checks against it too, "
+        "and with --controller rp2350 also holds the FPGA breakout's iCE40 in reset, which asic never does",
     )
     parser.add_argument(
         "--method",

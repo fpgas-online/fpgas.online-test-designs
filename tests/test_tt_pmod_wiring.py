@@ -893,11 +893,14 @@ def test_pin_id_rounds_decode_every_name(wires, cabling):
     assert model.contentions == []
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_pin_id_shares_the_reverse_walks_blind_spot_on_swapped_ribbons():
-    # A JA/JB swap gives the same label on the same lines (direct vs echoed),
-    # so pin-id alone passes; the reverse walk in the same run still fails it.
+    # A JA/JB swap of the mirror wiring (ui_in stays on JC) gives the same label on the same lines (direct vs
+    # echoed), so pin-id alone passes; the reverse walk in the same run still fails it. The rounds must have run:
+    # pin_id_ok is also True when none did.
     model = BoardModel(swapped_ja_jb_wires())
     result, _log = run_simulated(model, pin_id=True)
+    assert list(result["pin_id"]) == ["ui_in", "ui_in[0]", "uio"]
     assert result["pin_id_ok"] is True
     assert result["pass"] is False
 
@@ -919,8 +922,6 @@ def test_discover_mode_reports_without_verdict(capsys):
     assert "signals reached a Pi GPIO" in out
     assert "Wiring check" not in out
 
-
-# -- The boot check's line: WIRING: names the ribbon and the pin -----------------------------------------
 
 # -- The boot check's own argv, unchanged by #441 ---------------------------------------------------------
 
@@ -961,6 +962,8 @@ def test_the_boot_checks_verdict_is_unchanged_by_441(board, capsys):
     ttw.said(line)
     assert capsys.readouterr().out == f"WIRING: {BOOT_CHECK_RECORDED_AT_B564992[board][1]}\n"
 
+
+# -- The boot check's line: WIRING: names the ribbon and the pin -----------------------------------------
 
 ASIC = ["--cabling", "asic"]  # as the boot check runs it: the cabling the boards have
 WHERE = "ui_in on HAT JA, uio on HAT JB, uo_out on HAT JC"
