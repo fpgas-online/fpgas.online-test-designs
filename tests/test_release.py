@@ -348,6 +348,34 @@ def test_a_copy_on_this_release_that_is_not_this_file_whole_stops_and_nothing_is
     assert "x_0.0.post7_all.deb" in gh.releases["build-0.0.post7"]
 
 
+@pytest.mark.parametrize("theirs", [b"x", b"another build's bytes"], ids=["same bytes", "other bytes"])
+def test_a_refused_upload_whose_file_another_run_published_elsewhere_is_left_there(tmp_path, capsys, theirs):
+    """Refused with nothing stored here, while another run put the file on an older release: that copy stays, this
+    release gets none, and nothing is deleted. Their bytes may differ from ours (another build): still theirs."""
+
+    class Theirs(FakeGh):
+        def __call__(self, *args):
+            if args[:2] == ("release", "upload") and not self.made("upload"):
+                self.calls.append(args)
+                self.releases["build-0.0.post6"]["x_0.0.post5_all.deb"] = whole(theirs)  # the other run, meanwhile
+                raise rel.ReleaseError("gh upload: HTTP 503: nothing stored")
+            return super().__call__(*args)
+
+    gh = Theirs({"build-0.0.post6": set()})
+    assert rel.publish([_deb(tmp_path, "x_0.0.post5_all.deb")], "0.0.post7", COMMIT, gh=gh) == []
+    assert len(gh.made("upload")) == 1
+    assert not gh.made("delete-asset")
+    assert gh.names() == {"build-0.0.post6": {"x_0.0.post5_all.deb"}, "build-0.0.post7": set()}
+    assert gh.releases["build-0.0.post6"]["x_0.0.post5_all.deb"] == whole(theirs)
+    assert "published meanwhile by another run: x_0.0.post5_all.deb" in capsys.readouterr().out
+
+
+def test_a_refused_write_whose_look_after_also_fails_names_both(tmp_path):
+    gh = FakeGh(fail={"create": ["refuse"], "list": ["works", "works", "refuse"]})
+    with pytest.raises(rel.ReleaseError, match=r"^creating build-0\.0\.post7 was refused \(.*503.*\), and the look"):
+        rel.publish([_deb(tmp_path, "x_0.0.post7_all.deb")], "0.0.post7", COMMIT, gh=gh)
+
+
 def _older_release_race(fail):
     """This run's copy lands on build-0.0.post7 while another run puts the same file on the older build-0.0.post6:
     this run must delete its own copy."""

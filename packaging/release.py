@@ -19,8 +19,9 @@ repository and pulls each `<package>_<version>_<arch>.deb` it does not have yet.
     uploaded is deleted. Both runs apply the same rule, so the copy on the oldest release is the one kept.
   * A refused GitHub request does not stop the publish (#546, #549). Every read goes through
     scripts/gh_api_retry.sh. Each write is repeatable: it is tried again only after a fresh listing shows that
-    its effect is not there (a refused write may still have happened), up to GH_API_ATTEMPTS times. An asset
-    already on this release must be whole and this build's file; anything else stops the job.
+    its effect is not there (a refused write may still have happened), up to GH_API_ATTEMPTS times. After a
+    refused upload, a copy found on this release must be whole and this build's file; anything else stops
+    the job, and nothing is deleted.
   * An asset is named as GitHub will store it: every character but letters, digits and `. _ + -` becomes a
     dot (`~` in a version does), so the names compared here are the names GitHub lists.
 
@@ -52,6 +53,10 @@ class ReleaseError(Exception):
     pass
 
 
+class NotThisFile(ReleaseError):
+    """A copy on this release that is not whole or holds other bytes: a stop for a person, not a refusal."""
+
+
 def gh(*args):
     """One `gh` call. A read (`gh api`) goes through scripts/gh_api_retry.sh, which tries a refused call again and
     then fails loudly (#546, #549); its messages are passed on, so the job's log shows any retry. A write runs once:
@@ -61,7 +66,9 @@ def gh(*args):
     if read and run.stderr:
         sys.stderr.write(run.stderr)
     if run.returncode:
-        raise ReleaseError(f"gh {' '.join(args[:3])}: {run.stderr.strip()}")
+        lines = run.stderr.strip().splitlines()
+        said = lines[-1] if read and lines else run.stderr.strip()  # a read's messages are in the log already
+        raise ReleaseError(f"gh {' '.join(args[:3])}: {said}")
     return run.stdout
 
 
@@ -89,7 +96,12 @@ def _repeat(what, act, settled, sleep=time.sleep):
             return True, None
         except ReleaseError as e:
             last = e
-        found = settled()
+        try:
+            found = settled()
+        except NotThisFile:
+            raise
+        except ReleaseError as e:
+            raise ReleaseError(f"{what} was refused ({last}), and the look after it failed: {e}") from e
         if found:
             return False, found
         if n < attempts:
@@ -216,7 +228,7 @@ def _where(name, tag, path, gh):
     want = {"state": "uploaded", "size": path.stat().st_size, "digest": _sha256(path)}
     got = {k: here.get(k) for k in want}
     if got != want:
-        raise ReleaseError(
+        raise NotThisFile(
             f"release {tag} carries an asset {name} that is not this build's file: expected "
             f"state {want['state']}, {want['size']} bytes, {want['digest']}; found state {got['state']}, "
             f"{got['size']} bytes, {got['digest']}. Nothing was deleted or replaced. Look at {name} on the release "
