@@ -12,7 +12,9 @@ list until it is built with `allow_write=True`, and `write` refuses the golden
 slot (0x0) without `--i-know-this-writes-golden`. An image is checked against
 the slot before anything is erased: the golden slot wants the flavour that
 chain-loads 0x400000, the operational slot the one with the watchdog, and both
-want the IDCODE of the part that is actually there.
+want the IDCODE of the part that is actually there. The image must also be
+whole, its packets running from the sync word to a DESYNC command
+(check_image_whole), so a file cut short is refused before anything is erased.
 
 Measured on pi-sw2-p48 (Pi 5, PCIe BAR0, 2026-09-21): 32 MiB read in 58 s.
 
@@ -96,6 +98,11 @@ SFDP_HEADER_BYTES = 8
 SYNC = bytes.fromhex("aa995566")
 REG_CMD, REG_IDCODE, REG_WBSTAR, REG_TIMER, REG_FDRI = 0x04, 0x0C, 0x10, 0x11, 0x02
 CMD_IPROG = 0xF
+# The last command of every image in the pinned release (packaging/acorn-pcie/release.toml): each of its 18 .bin
+# files writes CMD 0x0D once, as its last packet, and only NOPs follow it to the file's end. The FPGA has read all of
+# an image once it has read that command.
+CMD_DESYNC = 0xD
+NOP = 0x20000000  # a type-1 packet with no operation and no words
 IDCODE_MASK = 0x0FFFFFFF  # the top nibble is the silicon revision
 HEADER_WORDS = 64
 
@@ -174,6 +181,68 @@ def check_image_for_slot(addr, data, idcode, allow_golden=False):
         if not allow_golden:
             raise FlashError("writing the golden slot needs --i-know-this-writes-golden")
     return info
+
+
+def check_image_whole(data):
+    """Refuse an image that does not run whole from its sync word to its DESYNC command (issue 408).
+
+    check_image_for_slot reads only the configuration writes before the first frame data, so an image cut short
+    after them passes it, is written, reads back the same, and the FPGA cannot load it. This walks every packet
+    after the sync word:
+
+    * a type-1 packet (bits 31-29 are 001) has its register in bits 26-13 and its word count in bits 10-0, as
+      image_info reads it; a type-2 packet (bits 31-29 are 010) has its word count in bits 26-0, for the register of
+      the type-1 packet before it. Any other word is not a packet;
+    * every packet's words must be in the file;
+    * frame data must be written (FDRI) before the first CMD write of DESYNC (0x0D);
+    * no packet reads a register (an image to load has none, and a read's count is not of words in the file);
+    * after DESYNC, the file may hold only NOPs, then erased flash (0xFF bytes, as in a slot read back from a card
+      whose flash is erased after the image).
+
+    Not checked: the CRC values, or whether the frames are the right ones. A file with the right shape but wrong
+    content still loads as it did before this check, or fails in the FPGA's own CRC check."""
+    start = data.find(SYNC, 0, 4096)
+    if start < 0:
+        raise FlashError("no bitstream sync word in the first 4 KiB: this is not a 7-series .bin")
+    pos, reg, frames = start + 4, None, False
+    while True:
+        if pos + 4 > len(data):
+            raise FlashError(f"the image ends at {len(data):#x} before any DESYNC command: it was cut short")
+        word = int.from_bytes(data[pos : pos + 4], "big")
+        kind, op = word >> 29, (word >> 27) & 3
+        if kind == 1:
+            reg, count = (word >> 13) & 0x3FFF, word & 0x7FF
+        elif kind == 2 and reg is not None:
+            count = word & 0x7FFFFFF
+        else:
+            raise FlashError(f"word {word:#010x} at {pos:#x} is not a configuration packet: the image is damaged")
+        if op == 1:  # a read's count is of words the FPGA sends back, not words here: no image to load has one
+            raise FlashError(f"the packet at {pos:#x} reads a register: this is not an image to load")
+        end = pos + 4 + 4 * count
+        if end > len(data):
+            raise FlashError(
+                f"the image breaks off at {len(data):#x}: the packet at {pos:#x} needs {count} words, to {end:#x}"
+            )
+        if op == 2 and reg == REG_FDRI and count:
+            frames = True
+        desync = kind == 1 and op == 2 and reg == REG_CMD and count == 1
+        if desync and int.from_bytes(data[pos + 4 : end], "big") == CMD_DESYNC:
+            if not frames:
+                raise FlashError(f"the image writes no frame data (FDRI) before its DESYNC command at {pos:#x}")
+            pos = end
+            break
+        pos = end
+    while pos + 4 <= len(data) and int.from_bytes(data[pos : pos + 4], "big") == NOP:
+        pos += 4
+    rest = data[pos:]
+    bad = len(rest) - len(rest.lstrip(b"\xff"))  # the first byte that is not erased flash
+    if bad < len(rest):
+        at = pos + bad
+        if bad == 0 and len(rest) < 4:
+            raise FlashError(f"the image ends in a part word ({rest.hex()}) at {at:#x}, after its DESYNC command")
+        raise FlashError(
+            f"after its DESYNC command the image holds {data[at : at + 4].hex()} at {at:#x}, not NOPs or erased flash"
+        )
 
 
 class Flash:
@@ -307,6 +376,7 @@ class Flash:
         if WREN not in self.allowed:
             raise FlashError("this Flash is read-only: build it with allow_write=True")
         check_image_for_slot(addr, data, idcode, allow_golden)
+        check_image_whole(data)
         self._erase(addr, len(data))
         pos = 0
         while pos < len(data):
