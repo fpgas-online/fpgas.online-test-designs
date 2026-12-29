@@ -186,41 +186,27 @@ def _check_line(line, workflow, job_id, problems):
     program (`uv run --with x python a.py`); options are passed over, with the next word too where the option takes
     a value for that program (_value_options). Every .py or .sh named anywhere must be ours, and python or uv run
     may run no module (-m, --module); a -m given to another program (`gcc -march`, `git commit -m`) is no module.
-    A command's program (its first word after any NAME=value and any reserved word: if, then, do, !, time, {, a
-    case pattern's ")") may not hold a variable or a matrix value: what it runs cannot be read. The words of an array
-    assignment, `stages=("$@")`, and of (( … )) arithmetic are data, not a command; a ;&| inside [[ … ]] does not
-    end the test.
+    A command begins at the start of the line, after any ;&|, and after any (, ) or backtick; nothing earlier on the
+    line carries past one of these. Its program (its first word after any NAME=value and any reserved word: if,
+    then, do, !, time, {) may not be a variable or a matrix value, or a path with a segment that is one: what it
+    runs cannot be read. The words of an array assignment, `stages=("$@")`, are data. This fails closed on some
+    lines that run no variable: `[[ -n $X && $Y ]]`, `(( $n > 3 ))`, `echo $(date) $X`: write them otherwise, or
+    list them in NOT_BUILD_LINES.
     Each miss is a problem that names the line."""
     named, state, skip = set(), None, False
-    start, array, arith, test, backtick, depth, previous = True, False, False, False, False, 0, ""
+    start, array, previous = True, False, ""
 
     def miss(what):
         problems.append(f"{workflow}: job {job_id} {what}: {line.strip()}")
 
     for part in [*(p for p in re.split(r"(\s+|[;&|]+|[()`]+)", line) if p and not p.isspace()), ";"]:
-        if re.fullmatch(r"[()`]+", part):  # a subshell or backticks: the words inside them count
-            if "((" in part and not array:  # (( … )) or $(( … )): arithmetic, no command
-                arith, start = True, False
-            elif "))" in part and arith:
-                arith = False
-            else:
-                for ch in part:
-                    if ch == "`":  # an opening backtick begins a command, a closing one ends it
-                        backtick = start = not backtick
-                    elif ch == "(" and re.fullmatch(r"[A-Za-z_]\w*\+?=", previous):
-                        array = True  # NAME=( … ): an array's values
-                    elif ch == "(":  # a subshell, $( … ) or a function's (): a command begins
-                        depth, start = depth + 1, True
-                    elif array:
-                        array = False
-                    elif depth:
-                        depth, start = depth - 1, False
-                    else:  # a case pattern's ): its command follows
-                        start = True
+        if re.fullmatch(r"[()`]+", part):  # a subshell, $( ), backticks, a case pattern's ): the words count
+            if part == "(" and re.fullmatch(r"[A-Za-z_]\w*\+?=", previous):
+                array = True  # NAME=( … ): an array's values, until its ) or the end of the command
+            else:  # no state is kept across these: a command may begin after any of them
+                array, start = False, True
             continue
-        if re.fullmatch(r"[;&|]+", part):
-            if test:  # && or || inside [[ … ]]: still the one test
-                continue
+        if re.fullmatch(r"[;&|]+", part):  # every ;&| ends the command: nothing earlier carries past it
             if state not in (None, "uv", "uv tool"):
                 miss(f"runs {state} with no file of ours{_UNLISTED}")
             state, skip, start, array = None, False, True, False
@@ -229,16 +215,15 @@ def _check_line(line, workflow, job_id, problems):
         if not word:  # a lone quote, left by the split
             continue
         previous = word
-        test = (test or word == "[[") and word != "]]"
         if word == "{":  # a group or a function's body: a command begins, whatever came before
             start = True
-        elif start and not array and not arith and (re.match(r"[A-Za-z_]\w*\+?=", word) or word in _KEYWORDS):
+        elif start and not array and (re.match(r"[A-Za-z_]\w*\+?=", word) or word in _KEYWORDS):
             pass  # an assignment, or a reserved word before the command: the program is still to come
-        elif start and not array and not arith:
+        elif start and not array:
             start = False
-            # a variable, or one under ~/ or /: a $ later in the word may be inside a quoted pattern, which this
-            # reading cuts at its | (grep -E "a${gap}b|c")
-            if re.match(r"~?/?\$", word) and not _FILE.findall(word):
+            # a variable, or a path with a segment that is one (~/$S, bin/$S): a $ inside a segment may be in a
+            # quoted pattern, which this reading cuts at its | (grep -E "a${gap}b|c")
+            if re.match(r"(?:[\w.~-]*/)*\$", word) and not _FILE.findall(word):
                 miss(
                     f"runs {word}, a variable, as the program: write the program out; if the line builds"
                     " nothing, list its exact text in NOT_BUILD_LINES with its reason"
@@ -604,7 +589,7 @@ def test_no_quote_or_comment_hides_a_build(line):
         ("uv run ${{ matrix.script }}", "runs uv run with no file of ours"),
         ('bash "$BUILD"', "runs bash with no file of ours"),
         ('sh -c "$CMD"', "runs sh with no file of ours"),
-        ("./$SCRIPT --build", "runs ./$SCRIPT with no file of ours"),
+        ("./$SCRIPT --build", "runs ./$SCRIPT"),
         ('uv run python designs/spram/gateware/spram_soc_tt.py && uv run "$S"', "runs uv run with no file of ours"),
         ("cd designs/pcie-enumeration && bash ./build_in_container.sh acorn cle-101 build", "no file of ours"),
         ("bash designs/pcie-enumeration/build_in_containr.sh", "no file of ours"),
@@ -641,6 +626,17 @@ def test_no_quote_or_comment_hides_a_build(line):
         ('case x in x) "$S" ;; esac', "runs $S, a variable"),
         ('build() { "$PY" x; }', "runs $PY, a variable"),
         ("~/$S --build", "runs ~/$S, a variable"),
+        ("bin/$S --build", "runs bin/$S, a variable"),
+        ("../$S --build", "runs ../$S, a variable"),
+        ('echo [[ ; uv run "$S"', "runs uv run with no file of ours"),
+        ("echo [[ ; cat f | python3", "runs python3 with no file of ours"),
+        ('echo "((" ; "$S"', "runs $S, a variable"),
+        ('echo "a`b" ; out=`"$S"`', "runs $S, a variable"),
+        ('case x in (a) "$S" ;; esac', "runs $S, a variable"),
+        ('echo $((a+(b))); case x in y) "$S" ;; esac', "runs $S, a variable"),
+        ('[[ -n "$X" && $Y == 1 ]]', "runs $Y, a variable"),
+        ("(( $n > 3 ))", "runs $n, a variable"),
+        ('x=(a ; "$S"', "runs $S, a variable"),
         ("python3.13t -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.12-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.13td -m designs.uart.gateware.uart_soc_tt", "runs a module"),
@@ -682,9 +678,7 @@ def test_a_dash_m_that_runs_no_module_is_no_problem(line):
         '"$GITHUB_WORKSPACE/scripts/uv_sync_retry.sh" && uv run python designs/uart/gateware/uart_soc_tt.py',
         'echo "$PY" && uv run python designs/uart/gateware/uart_soc_tt.py',
         "for s in a b; do uv run python designs/uart/gateware/uart_soc_tt.py; done",
-        '[[ -n "$X" && $Y == 1 ]] && uv run python designs/uart/gateware/uart_soc_tt.py',
-        "n=$(( $n + 1 )) && (( $n > 3 )) && uv run python designs/uart/gateware/uart_soc_tt.py",
-        'echo "built `date` $VERSION" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        "n=$((n + 1)) && grep -E 'a${gap}b|c' f && uv run python designs/uart/gateware/uart_soc_tt.py",
         '[ ! "$X" ] && uv run python designs/uart/gateware/uart_soc_tt.py',
         'case "$X" in a|b) uv run python designs/uart/gateware/uart_soc_tt.py ;; esac',
     ],
