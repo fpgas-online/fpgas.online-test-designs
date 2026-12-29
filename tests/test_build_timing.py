@@ -111,7 +111,9 @@ NOT_BUILD_LINES = {
 
 
 _FILE = re.compile(r"[\w./${}+-]+\.(?:py|sh)\b")  # a .py or .sh named in a word
-_RUNNER = re.compile(r"(?:[^=\s]*/)?(?:python[\d.]*|pypy[\d.]*|bash|sh|uvx)")  # runs the file it is given
+# Runs the file it is given. A Python by any versioned name: python3.12, python3.13t, python3.12-dbg, pypy3.
+_PY_NAME = r"(?:python|pypy)(?:\d[\d.]*)?(?:t|d|m|-dbg)?"  # not pythondata-software-picolibc, a package
+_RUNNER = re.compile(rf"(?:[^=\s]*/)?(?:{_PY_NAME}|bash|sh|uvx)")
 # Options that take the next word as their value, by the program that owns them (#520): uv's (before `run` and
 # after it, and uvx's), and python's -W and -X. bash takes no value for -p, so `bash -p "$S"` runs $S.
 _UV_VALUE_OPTIONS = {
@@ -132,7 +134,7 @@ _UV_VALUE_OPTIONS = {
     "--config-file",
 }
 _PYTHON_VALUE_OPTIONS = {"-W", "-X"}
-_PYTHON = re.compile(r"(?:[^=\s]*/)?(?:python[\d.]*|pypy[\d.]*)")  # a Python runner
+_PYTHON = re.compile(rf"(?:[^=\s]*/)?{_PY_NAME}")  # a Python runner, as in _RUNNER
 _UNLISTED = "; if the line builds nothing, list its exact text in NOT_BUILD_LINES with its reason"
 
 
@@ -233,7 +235,8 @@ def _check_line(line, workflow, job_id, problems):
 
 @functools.cache
 def _load(text):
-    """A workflow's text, parsed once per run: the mutations change one workflow and read the others again."""
+    """A workflow's text, parsed once per run: the mutations change one workflow and read the others again. The
+    dict is shared by every caller: read it, never change it."""
     return yaml.safe_load(text)
 
 
@@ -576,6 +579,9 @@ def test_no_quote_or_comment_hides_a_build(line):
         ("uv run --with x -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3 -mpytest tests/test_spram.py", "runs a module"),
         ("/usr/bin/python3 --module=pytest", "runs a module"),
+        ("python3.13t -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("python3.12-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ('python3.13t "$S"', "runs python3.13t with no file of ours"),
         ('uv run "$S"', "list its exact text in NOT_BUILD_LINES"),
     ],
 )
@@ -662,7 +668,7 @@ def test_a_shell_script_of_ours_is_followed_through_github_workspace_and_inside_
 
 # Mutations of the Build workflows, each with what the test must make of it: "caught" (a problem), "checked" (the
 # design is still named, and so checked strict) or "unseen" (neither: one of the module docstring's NOT-seen forms,
-# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L1-L5, Y1-Y4).
+# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L1-L7, Y1-Y5).
 _U = "uv run python designs/uart/gateware/uart_soc_tt.py"
 _B = 'GIT_CEILING_DIRECTORIES="$PWD" ' + _U
 _UART, _PCIE, _TTD = "build-uart-test.yml", "pcie-enumeration-build.yml", "tt-display-build.yml"
@@ -788,6 +794,9 @@ MUTATIONS = [
     ("L3 source $S", _UART, _U, 'source "$S"', "unseen"),
     ("L4 a bare $S", _UART, _U, '"$S"', "unseen"),
     ("L5 make", _UART, _U, "make build", "unseen"),
+    ("L6 $PY -m", _UART, _U, '"$PY" -m designs.uart.gateware.uart_soc_tt', "unseen"),
+    ("L7 $PYTHON -m", _UART, _U, "$PYTHON -m designs.uart.gateware.uart_soc_tt", "unseen"),
+    ("Y5 python3.13t -m", _UART, _U, "python3.13t -m designs.uart.gateware.uart_soc_tt", "caught"),
 ]
 _TARGET = {
     _UART: "designs/uart/gateware/uart_soc_tt.py",
