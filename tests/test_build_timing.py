@@ -112,7 +112,7 @@ NOT_BUILD_LINES = {
 
 _FILE = re.compile(r"[\w./${}+-]+\.(?:py|sh)\b")  # a .py or .sh named in a word
 # Runs the file it is given. A Python by any versioned name: python3.12, python3.13t, python3.12-dbg, pypy3.
-_PY_NAME = r"(?:python|pypy)(?:\d[\d.]*)?(?:t|d|m|-dbg)?"  # not pythondata-software-picolibc, a package
+_PY_NAME = r"(?:python|pypy)(?:\d[\d.]*)?(?:t|d|m|td)?(?:-dbg)?"  # not pythondata-software-picolibc, a package
 _RUNNER = re.compile(rf"(?:[^=\s]*/)?(?:{_PY_NAME}|bash|sh|uvx)")
 # Options that take the next word as their value, by the program that owns them (#520): uv's (before `run` and
 # after it, and uvx's), and python's -W and -X. bash takes no value for -p, so `bash -p "$S"` runs $S.
@@ -581,6 +581,8 @@ def test_no_quote_or_comment_hides_a_build(line):
         ("/usr/bin/python3 --module=pytest", "runs a module"),
         ("python3.13t -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.12-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("python3.13td -m designs.uart.gateware.uart_soc_tt", "runs a module"),
+        ("python3.13t-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ('python3.13t "$S"', "runs python3.13t with no file of ours"),
         ('uv run "$S"', "list its exact text in NOT_BUILD_LINES"),
     ],
