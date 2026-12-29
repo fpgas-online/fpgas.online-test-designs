@@ -17,6 +17,11 @@ repository and pulls each `<package>_<version>_<arch>.deb` it does not have yet.
   * Two runs of different commits are not serialised, so each checks again just before each upload, and
     after it: if an older release also has the file (the other run uploaded it meanwhile), the copy just
     uploaded is deleted. Both runs apply the same rule, so the copy on the oldest release is the one kept.
+  * A refused GitHub request does not stop the publish (#546, #549). Every read goes through
+    scripts/gh_api_retry.sh. Each write is repeatable: it is tried again only after a fresh listing shows that
+    its effect is not there (a refused write may still have happened), up to GH_API_ATTEMPTS times. After a
+    refused upload, a copy found on this release must be whole and this build's file; anything else stops
+    the job, and nothing is deleted.
   * An asset is named as GitHub will store it: every character but letters, digits and `. _ + -` becomes a
     dot (`~` in a version does), so the names compared here are the names GitHub lists.
 
@@ -24,14 +29,19 @@ repository and pulls each `<package>_<version>_<arch>.deb` it does not have yet.
 """
 
 import argparse
+import hashlib
+import json
+import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+RETRY = REPO / "scripts" / "gh_api_retry.sh"
 NOTES = (
     "The Debian packages build {version} of this repository published, built from {commit}. A package this "
     "build did not change is on the release that first carried its version. "
@@ -43,11 +53,61 @@ class ReleaseError(Exception):
     pass
 
 
+class NotThisFile(ReleaseError):
+    """A copy on this release that is not whole or holds other bytes: a stop for a person, not a refusal."""
+
+
 def gh(*args):
-    run = subprocess.run(["gh", *args], capture_output=True, text=True)
+    """One `gh` call. A read (`gh api`) goes through scripts/gh_api_retry.sh, which tries a refused call again and
+    then fails loudly (#546, #549); its messages are passed on, so the job's log shows any retry. A write runs once:
+    its caller makes it repeatable (see _repeat)."""
+    read = args[0] == "api"
+    run = subprocess.run(["bash", str(RETRY), *args[1:]] if read else ["gh", *args], capture_output=True, text=True)
+    if read and run.stderr:
+        sys.stderr.write(run.stderr)
     if run.returncode:
-        raise ReleaseError(f"gh {' '.join(args[:3])}: {run.stderr.strip()}")
+        lines = run.stderr.strip().splitlines()
+        said = lines[-1] if read and lines else run.stderr.strip()  # a read's messages are in the log already
+        raise ReleaseError(f"gh {' '.join(args[:3])}: {said}")
     return run.stdout
+
+
+def _settings():
+    """GH_API_ATTEMPTS and GH_API_PAUSE, read and refused as scripts/gh_api_retry.sh reads and refuses them."""
+    attempts, pause = os.environ.get("GH_API_ATTEMPTS", "4"), os.environ.get("GH_API_PAUSE", "15")
+    if not re.fullmatch(r"[1-9][0-9]*", attempts):
+        raise ReleaseError(f"GH_API_ATTEMPTS must be a whole number above 0 with no leading 0, not {attempts!r}")
+    if not re.fullmatch(r"0|[1-9][0-9]*", pause):
+        raise ReleaseError(f"GH_API_PAUSE must be a whole number of seconds with no leading 0, not {pause!r}")
+    return int(attempts), int(pause)
+
+
+def _repeat(what, act, settled, sleep=time.sleep):
+    """Run a write so that it can be repeated: `act()`, and after a refusal `settled()`, which looks again from a fresh
+    listing, since a refused write may still have happened. Up to GH_API_ATTEMPTS attempts, GH_API_PAUSE s apart.
+
+    Returns (True, None) when `act` succeeded, or (False, what settled() found) when it refused but its effect is
+    there. Raises after the last attempt. A write is never repeated blindly: each of these fails on its own earlier
+    success (a second create of one tag, an upload of an asset already there, a delete of one already gone)."""
+    attempts, pause = _settings()
+    for n in range(1, attempts + 1):
+        try:
+            act()
+            return True, None
+        except ReleaseError as e:
+            last = e
+        try:
+            found = settled()
+        except NotThisFile:
+            raise
+        except ReleaseError as e:
+            raise ReleaseError(f"{what} was refused ({last}), and the look after it failed: {e}") from e
+        if found:
+            return False, found
+        if n < attempts:
+            print(f"{what}: attempt {n} of {attempts} failed ({last}); trying again in {pause} s", file=sys.stderr)
+            sleep(pause)
+    raise ReleaseError(f"{what} failed on all {attempts} attempts, {pause} s apart; the last error: {last}")
 
 
 def repo_version(repo=REPO):
@@ -91,44 +151,93 @@ def named(debs):
 # Every listing reads every release, and each push to main adds one: the largest page keeps a listing to the
 # fewest requests against GITHUB_TOKEN's hourly limit.
 RELEASES = "repos/{owner}/{repo}/releases?per_page=100"
+# One line of JSON a release. Each asset's state, size and digest say whether a copy on a release is whole and is
+# this build's file.
+LISTING = ".[] | {tag: .tag_name, created: .created_at, assets: [.assets[] | {name, state, size, digest}]}"
+
+
+def releases(gh=gh):
+    """Every release of this repository, oldest first: {tag, created, assets: [{name, state, size, digest}]}."""
+    out = gh("api", RELEASES, "--paginate", "--jq", LISTING)
+    return sorted(
+        (json.loads(line) for line in out.splitlines() if line.strip()), key=lambda r: (r["created"], r["tag"])
+    )
 
 
 def published(gh=gh):
     """The name of every asset on every release of this repository."""
-    return set(gh("api", RELEASES, "--paginate", "--jq", ".[].assets[].name").split())
+    return {a["name"] for r in releases(gh) for a in r["assets"]}
 
 
 def carriers(name, gh=gh):
-    """The tags of the releases carrying `name`, oldest first. `name` is a stored name: no quotes in it."""
-    out = gh("api", RELEASES, "--paginate", "--jq",
-             f'.[] | select(any(.assets[]; .name == "{name}")) | "\\(.created_at) \\(.tag_name)"')  # fmt: skip
-    return [tag for _, tag in sorted(tuple(line.split()) for line in out.splitlines() if line.strip())]
+    """The tags of the releases carrying `name`, oldest first."""
+    return [r["tag"] for r in releases(gh) if any(a["name"] == name for a in r["assets"])]
 
 
 def _exists(tag, gh):
-    try:
-        gh("release", "view", tag, "--json", "tagName")
-    except ReleaseError as e:
-        if "not found" not in str(e):
-            raise
-        return False
-    return True
+    """From the listing, not from a message: the tool on a runner may word a missing release otherwise."""
+    return any(r["tag"] == tag for r in releases(gh))
 
 
-def ensure_release(tag, version, commit, gh=gh):
+def ensure_release(tag, version, commit, gh=gh, sleep=time.sleep):
     if _exists(tag, gh):
         return
-    try:
-        gh("release", "create", tag, "--prerelease", "--target", commit, "--title", f"Build {version}",
-           "--notes", NOTES.format(version=version, commit=commit))  # fmt: skip
+    made, _ = _repeat(
+        f"creating {tag}",
+        lambda: gh(
+            "release",
+            "create",
+            tag,
+            "--prerelease",
+            "--target",
+            commit,
+            "--title",
+            f"Build {version}",
+            "--notes",
+            NOTES.format(version=version, commit=commit),
+        ),
+        lambda: _exists(tag, gh),
+        sleep,
+    )
+    if made:
         print(f"created {tag} at {commit}")
-    except ReleaseError:
-        if not _exists(tag, gh):  # not another workflow of this build creating it first
-            raise
-        print(f"{tag} was created meanwhile by another workflow")
+    else:  # another workflow of this build made it first, or GitHub made it and the answer was lost
+        print(f"{tag} exists: made meanwhile (by another workflow of this build, or by a refused attempt)")
 
 
-def publish(debs, version, commit, gh=gh):
+def _sha256(path):
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            h.update(block)
+    return "sha256:" + h.hexdigest()
+
+
+def _where(name, tag, path, gh):
+    """After a refused upload: "here" if this release carries `name` whole with this file's bytes, "elsewhere" if only
+    another release carries it, None if no release does.
+
+    A copy on this release that is not whole or holds other bytes stops the job, and nothing is deleted or replaced:
+    a published file is never replaced. Another run cannot have put it there: the main runs of each publishing
+    workflow are serialised (their concurrency groups), and the two workflows publish different packages. So it is a
+    broken upload, and a person decides."""
+    listing = releases(gh)
+    here = next((a for r in listing if r["tag"] == tag for a in r["assets"] if a["name"] == name), None)
+    if here is None:
+        return "elsewhere" if any(a["name"] == name for r in listing for a in r["assets"]) else None
+    want = {"state": "uploaded", "size": path.stat().st_size, "digest": _sha256(path)}
+    got = {k: here.get(k) for k in want}
+    if got != want:
+        raise NotThisFile(
+            f"release {tag} carries an asset {name} that is not this build's file: expected "
+            f"state {want['state']}, {want['size']} bytes, {want['digest']}; found state {got['state']}, "
+            f"{got['size']} bytes, {got['digest']}. Nothing was deleted or replaced. Look at {name} on the release "
+            f"{tag}: if it is a broken or partial upload, delete that asset by hand and run this job again."
+        )
+    return "here"
+
+
+def publish(debs, version, commit, gh=gh, sleep=time.sleep):
     """Upload what no release has yet to `build-<version>`. Returns the names this build's release keeps."""
     tag = f"build-{version}"
     files = named(debs)
@@ -139,7 +248,7 @@ def publish(debs, version, commit, gh=gh):
     if not new:
         print(f"nothing new for {tag}")
         return []
-    ensure_release(tag, version, commit, gh)
+    ensure_release(tag, version, commit, gh, sleep)
     kept = []
     with tempfile.TemporaryDirectory() as tmp:
         for name, path in sorted(new.items()):
@@ -148,20 +257,30 @@ def publish(debs, version, commit, gh=gh):
                 continue
             upload = pathlib.Path(tmp) / name  # under the stored name, so GitHub renames nothing
             shutil.copyfile(path, upload)
-            try:
-                gh("release", "upload", tag, str(upload))
-                print(f"uploaded {name} to {tag}")
-            except ReleaseError:
-                if name not in published(gh):
-                    raise
-                print(f"uploaded meanwhile by another run: {name}")
+            # Never --clobber: a published file is never replaced.
+            uploaded, found = _repeat(
+                f"uploading {name} to {tag}",
+                lambda upload=upload: gh("release", "upload", tag, str(upload)),
+                lambda name=name, upload=upload: _where(name, tag, upload, gh),
+                sleep,
+            )
+            if found == "elsewhere":
+                print(f"published meanwhile by another run: {name}")
                 continue
+            print(
+                f"uploaded {name} to {tag}" if uploaded else f"{name} is on {tag}, whole: the refused upload stored it"
+            )
             on = carriers(name, gh)
             if not on:
                 raise ReleaseError(f"{name} was uploaded to {tag}, but no release lists it")
             oldest = on[0]
             if oldest != tag:  # another run put it on an older release in the meantime: keep that one
-                gh("release", "delete-asset", tag, name, "--yes")
+                _repeat(
+                    f"deleting {name} from {tag}",
+                    lambda name=name: gh("release", "delete-asset", tag, name, "--yes"),
+                    lambda name=name: tag not in carriers(name, gh),
+                    sleep,
+                )
                 print(f"{name} is also on {oldest}: deleted the copy on {tag}")
                 continue
             kept.append(name)

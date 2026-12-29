@@ -9,6 +9,7 @@
 
 import importlib.util
 import io
+import os
 import pathlib
 import re
 import subprocess
@@ -417,3 +418,83 @@ def test_only_the_configuration_data_is_compared(tmp_path):
     c.write_bytes(b"header built at 10:00" + sync + b"framez")
     assert check.same_configuration_data(a, b)
     assert not check.same_configuration_data(a, c)
+
+
+# check_documented_build.py: a refused request does not stop it (#549)
+
+FAKE_GH_BIN = """#!/usr/bin/env bash
+echo "$*" >> "$FAKE_GH_CALLS"
+n=$(wc -l < "$FAKE_GH_CALLS")
+if [ "$n" -le "$FAKE_GH_FAILS" ]; then echo "HALF"; echo "gh: HTTP 503" >&2; exit 1; fi
+echo '{"artifacts": []}'
+"""
+
+
+def _gh_on_path(tmp_path, monkeypatch, fails):
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "gh").write_text(FAKE_GH_BIN)
+    (tmp_path / "bin" / "gh").chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path / 'bin'}:{os.environ['PATH']}")
+    monkeypatch.setenv("FAKE_GH_CALLS", str(tmp_path / "calls"))
+    monkeypatch.setenv("FAKE_GH_FAILS", str(fails))
+    monkeypatch.setenv("RUNNER_TEMP", str(tmp_path))
+    monkeypatch.setenv("GH_API_PAUSE", "0")
+    return tmp_path / "calls"
+
+
+def test_a_read_refused_once_is_tried_again(tmp_path, monkeypatch, capfd):
+    calls = _gh_on_path(tmp_path, monkeypatch, 1)
+    assert check.gh_json("repos/o/r/actions/runs/8/artifacts") == {"artifacts": []}
+    assert len(calls.read_text().splitlines()) == 2
+    assert "attempt 1 of 4 of 'gh api repos/o/r/actions/runs/8/artifacts' failed" in capfd.readouterr().err
+
+
+def test_a_read_refused_every_time_stops_it_with_the_error_in_the_log(tmp_path, monkeypatch, capfd):
+    calls = _gh_on_path(tmp_path, monkeypatch, 99)
+    with pytest.raises(check.Refused, match="see the ::error above"):
+        check.gh_json("repos/o/r/actions/runs/8/artifacts")
+    assert len(calls.read_text().splitlines()) == 4
+    assert "::error title=gh api failed 4 times::" in capfd.readouterr().err
+
+
+class _Downloads:
+    """`gh run download`: each call in turn fails (leaving part of a file) or works (writing the bitstream)."""
+
+    def __init__(self, outcomes):
+        self.outcomes, self.dirs = list(outcomes), []
+
+    def __call__(self, argv):
+        dest = pathlib.Path(argv[argv.index("-D") + 1])
+        assert dest.is_dir() and not any(dest.iterdir()), "each attempt starts in a new, empty directory"
+        self.dirs.append(dest)
+        outcome = self.outcomes.pop(0)
+        (dest / check.ARTIFACT).mkdir()
+        (dest / check.ARTIFACT / ("part.bit" if outcome == "fail" else "design.bit")).write_bytes(b"x")
+        return subprocess.CompletedProcess(argv, 1 if outcome == "fail" else 0)
+
+
+def test_a_refused_download_is_tried_again_in_a_new_directory(tmp_path, monkeypatch):
+    monkeypatch.setenv("GH_API_PAUSE", "15")
+    run, slept = _Downloads(["fail", "works"]), []
+    got = check.download_reference(8, "o/r", tmp_path, run=run, sleep=slept.append)
+    assert [p.name for p in run.dirs] == ["attempt-1", "attempt-2"]
+    assert got == run.dirs[1]
+    assert [p.name for p in got.rglob("*.bit")] == ["design.bit"]  # the half-made file is not in it
+    assert slept == [15]
+
+
+def test_a_download_refused_every_time_stops_it_loudly(tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("GH_API_PAUSE", "0")
+    run = _Downloads(["fail"] * 4)
+    with pytest.raises(check.Refused, match="failed on all 4 attempts"):
+        check.download_reference(8, "o/r", tmp_path, run=run, sleep=lambda s: None)
+    assert len(run.dirs) == 4
+    assert f"::error title=gh run download failed 4 times::{check.ARTIFACT} from run 8" in capsys.readouterr().out
+
+
+def test_no_bare_gh_api_call_is_left_in_the_documented_path_check():
+    text = (REPO / "scripts" / "check_documented_build.py").read_text()
+    assert '["gh", "api"' not in text
+    assert "check=True" not in text.split("def download_reference")[1].split("\ndef ")[0]
+    paths = yaml.safe_load((REPO / ".github/workflows/documented-path.yml").read_text())[True]["pull_request"]["paths"]
+    assert "scripts/gh_api_retry.sh" in paths  # a change to the script it reads through runs the check

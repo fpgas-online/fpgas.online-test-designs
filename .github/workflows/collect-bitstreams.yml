@@ -354,7 +354,9 @@ jobs:
     needs: debs
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # It takes about 4 minutes. A refused request is tried again up to 4 times, 15 s apart (#549), and every file
+    # lists the releases more than once: the margin keeps a slow API from cancelling it in the middle of an upload.
+    timeout-minutes: 30
     permissions:
       contents: write # create the build's release and its build-<version> tag, upload the debs
     steps:

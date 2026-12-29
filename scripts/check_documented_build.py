@@ -20,19 +20,24 @@ Which run of "Build: UART Test" it takes:
 
 It fails, saying why, when that run is not found, made no `uart-test-arty`, the artifact has expired, or the
 configuration data differ.
-It calls the GitHub API through `gh`, with the job's GH_TOKEN. Standard library only.
+It calls the GitHub API through `gh`, with the job's GH_TOKEN. A refused request does not stop it (#546, #549): each
+read goes through scripts/gh_api_retry.sh, and the download is tried again into a new, empty directory, up to
+GH_API_ATTEMPTS times GH_API_PAUSE s apart, then it fails loudly. Standard library only.
 """
 
 import argparse
 import importlib.util
 import json
+import os
 import pathlib
+import re
 import subprocess
 import sys
 import tempfile
 import time
 
 REPO = pathlib.Path(__file__).resolve().parents[1]
+RETRY = REPO / "scripts" / "gh_api_retry.sh"
 WORKFLOW = "build-uart-test.yml"
 ARTIFACT = "uart-test-arty"
 POLL_SECONDS = 60
@@ -47,8 +52,42 @@ class Refused(Exception):
 
 
 def gh_json(path):
-    out = subprocess.run(["gh", "api", path], check=True, capture_output=True, text=True).stdout
-    return json.loads(out)
+    """One read, through scripts/gh_api_retry.sh. Its messages (a retry, the ::error after the last) reach the log."""
+    run = subprocess.run(["bash", str(RETRY), path], stdout=subprocess.PIPE, text=True)
+    if run.returncode:
+        raise Refused(f"gh api {path} failed (exit {run.returncode}): see the ::error above")
+    return json.loads(run.stdout)
+
+
+def _settings():
+    """GH_API_ATTEMPTS and GH_API_PAUSE, read and refused as scripts/gh_api_retry.sh reads and refuses them."""
+    attempts, pause = os.environ.get("GH_API_ATTEMPTS", "4"), os.environ.get("GH_API_PAUSE", "15")
+    if not re.fullmatch(r"[1-9][0-9]*", attempts):
+        raise Refused(f"GH_API_ATTEMPTS must be a whole number above 0 with no leading 0, not {attempts!r}")
+    if not re.fullmatch(r"0|[1-9][0-9]*", pause):
+        raise Refused(f"GH_API_PAUSE must be a whole number of seconds with no leading 0, not {pause!r}")
+    return int(attempts), int(pause)
+
+
+def download_reference(run_id, repo, where, run=None, sleep=time.sleep):
+    """`gh run download` of the reference artifact into a new, empty directory under `where`, which it returns. A
+    refused download may leave part of a file behind, and gh's help does not say what it does with files already
+    there, so each attempt starts in a directory of its own."""
+    run = run or subprocess.run
+    attempts, pause = _settings()
+    for n in range(1, attempts + 1):
+        dest = pathlib.Path(where) / f"attempt-{n}"
+        dest.mkdir()
+        rc = run(["gh", "run", "download", str(run_id), "--repo", repo, "-n", ARTIFACT, "-D", str(dest)]).returncode
+        if rc == 0:
+            return dest
+        if n < attempts:
+            print(f"gh run download of {ARTIFACT} from run {run_id}: attempt {n} of {attempts} failed (exit {rc}); "
+                  f"trying again in {pause} s", file=sys.stderr, flush=True)  # fmt: skip
+            sleep(pause)
+    print(f"::error title=gh run download failed {attempts} times::{ARTIFACT} from run {run_id} failed on all "
+          f"{attempts} attempts, {pause} s apart; the last exit status was {rc}")  # fmt: skip
+    raise Refused(f"gh run download of {ARTIFACT} from run {run_id} failed on all {attempts} attempts")
 
 
 def runs_of_commit(runs, sha):
@@ -128,9 +167,7 @@ def main(argv=None):
         if all(a.get("expired") for a in mine):
             raise Refused(f"the {ARTIFACT} of run {run['id']} has expired: re-run that build")
         with tempfile.TemporaryDirectory(prefix=".reference-", dir=pathlib.Path.cwd()) as where:
-            argv = ["gh", "run", "download", str(run["id"]), "--repo", args.repo, "-n", ARTIFACT, "-D", where]
-            subprocess.run(argv, check=True)
-            bits = sorted(pathlib.Path(where).rglob("*.bit"))
+            bits = sorted(download_reference(run["id"], args.repo, where).rglob("*.bit"))
             if len(bits) != 1:
                 raise Refused(f"{ARTIFACT} of run {run['id']} holds {len(bits)} .bit files, not one")
             same = same_configuration_data(args.bitstream, bits[0])
