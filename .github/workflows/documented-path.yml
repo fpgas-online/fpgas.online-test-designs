@@ -27,6 +27,7 @@ on:
       - "scripts/apt_deb_cache.py"
       - "scripts/uv_sync_retry.sh"
       - "scripts/check_documented_build.py"
+      - "scripts/gh_api_retry.sh" # check_documented_build.py reads through it (#549)
       - "scripts/compare_builds.py"
       # what the Arty UART test is built from, as build-uart-test.yml lists it
       - "designs/uart/**"
