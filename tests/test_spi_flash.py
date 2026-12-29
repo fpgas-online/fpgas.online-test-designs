@@ -170,15 +170,31 @@ class FakeBus:
             raise AssertionError(f"unexpected write to {addr:#x}")
 
 
+NOP = (0x20000000).to_bytes(4, "big")
+TAIL_NOPS = 16
+
+
+def w(reg, value):
+    """A type-1 write of one word to `reg`."""
+    return (0x30000001 | reg << 13).to_bytes(4, "big") + value.to_bytes(4, "big")
+
+
+def fdri(words):
+    """Frame data: a type-1 write to FDRI with no words, then a type-2 packet carrying `words` words."""
+    return (0x30000000 | 0x02 << 13).to_bytes(4, "big") + (0x50000000 | words).to_bytes(4, "big")
+
+
+DESYNC = w(0x04, 0xD)
+
+
 def image(wbstar=0, iprog=False, timer=0x4001FBD0, idcode=0x03636093, size=70000, fill=0x5A):
-    """A stand-in for a Vivado .bin: padding, sync word, then the header writes a flavour check looks at."""
-
-    def w(reg, value):
-        return (0x30000001 | reg << 13).to_bytes(4, "big") + value.to_bytes(4, "big")
-
+    """A stand-in for a Vivado .bin, shaped like the pinned release's: padding, sync word, the header writes a flavour
+    check looks at, frame data, DESYNC, then NOPs (and 0xFF bytes for a size that is not a whole word)."""
     head = b"\xff" * 48 + bytes.fromhex("aa995566") + w(0x11, timer) + w(0x10, wbstar)
     head += w(0x04, 0xF if iprog else 0x0) + w(0x0C, idcode)
-    return head + bytes([fill]) * (size - len(head))
+    room = size - len(head) - len(fdri(0)) - len(DESYNC) - TAIL_NOPS * 4
+    words, odd = divmod(room, 4)
+    return head + fdri(words) + bytes([fill]) * (4 * words) + DESYNC + NOP * TAIL_NOPS + b"\xff" * odd
 
 
 GOLDEN = image(wbstar=0x400000, iprog=True)
@@ -348,6 +364,47 @@ def test_an_image_that_does_not_belong_in_the_slot_is_refused_before_any_erase(b
         sf.Flash(bus, allow_write=True).write_image(addr, data, idcode=0x03636093, **kwargs)
     assert chip.erases == []
     assert 0x06 not in chip.opcodes
+
+
+FRAMES_END = len(OPERATIONAL) - TAIL_NOPS * 4 - len(DESYNC)  # where the frame data ends and DESYNC starts
+NO_FRAMES = OPERATIONAL[:84] + DESYNC + NOP * 4  # the header writes, then DESYNC at once
+
+
+@pytest.mark.parametrize(
+    ("data", "why"),
+    [
+        # issue 408: the operational image cut at its middle passed check_image_for_slot and was written
+        (OPERATIONAL[:35000], r"breaks off at 0x88b8: the packet at 0x58 needs 17459 words, to 0x11128"),
+        (OPERATIONAL[:FRAMES_END], r"ends at 0x11128 before any DESYNC command: it was cut short"),
+        (OPERATIONAL[:FRAMES_END] + b"\xff" * 64, r"word 0xffffffff at 0x11128 is not a configuration packet"),
+        (OPERATIONAL[:FRAMES_END] + bytes(64), r"word 0x00000000 at 0x11128 is not a configuration packet"),
+        (NO_FRAMES, r"writes no frame data \(FDRI\) before its DESYNC command at 0x54"),
+        (OPERATIONAL + DESYNC, r"after its DESYNC command the image holds 30008001 at 0x11170, not NOPs"),
+        (OPERATIONAL + b"\xff" * 8 + NOP, r"after its DESYNC command the image holds ffffffff at 0x11170, not NOPs"),
+        (OPERATIONAL[:-2], r"after its DESYNC command the image holds 2000 at 0x1116c, not NOPs"),
+    ],
+)
+def test_an_image_that_is_not_whole_is_refused_before_any_erase_or_write(bus, chip, data, why):
+    before = bytes(chip.mem)
+    sf.check_image_for_slot(sf.OPERATIONAL_ADDR, data, 0x03636093)  # the slot check alone lets every one of these by
+    with pytest.raises(sf.FlashError, match=why):
+        sf.Flash(bus, allow_write=True).write_image(sf.OPERATIONAL_ADDR, data, idcode=0x03636093)
+    assert chip.erases == []
+    assert not set(chip.opcodes) & {0x06, 0x12, 0x21, 0xDC}  # no WREN, program, or erase was sent
+    assert bytes(chip.mem) == before
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        OPERATIONAL,
+        OPERATIONAL[:-4],  # cut among the NOPs after DESYNC: the FPGA has read the whole image by then
+        OPERATIONAL + b"\xff" * 0x1000,  # erased flash after the NOPs, as in a slot read back from a card
+    ],
+)
+def test_a_whole_image_is_written(bus, chip, data):
+    sf.Flash(bus, allow_write=True).write_image(sf.OPERATIONAL_ADDR, data, idcode=0x03636093)
+    assert chip.mem[0x400000 : 0x400000 + len(data)] == data
 
 
 def test_an_erase_that_leaves_data_behind_is_caught_before_programming(bus, chip):
