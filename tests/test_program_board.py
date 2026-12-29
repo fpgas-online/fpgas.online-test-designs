@@ -5,8 +5,8 @@ finds its FPGA by JTAG IDCODE and would work with either name, but a flash write
 board's part, so a 35T name on a 100T build is wrong the moment someone adds one.
 
 The tests judge what make would run, not how a Makefile spells it: every program-* target of every design is run
-with `make -n` at each variant, and every openFPGALoader command it prints is checked. Nothing is built or
-programmed.
+with `make -n` at each variant, and every openFPGALoader command it prints is checked, wherever on the line it
+starts. The targets come from make's own database. Nothing is built or programmed.
 """
 
 import pathlib
@@ -32,11 +32,15 @@ BUILD = re.compile(r"(?:^|/)build/(arty|netv2)-(a7-35|a7-100)-")
 
 
 def program_targets():
-    """(design directory, target) for every program-* target of every design Makefile."""
+    """(design directory, target) for every program-* target of every design, as make itself lists them: its
+    database (`make -pRrq`), so a target named beside others, from an included file or through $(eval) is found.
+    -q exits 1 when a target is out of date, which is no error here; the database must still be printed."""
     found = []
     for makefile in sorted(REPO.glob("designs/*/Makefile")):
-        for target in re.findall(r"^(program-[\w-]+)\s*:", makefile.read_text(), re.M):
-            found.append((makefile.parent.name, target))
+        run = subprocess.run(["make", "-pRrq", "-C", str(makefile.parent)], capture_output=True, text=True)
+        assert "# Make data base" in run.stdout, run.stderr
+        targets = sorted(set(re.findall(r"^(program-[\w.+-]+):", run.stdout, re.M)))
+        found += [(makefile.parent.name, t) for t in targets]
     return found
 
 
@@ -50,18 +54,35 @@ def make_n(design, target, variant):
 
 def loads(output):
     """(-b value, (board, variant) of the build it loads) for each openFPGALoader command make printed that loads
-    an Arty or NeTV2 build; None for the board name when the command gives no -b."""
+    an Arty or NeTV2 build; None for the board name when the command gives none. A command is found wherever it
+    starts: after `sudo` or `env X=1`, after `&&`, `;` or `|`, by any path; a line continued with `\\` is one."""
     found = []
-    for line in output.splitlines():
-        words = shlex.split(line)
-        if not words or pathlib.PurePath(words[0]).name != "openFPGALoader":
-            continue
-        builds = [m.groups() for w in words if (m := BUILD.search(w))]
-        if not builds:
-            continue
-        assert len(builds) == 1, line
-        name = next((words[i + 1] for i, w in enumerate(words[:-1]) if w in ("-b", "--board")), None)
-        found.append((name, builds[0]))
+    for line in output.replace("\\\n", " ").splitlines():
+        words = shlex.split(line, posix=True)
+        commands, current = [], []
+        for word in words:
+            if word in ("&&", "||", ";", "|"):
+                commands.append(current)
+                current = []
+            else:
+                current.append(word)
+        commands.append(current)
+        for command in commands:
+            start = next((i for i, w in enumerate(command) if pathlib.PurePath(w).name == "openFPGALoader"), None)
+            if start is None:
+                continue
+            args = command[start + 1 :]
+            builds = [m.groups() for w in args if (m := BUILD.search(w))]
+            if not builds:
+                continue
+            assert len(builds) == 1, line
+            name = None
+            for i, w in enumerate(args):
+                if w in ("-b", "--board") and i + 1 < len(args):
+                    name = args[i + 1]
+                elif w.startswith("--board="):
+                    name = w.removeprefix("--board=")
+            found.append((name, builds[0]))
     return found
 
 
