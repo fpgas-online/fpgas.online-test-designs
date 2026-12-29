@@ -1,13 +1,17 @@
-"""The program-<board> make targets name openFPGALoader's board for the variant they load (issue #527).
+"""The program-<board> make targets name openFPGALoader's board for the build they load (issue #527).
 
-A target that loads build/<board>-$(VARIANT)-… must give openFPGALoader that variant's board name. An SRAM load
+A target that loads build/<board>-<variant>-… must give openFPGALoader that variant's board name. An SRAM load
 finds its FPGA by JTAG IDCODE and would work with either name, but a flash write (-f) loads the SPI bridge of the
-board's part, so a 35T name on a 100T build is wrong the moment someone adds one. Every check here is `make -n`:
-nothing is built or programmed.
+board's part, so a 35T name on a 100T build is wrong the moment someone adds one.
+
+The tests judge what make would run, not how a Makefile spells it: every program-* target of every design is run
+with `make -n` at each variant, and every openFPGALoader command it prints is checked. Nothing is built or
+programmed.
 """
 
 import pathlib
 import re
+import shlex
 import subprocess
 
 import pytest
@@ -23,57 +27,72 @@ BOARD_NAME = {
     ("netv2", "a7-35"): "netv2",
     ("netv2", "a7-100"): "netv2_100",
 }
+VARIANTS = ("a7-35", "a7-100")
+BUILD = re.compile(r"(?:^|/)build/(arty|netv2)-(a7-35|a7-100)-")
 
-# The -b value is a plain word or one $(call …) (which holds a space and a nested $(VARIANT)).
-LOAD = re.compile(r"^\topenFPGALoader -b (\$\(call [^()]*\$\(VARIANT\)\)|\S+) build/(\w+)-\$\(VARIANT\)-", re.M)
 
-
-def variant_targets():
-    """(design directory, board) of every program target that loads a build named by $(VARIANT)."""
+def program_targets():
+    """(design directory, target) for every program-* target of every design Makefile."""
     found = []
     for makefile in sorted(REPO.glob("designs/*/Makefile")):
-        text = makefile.read_text()
-        for target, body in re.findall(r"^(program-[\w-]+):\n((?:\t.*\n)+)", text, re.M):
-            for _name, board in LOAD.findall(body):
-                assert target == f"program-{board}", f"{makefile}: {target} loads a {board} build"
-                found.append((makefile.parent.name, board))
+        for target in re.findall(r"^(program-[\w-]+)\s*:", makefile.read_text(), re.M):
+            found.append((makefile.parent.name, target))
     return found
 
 
-def make_program(design, board, variant):
+def make_n(design, target, variant):
     return subprocess.run(
-        ["make", "-s", "-n", "-C", str(REPO / "designs" / design), f"program-{board}", f"VARIANT={variant}"],
+        ["make", "-s", "-n", "-C", str(REPO / "designs" / design), target, f"VARIANT={variant}"],
         capture_output=True,
         text=True,
     )
 
 
+def loads(output):
+    """(-b value, (board, variant) of the build it loads) for each openFPGALoader command make printed that loads
+    an Arty or NeTV2 build; None for the board name when the command gives no -b."""
+    found = []
+    for line in output.splitlines():
+        words = shlex.split(line)
+        if not words or pathlib.PurePath(words[0]).name != "openFPGALoader":
+            continue
+        builds = [m.groups() for w in words if (m := BUILD.search(w))]
+        if not builds:
+            continue
+        assert len(builds) == 1, line
+        name = next((words[i + 1] for i, w in enumerate(words[:-1]) if w in ("-b", "--board")), None)
+        found.append((name, builds[0]))
+    return found
+
+
+ALL_TARGETS = program_targets()
+
+
+def variant_targets():
+    """The targets whose build follows VARIANT: at VARIANT=a7-100 they load an a7-100 build."""
+    return [(d, t) for d, t in ALL_TARGETS if any(b[1] == "a7-100" for _n, b in loads(make_n(d, t, "a7-100").stdout))]
+
+
 def test_the_targets_are_found():
-    # The three targets of #527 and its review; a new one is checked by the tests below without changing this.
-    assert {("pmod-loopback", "arty"), ("pmod-loopback", "netv2"), ("pmod-pin-id", "arty")} <= set(variant_targets())
+    # The three of #527 and its review, found by what make runs.
+    assert {("pmod-loopback", "program-arty"), ("pmod-loopback", "program-netv2"), ("pmod-pin-id", "program-arty")} <= (
+        set(variant_targets())
+    )
 
 
-def test_no_target_writes_a_board_name_beside_a_variant_build():
-    for makefile in sorted(REPO.glob("designs/*/Makefile")):
-        for name, board in LOAD.findall(makefile.read_text()):
-            assert name == f"$(call ofl_board,{board},$(VARIANT))", f"{makefile}: -b {name} for a {board} build"
-
-
-@pytest.mark.parametrize("design,board", variant_targets())
-def test_each_variant_is_loaded_with_its_own_board_name(design, board):
-    text = (REPO / "designs" / design / "Makefile").read_text()
-    variants = re.search(rf"^{board.upper()}_VARIANTS\s*:=\s*(.*)$", text, re.M).group(1).split()
-    assert variants
-    for variant in variants:
-        run = make_program(design, board, variant)
+@pytest.mark.parametrize("design,target", ALL_TARGETS)
+def test_every_load_of_an_arty_or_netv2_build_names_that_builds_board(design, target):
+    for variant in VARIANTS:
+        run = make_n(design, target, variant)
         assert run.returncode == 0, run.stderr
-        assert run.stdout.split()[:3] == ["openFPGALoader", "-b", BOARD_NAME[board, variant]], run.stdout
-        assert f"build/{board}-{variant}-" in run.stdout
+        for name, build in loads(run.stdout):
+            assert name == BOARD_NAME[build], f"{design} {target} VARIANT={variant}: -b {name} loads {build}"
 
 
-@pytest.mark.parametrize("design,board", variant_targets())
-def test_an_unknown_variant_stops_make_and_says_why(design, board):
-    run = make_program(design, board, "a7-50")
+@pytest.mark.parametrize("design,target", variant_targets())
+def test_an_unknown_variant_stops_make_and_says_why(design, target):
+    board = target.removeprefix("program-")
+    run = make_n(design, target, "a7-50")
     assert run.returncode != 0
     assert run.stdout == ""
     assert f"no openFPGALoader board for {board} variant 'a7-50': add it to OFL_BOARD in mk/common.mk" in run.stderr
