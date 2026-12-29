@@ -102,16 +102,27 @@ installed version and (with no report) journal over SSH. It only reads, so it is
 
 ```bash
 uv run --no-project python scripts/collect_verify_status.py \
+    --jump USER@JUMPHOST --subnet A.B --ports 'SWITCH:FIRST-LAST ...' --exclude 'SWITCH:PORT ...' \
+    --known-hosts FILE --host-key-alias ALIAS \
     --ssh-config ../fpgas.online-infra/ansible/ssh.cfg            # every port --ports names
-uv run --no-project python scripts/collect_verify_status.py --host <a Pi's address> --json tmp/verify.json
+uv run --no-project python scripts/collect_verify_status.py --jump USER@JUMPHOST --subnet A.B \
+    --known-hosts FILE --host-key-alias ALIAS --host <a Pi's address> --json tmp/verify.json
 ```
 
-* It goes through a jump host (`--jump`, or `$FPGAS_JUMP_HOST`) as `root` (`--user`) to each Pi, at an address made
-  from its switch and port. Give `--jump`, `--ports` and `--exclude` for your site. The defaults written into the
-  script today are one site's values, and the address pattern has no option yet, so the script does not yet
-  serve another site ([test-designs issue 532](https://github.com/fpgas-online/fpgas.online-test-designs/issues/532)). See the script's `--help` for `--host`, ….
+* It goes through a jump host (`--jump`, or `$FPGAS_JUMP_HOST`) as `root` (`--user`) to each Pi. The Pi on switch S,
+  port P is at `A.B.S.P`. A site's values are options with no default: a run without one stops and names each one
+  missing (`--ports` and `--exclude` are not needed with `--host`). See the script's `--help` for `--host`, ….
+  A site keeps them in fpgas.online-infra:
+  * `USER@JUMPHOST`: the accounts on the gateway are in `docs/access/tweed.md` (its accounts table), and the jump
+    to a board in `docs/access/logging-in.md` (the row "a board, as the automation account").
+  * `A.B`: `pib_network` in `ansible/inventory/host_vars/fpgas.online.yml`.
+  * `--ports`: the same file's `switches` list, each switch's `index` and `access_ports`, with comments on what
+    each range holds.
+  * `--exclude`: the Orange Pis' FEL hub host, which the same file's `sunxi_boards` rows name in `host`. That is a
+    Pi's name, `pi-sw<S>-p<P>`, from which its switch and port follow.
 * Exit: 2 if the jump host is unreachable; 1 if no Pi, or some Pi, could not be read; else 0.
-* The Pis share one host key, kept as `fpgas-netboot-pi` in `~/.config/fpgas-online/netboot_known_hosts`
-  (learnt on first use). After a deliberate rekey:
-  `ssh-keygen -R fpgas-netboot-pi -f ~/.config/fpgas-online/netboot_known_hosts`.
+* The Pis share one host key, so one alias serves every Pi: fpgas.online-infra's
+  `ansible/roles/fixpi/tasks/netboot.yml` generates it once in the shared NFS root (the task "Pre-generate SSH host
+  keys in NFS root"). `FILE` and `ALIAS` are a file and a name of your choosing: the key is kept as `ALIAS` in
+  `FILE`, learnt on first use. After a deliberate rekey: `ssh-keygen -R ALIAS -f FILE`.
 * The site's `/fleet/` page shows each Pi's boot check result, and a column for each check.
