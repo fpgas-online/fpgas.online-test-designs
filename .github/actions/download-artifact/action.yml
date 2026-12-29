@@ -13,7 +13,15 @@
 #   "Name the artifact that failed" names the artifact.
 # - "Put the files in place" copies the attempt that succeeded into `path`, as the action would have extracted it
 #   there (a `name`, or a `pattern` with merge-multiple, straight into `path`; a `pattern` without it into
-#   `path/<artifact name>/`), then removes the step's directory.
+#   `path/<artifact name>/`), then removes the step's directory. Unlike the action, it makes `path` even when a
+#   `pattern` matches nothing.
+#
+# When the first attempt fails and the second succeeds, the run is green but keeps the action's own
+# "##[error]Unable to download artifact(s): ..." annotation from the first attempt; the warning beside it says that a
+# second attempt was made.
+#
+# `name` and `pattern` count as empty when they are only whitespace, as the action reads them trimmed (an empty pair
+# would download every artifact of the run). `path` is never `~...`: the action expands `~` and this action does not.
 #
 # Every download in this repository's workflows is this action, after actions/checkout (a local action is read from
 # the checkout); tests/test_download_artifact.py holds them to it.
@@ -46,10 +54,17 @@ runs:
       env:
         NAME: ${{ inputs.name }}
         PATTERN: ${{ inputs.pattern }}
+        DEST: ${{ inputs.path }}
       run: |
         set -euo pipefail
-        if { [ -n "$NAME" ] && [ -n "$PATTERN" ]; } || { [ -z "$NAME" ] && [ -z "$PATTERN" ]; }; then
+        name=${NAME//[[:space:]]/}
+        pattern=${PATTERN//[[:space:]]/}
+        if { [ -n "$name" ] && [ -n "$pattern" ]; } || { [ -z "$name" ] && [ -z "$pattern" ]; }; then
           echo "::error title=download-artifact::give exactly one of name and pattern (name '$NAME', pattern '$PATTERN')"
+          exit 1
+        fi
+        if [ -z "${DEST//[[:space:]]/}" ] || [ "${DEST#\~}" != "$DEST" ]; then
+          echo "::error title=download-artifact::path '$DEST' must be relative to the workspace or absolute"
           exit 1
         fi
         dir=$(mktemp -d "$RUNNER_TEMP/download-artifact.XXXXXXXX")

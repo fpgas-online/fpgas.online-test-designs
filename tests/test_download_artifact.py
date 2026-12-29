@@ -115,9 +115,9 @@ def _run(step, env, tmp_path):
     return subprocess.run(["bash", "-e", str(script)], env=full, capture_output=True, text=True), out
 
 
-@pytest.mark.parametrize("name, pattern", [("", ""), ("a", "b*")])
+@pytest.mark.parametrize("name, pattern", [("", ""), ("a", "b*"), (" ", ""), ("", " \t"), (" ", " ")])
 def test_a_download_with_both_or_neither_of_name_and_pattern_stops(name, pattern, tmp_path):
-    result, out = _run(_steps()["dir"], {"NAME": name, "PATTERN": pattern}, tmp_path)
+    result, out = _run(_steps()["dir"], {"NAME": name, "PATTERN": pattern, "DEST": "dist"}, tmp_path)
     assert result.returncode != 0
     assert "give exactly one of name and pattern" in result.stdout
     assert out.read_text() == "" and not list((tmp_path / "runner_temp").iterdir())
@@ -126,7 +126,7 @@ def test_a_download_with_both_or_neither_of_name_and_pattern_stops(name, pattern
 def test_each_step_gets_a_new_empty_directory(tmp_path):
     dirs = []
     for _ in range(2):
-        result, out = _run(_steps()["dir"], {"NAME": "a", "PATTERN": ""}, tmp_path)
+        result, out = _run(_steps()["dir"], {"NAME": "a", "PATTERN": "", "DEST": "dist"}, tmp_path)
         assert result.returncode == 0, result.stderr
         dirs.append(pathlib.Path(out.read_text().strip().splitlines()[-1].removeprefix("dir=")))
     assert dirs[0] != dirs[1]
@@ -168,3 +168,19 @@ def test_a_pattern_that_matched_nothing_puts_nothing_in_place_and_does_not_fail(
     result, _ = _run(_steps()["Put the files in place"], {"DIR": str(d), "ATTEMPT": "1", "DEST": "dist"}, tmp_path)
     assert result.returncode == 0, result.stderr
     assert list((tmp_path / "workspace" / "dist").iterdir()) == [] and not d.exists()
+
+
+@pytest.mark.parametrize("dest", ["~/dist", "~", "", "  "])
+def test_a_path_the_action_would_read_differently_stops(dest, tmp_path):
+    """The action expands a leading ~ and this action does not; an empty path would be the workspace itself."""
+    result, out = _run(_steps()["dir"], {"NAME": "a", "PATTERN": "", "DEST": dest}, tmp_path)
+    assert result.returncode != 0
+    assert "must be relative to the workspace or absolute" in result.stdout
+    assert out.read_text() == "" and not list((tmp_path / "runner_temp").iterdir())
+
+
+@pytest.mark.parametrize("what", ["the artifact built-all", "the artifacts built-*"])
+def test_a_second_failure_is_named(what, tmp_path):
+    result, _ = _run(_steps()["Name the artifact that failed"], {"WHAT": what}, tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert f"::error title=download-artifact::downloading {what} failed twice" in result.stdout
