@@ -17,8 +17,9 @@ the list of release assets, and changes nothing.
     kernels.
   * The floor is compared with the package's Version, not its name: the 6.1 kernels are all named
     `6.1.0-rpiN`, whatever 6.1.x they are.
-  * A deb is published when a release carries an asset of its name as GitHub stores it (release.py's
-    `stored_name`: the `~` of a version is stored as a dot).
+  * A deb is published when a release carries a whole asset of its name as GitHub stores it (release.py's
+    `stored_name`: the `~` of a version is stored as a dot; `whole`: a complete upload). A name whose only copy is
+    broken is built, and its publish stops on that copy (#551).
   * A `sample` run (a pull request) builds the newest kernel of each suite and flavour, and the fleet kernel,
     whatever is published. An `unpublished` run (a push to main, the daily run, a run started by hand)
     builds every kernel no release has a package for: all of them after a driver change, only a new kernel
@@ -182,7 +183,7 @@ def mode(event, full=False):
 def plan_suite(debs, published, run_mode, sampled=()):
     """Mark each wanted deb: `published` (a release already carries it) and `build` (this run builds it).
 
-    `published` is the set of asset names on every release. A -modules-<kver> deb is built when the mode asks
+    `published` is the set of asset names some release carries whole. A -modules-<kver> deb is built when the mode asks
     for its kernel (`sampled` holds a sample run's kernels); everything else always is."""
     out = []
     for deb in debs:
@@ -203,7 +204,7 @@ def main_version(version):
 
 
 def make_plan(config, all_jobs, versions, published, run_mode):
-    """The whole plan. `published` is the set of asset names on every release of the repository."""
+    """The whole plan. `published` is the set of asset names some release of the repository carries whole."""
     if run_mode not in ("sample", "unpublished", "full"):
         raise PlanError(f"{run_mode!r} is not a mode")
     chosen = sample(all_jobs) if run_mode == "sample" else ()
@@ -285,7 +286,8 @@ def read_indexes(config, index_dir=None):
 
 
 def read_published(path=None):
-    """The asset names on every release of this repository; from the file `path`, one name a line, if given."""
+    """The asset names some release of this repository carries whole; from the file `path`, one name a line, if
+    given."""
     if path:
         return set(pathlib.Path(path).read_text().split())
     return release.published()

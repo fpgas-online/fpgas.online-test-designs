@@ -190,7 +190,7 @@ def stop_if_not_whole(listing, names, tag):
     Such a copy is neither published nor absent: its name is taken, and only a person can say whether
     fpgas-online/apt already pulled those bytes. So nothing is deleted, replaced or uploaded; the error names every
     such copy and says what a person does. A broken asset of another name is left to the run that publishes it (#551).
-    `tag` is this build's release."""
+    `tag` is this build's release, named in the error so that a person knows which run stopped."""
     names = set(names)
     broken = [(r["tag"], a) for r in listing for a in r["assets"] if a["name"] in names and not whole(a)]
     if not broken:
@@ -198,16 +198,14 @@ def stop_if_not_whole(listing, names, tag):
     lines = []
     for where, a in broken:
         name = a["name"]
+        # The apt check holds on any release: fpgas-online/apt reads every release, this build's own included.
         steps = [
             f"Look at {name} on the release {where}",
+            f"before deleting, check whether fpgas-online/apt already pulled {name} from {where}, since it would then "
+            "hold those bytes",
             "if it is a partial upload (GitHub's documentation says an asset left by a failed upload can be safely "
             "deleted), delete that asset by hand and run this job again",
         ]
-        if where != tag:
-            steps.append(
-                f"{where} is an older release than {tag}: before deleting, check whether fpgas-online/apt already "
-                f"pulled {name}, since it would then hold those bytes"
-            )
         lines.append(
             f"release {where} carries an asset {name} that is not whole: state {a.get('state')}, size {a.get('size')}, "
             f"digest {a.get('digest')} (a whole asset has the state uploaded, a size and a sha256 digest). "
@@ -215,7 +213,7 @@ def stop_if_not_whole(listing, names, tag):
             + "."
         )
     raise NotThisFile(
-        "\n".join(lines) + "\nNothing was deleted or replaced, and nothing more was uploaded by this run."
+        "\n".join(lines) + f"\nNothing was deleted or replaced, and nothing more was uploaded by this run (for {tag})."
     )
 
 

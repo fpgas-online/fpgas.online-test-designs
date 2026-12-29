@@ -533,11 +533,14 @@ NOT_WHOLE = [
 ]
 NOT_WHOLE_IDS = ["state starter", "state open", "no digest", "size 0", "not a sha256 digest"]
 LOOK = "1. Look at {name} on the release {tag}"
-DELETE = (
-    "2. if it is a partial upload (GitHub's documentation says an asset left by a failed upload can be safely "
-    "deleted), delete that asset by hand and run this job again"
+APT = (
+    "2. before deleting, check whether fpgas-online/apt already pulled {name} from {tag}, since it would then hold "
+    "those bytes"
 )
-APT = "3. {tag} is an older release than {this}: before deleting, check whether fpgas-online/apt already pulled {name}"
+DELETE = (
+    "3. if it is a partial upload (GitHub's documentation says an asset left by a failed upload can be safely "
+    "deleted), delete that asset by hand and run this job again."
+)
 
 
 def _with(gh, tag, name, broken):
@@ -556,8 +559,10 @@ def test_a_copy_on_an_older_release_that_is_not_whole_stops_before_anything(tmp_
     assert message.startswith(f"release build-0.0.post6 carries an asset {name} that is not whole: state ")
     assert LOOK.format(name=name, tag="build-0.0.post6") in message
     assert DELETE in message
-    assert APT.format(tag="build-0.0.post6", this="build-0.0.post7", name=name) in message
-    assert message.endswith("Nothing was deleted or replaced, and nothing more was uploaded by this run.")
+    assert APT.format(tag="build-0.0.post6", name=name) in message
+    assert message.endswith(
+        "Nothing was deleted or replaced, and nothing more was uploaded by this run (for build-0.0.post7)."
+    )
     assert not gh.created() and not gh.made("upload") and not gh.made("delete-asset")
     assert gh.releases["build-0.0.post6"][name]["state"] == broken.get("state", "uploaded")  # left as it was
 
@@ -571,8 +576,8 @@ def test_a_copy_on_this_build_s_release_that_is_not_whole_stops_before_any_uploa
     message = str(e.value)
     assert f"release build-0.0.post7 carries an asset {name} that is not whole: state open, size 1, " in message
     assert LOOK.format(name=name, tag="build-0.0.post7") in message
+    assert APT.format(tag="build-0.0.post7", name=name) in message  # apt reads this build's release too
     assert DELETE in message
-    assert "older release" not in message  # nothing for apt to have pulled from an earlier release
     assert not gh.made("upload") and not gh.made("delete-asset")
     assert gh.names()["build-0.0.post7"] == {name}
 
@@ -630,7 +635,7 @@ def test_a_whole_copy_is_never_given_up_for_a_broken_one_on_an_older_release(tmp
         rel.publish([_deb(tmp_path, "x_0.0.post5_all.deb")], "0.0.post7", COMMIT, gh=gh)
     message = str(e.value)
     assert "release build-0.0.post6 carries an asset x_0.0.post5_all.deb that is not whole: state open" in message
-    assert APT.format(tag="build-0.0.post6", this="build-0.0.post7", name="x_0.0.post5_all.deb") in message
+    assert APT.format(tag="build-0.0.post6", name="x_0.0.post5_all.deb") in message
     assert not gh.made("delete-asset")
     assert gh.releases["build-0.0.post7"]["x_0.0.post5_all.deb"] == whole()  # ours, kept
 
@@ -647,3 +652,24 @@ def test_a_name_with_no_whole_copy_is_not_published(broken):
 def test_a_size_that_is_not_a_whole_number_above_0_is_not_whole(size):
     assert not rel.whole({**whole(), "size": size})
     assert rel.whole(whole())
+
+
+def test_a_broken_copy_on_a_newer_release_is_not_called_older(tmp_path):
+    """A re-run of an old build's publish after newer builds published (review of #552)."""
+    name = "x_0.0.post5_all.deb"
+    gh = _with(FakeGh({"build-0.0.post5": set(), "build-0.0.post6": {name}}), "build-0.0.post6", name, {"digest": None})
+    with pytest.raises(rel.ReleaseError) as e:
+        rel.publish([_deb(tmp_path, name)], "0.0.post5", COMMIT, gh=gh)
+    message = str(e.value)
+    assert APT.format(tag="build-0.0.post6", name=name) in message
+    assert "older" not in message and "newer" not in message
+    assert not gh.made("upload") and not gh.made("delete-asset")
+
+
+def test_a_name_with_a_whole_copy_somewhere_is_published_even_beside_a_broken_one():
+    """published() asks whether some release carries the file whole; a broken copy elsewhere does not undo that."""
+    name = "x_0.0.post5_all.deb"
+    gh = _with(
+        FakeGh({"build-0.0.post5": {name}, "build-0.0.post6": {name}}), "build-0.0.post6", name, {"state": "open"}
+    )
+    assert rel.published(gh) == {name}
