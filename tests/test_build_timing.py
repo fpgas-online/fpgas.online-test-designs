@@ -18,7 +18,8 @@ into commands at runs of ;&|; quotes and backslashes are taken out of a word, as
 calls another workflow, and a "Build: " workflow with no script found, fail.
 
 What it does NOT see:
-- an interpreter or script held in a variable and run through a program not in the list: `exec "$S"`;
+- an interpreter or script held in a variable and run through a program not in the list: `exec "$S"`,
+  `sudo "$S"`, `env "$S"`, `timeout 600 "$S"`, `nohup "$S"`;
 - a program not in the list above: `exec`, `eval`, `source` or `.` of a file, `make`, a Python script of ours
   that runs another script, and any other runner;
 - a script reached through a file that is not a .sh of ours at a literal path: a Makefile, or a .sh named through
@@ -136,6 +137,8 @@ _UV_VALUE_OPTIONS = {
 _PYTHON_VALUE_OPTIONS = {"-W", "-X"}
 _PYTHON = re.compile(rf"(?:[^=\s]*/)?{_PY_NAME}")  # a Python runner, as in _RUNNER
 _UNLISTED = "; if the line builds nothing, list its exact text in NOT_BUILD_LINES with its reason"
+# Reserved words a command's program follows: `if "$S"`, `then "$S"`, `! "$S"`, `time "$S"`.
+_KEYWORDS = {"if", "then", "else", "elif", "while", "until", "do", "!", "time"}
 
 
 def _value_options(state):
@@ -183,33 +186,59 @@ def _check_line(line, workflow, job_id, problems):
     program (`uv run --with x python a.py`); options are passed over, with the next word too where the option takes
     a value for that program (_value_options). Every .py or .sh named anywhere must be ours, and python or uv run
     may run no module (-m, --module); a -m given to another program (`gcc -march`, `git commit -m`) is no module.
-    A command's program (its first word after any NAME=value) may not be a variable or a matrix value: what it runs
-    cannot be read. The words of an array assignment, `stages=("$@")`, are data, not a command.
+    A command's program (its first word after any NAME=value and any reserved word: if, then, do, !, time, {, a
+    case pattern's ")") may not hold a variable or a matrix value: what it runs cannot be read. The words of an array
+    assignment, `stages=("$@")`, and of (( … )) arithmetic are data, not a command; a ;&| inside [[ … ]] does not
+    end the test.
     Each miss is a problem that names the line."""
     named, state, skip = set(), None, False
-    start, array, previous = True, False, ""
+    start, array, arith, test, backtick, depth, previous = True, False, False, False, False, 0, ""
 
     def miss(what):
         problems.append(f"{workflow}: job {job_id} {what}: {line.strip()}")
 
     for part in [*(p for p in re.split(r"(\s+|[;&|]+|[()`]+)", line) if p and not p.isspace()), ";"]:
         if re.fullmatch(r"[()`]+", part):  # a subshell or backticks: the words inside them count
-            if part == "(" and re.fullmatch(r"[A-Za-z_]\w*\+?=", previous):
-                array = True  # NAME=( … ): an array's values
-            elif ")" in part:
-                array, start = False, False
+            if "((" in part and not array:  # (( … )) or $(( … )): arithmetic, no command
+                arith, start = True, False
+            elif "))" in part and arith:
+                arith = False
             else:
-                start = True  # a subshell or a command substitution begins a command
+                for ch in part:
+                    if ch == "`":  # an opening backtick begins a command, a closing one ends it
+                        backtick = start = not backtick
+                    elif ch == "(" and re.fullmatch(r"[A-Za-z_]\w*\+?=", previous):
+                        array = True  # NAME=( … ): an array's values
+                    elif ch == "(":  # a subshell, $( … ) or a function's (): a command begins
+                        depth, start = depth + 1, True
+                    elif array:
+                        array = False
+                    elif depth:
+                        depth, start = depth - 1, False
+                    else:  # a case pattern's ): its command follows
+                        start = True
             continue
         if re.fullmatch(r"[;&|]+", part):
+            if test:  # && or || inside [[ … ]]: still the one test
+                continue
             if state not in (None, "uv", "uv tool"):
                 miss(f"runs {state} with no file of ours{_UNLISTED}")
             state, skip, start, array = None, False, True, False
             continue
-        word = previous = _clean(part)
-        if start and not array and not re.match(r"[A-Za-z_]\w*\+?=", word):
+        word = _clean(part)
+        if not word:  # a lone quote, left by the split
+            continue
+        previous = word
+        test = (test or word == "[[") and word != "]]"
+        if word == "{":  # a group or a function's body: a command begins, whatever came before
+            start = True
+        elif start and not array and not arith and (re.match(r"[A-Za-z_]\w*\+?=", word) or word in _KEYWORDS):
+            pass  # an assignment, or a reserved word before the command: the program is still to come
+        elif start and not array and not arith:
             start = False
-            if word.startswith("$") and not _FILE.findall(word):
+            # a variable, or one under ~/ or /: a $ later in the word may be inside a quoted pattern, which this
+            # reading cuts at its | (grep -E "a${gap}b|c")
+            if re.match(r"~?/?\$", word) and not _FILE.findall(word):
                 miss(
                     f"runs {word}, a variable, as the program: write the program out; if the line builds"
                     " nothing, list its exact text in NOT_BUILD_LINES with its reason"
@@ -603,6 +632,15 @@ def test_no_quote_or_comment_hides_a_build(line):
         ('echo $("$PY" x)', "runs $PY, a variable, as the program"),
         ("echo `$PY x`", "runs $PY, a variable, as the program"),
         ("${{ matrix.script }}", "write the program out"),
+        ('if true; then "$S"; fi', "runs $S, a variable"),
+        ('for s in a b; do "$s"; done', "runs $s, a variable"),
+        ('true || ! "$S"', "runs $S, a variable"),
+        ('{ "$S"; }', "runs $S, a variable"),
+        ('time "$S"', "runs $S, a variable"),
+        ('while "$S"; do true; done', "runs $S, a variable"),
+        ('case x in x) "$S" ;; esac', "runs $S, a variable"),
+        ('build() { "$PY" x; }', "runs $PY, a variable"),
+        ("~/$S --build", "runs ~/$S, a variable"),
         ("python3.13t -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.12-dbg -m designs.uart.gateware.uart_soc_tt", "runs a module"),
         ("python3.13td -m designs.uart.gateware.uart_soc_tt", "runs a module"),
@@ -644,6 +682,11 @@ def test_a_dash_m_that_runs_no_module_is_no_problem(line):
         '"$GITHUB_WORKSPACE/scripts/uv_sync_retry.sh" && uv run python designs/uart/gateware/uart_soc_tt.py',
         'echo "$PY" && uv run python designs/uart/gateware/uart_soc_tt.py',
         "for s in a b; do uv run python designs/uart/gateware/uart_soc_tt.py; done",
+        '[[ -n "$X" && $Y == 1 ]] && uv run python designs/uart/gateware/uart_soc_tt.py',
+        "n=$(( $n + 1 )) && (( $n > 3 )) && uv run python designs/uart/gateware/uart_soc_tt.py",
+        'echo "built `date` $VERSION" && uv run python designs/uart/gateware/uart_soc_tt.py',
+        '[ ! "$X" ] && uv run python designs/uart/gateware/uart_soc_tt.py',
+        'case "$X" in a|b) uv run python designs/uart/gateware/uart_soc_tt.py ;; esac',
     ],
 )
 def test_a_variable_that_is_not_the_program_is_no_problem(line):
@@ -712,7 +755,7 @@ def test_a_shell_script_of_ours_is_followed_through_github_workspace_and_inside_
 
 # Mutations of the Build workflows, each with what the test must make of it: "caught" (a problem), "checked" (the
 # design is still named, and so checked strict) or "unseen" (neither: one of the module docstring's NOT-seen forms,
-# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L2-L5, Y1-Y5, V1-V7).
+# kept here so that list stays true). PR 506's, #511's (M51-M56) and #520's (M57-M62, X1-X10, L2-L9, Y1-Y5, V1-V9).
 _U = "uv run python designs/uart/gateware/uart_soc_tt.py"
 _B = 'GIT_CEILING_DIRECTORIES="$PWD" ' + _U
 _UART, _PCIE, _TTD = "build-uart-test.yml", "pcie-enumeration-build.yml", "tt-display-build.yml"
@@ -838,11 +881,15 @@ MUTATIONS = [
     ("L3 source $S", _UART, _U, 'source "$S"', "unseen"),
     ("V2 a bare $S", _UART, _U, '"$S"', "caught"),
     ("L5 make", _UART, _U, "make build", "unseen"),
+    ("L8 sudo $S", _UART, _U, 'sudo "$S"', "unseen"),
+    ("L9 timeout 600 $S", _UART, _U, 'timeout 600 "$S"', "unseen"),
     ("V3 $PY -m", _UART, _U, '"$PY" -m designs.uart.gateware.uart_soc_tt', "caught"),
     ("V4 $PYTHON -m", _UART, _U, "$PYTHON -m designs.uart.gateware.uart_soc_tt", "caught"),
     ("V5 a matrix value as the program", _UART, _U, "${{ matrix.script }} --build", "caught"),
     ("V6 $PY x.py", _UART, _U, '"$PY" designs/uart/gateware/uart_soc_tt.py', "caught"),
     ("V7 X=1 $PY, then the build", _UART, _U, 'X=1 "$PY" x && ' + _U, "caught"),
+    ("V8 if true; then $S", _UART, _U, 'if true; then "$S"; fi', "caught"),
+    ("V9 a function's body", _UART, _U, 'build() { "$PY" x; } && build', "caught"),
     ("Y5 python3.13t -m", _UART, _U, "python3.13t -m designs.uart.gateware.uart_soc_tt", "caught"),
 ]
 _TARGET = {
