@@ -45,7 +45,8 @@ import subprocess
 import sys
 
 SSH_TIMEOUT = 60
-SUBNET_RE = re.compile(r"(\d{1,3})\.(\d{1,3})")  # the first two parts of an IPv4 address, each 0-255
+# The first two parts of an IPv4 address, each 0-255 with no leading zero (some resolvers read 010 as octal 8).
+SUBNET_RE = re.compile(r"(0|[1-9]\d{0,2})\.(0|[1-9]\d{0,2})")
 
 BOARD_TITLES = {
     "acorn": "Acorn",
@@ -422,7 +423,10 @@ def main(argv=None):
     if missing:
         parser.error("these belong to the site and have no default; give " + ", ".join(missing))
     if not subnet_ok(options.subnet):
-        parser.error(f"--subnet {options.subnet!r}: expected the first two parts of an address, A.B, each 0-255")
+        parser.error(
+            f"--subnet {options.subnet!r}: expected the first two parts of an address, A.B, "
+            "each 0-255 with no leading zero"
+        )
     try:  # checked whenever given, though --host overrides them
         excluded = set(parse_ports(options.exclude or ""))
         ports = [sp for sp in parse_ports(options.ports or "") if sp not in excluded]

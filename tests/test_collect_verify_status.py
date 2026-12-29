@@ -251,7 +251,7 @@ def test_the_environment_variables_still_give_the_jump_host_and_known_hosts(monk
     assert f"UserKnownHostsFile={tmp_path / 'kh'}" in fake.calls[1]
 
 
-@pytest.mark.parametrize("subnet", ["192", "192.0.2", "192.0.", "a.b", "999.999", "192.256"])
+@pytest.mark.parametrize("subnet", ["192", "192.0.2", "192.0.", "a.b", "999.999", "192.256", "010.001", "10.00"])
 def test_a_subnet_that_is_not_two_parts_is_refused(monkeypatch, tmp_path, capsys, subnet):
     fake = FakeSSH()
     with pytest.raises(SystemExit):
@@ -283,6 +283,11 @@ def test_a_bad_ports_spec_is_refused_with_host_too(monkeypatch, tmp_path, capsys
     with pytest.raises(SystemExit):
         _main(monkeypatch, tmp_path, FakeSSH(), "--host", "192.0.1.10", "--ports", "zz")
     assert "expected SWITCH:PORTS" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("subnet", ["0.0", "10.0", "255.255", "192.0"])
+def test_a_good_subnet_is_taken(subnet):
+    assert cvs.subnet_ok(subnet)
 
 
 def test_no_site_option_has_a_default_but_its_environment_variable():
