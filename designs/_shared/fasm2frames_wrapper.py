@@ -41,7 +41,7 @@ def _find_args():
 def _find_tilegrid(db_root, part):
     """Locate tilegrid.json under db_root, trying part-specific subdirectory.
 
-    The --part from LiteX is the full device string (e.g. ``xc7a200tsbg484-3``),
+    The --part from LiteX is the full device string (e.g. ``xc7a200tfbg484-3``),
     but prjxray-db directories use the die name only (e.g. ``xc7a200t/``).
     Try progressively shorter forms, then scan part.yaml files for die aliases
     (e.g. xc7a35t shares a die with xc7a50t).

@@ -146,8 +146,6 @@ def test_a_caller_with_its_own_fallback_gets_a_warning_not_an_error(tmp_path):
 def test_the_wait_steps_poll_once_per_round_with_a_warning_and_keep_their_fallback():
     # Their loops are the retry: one attempt per poll keeps the hour of polls an hour, a failed poll is a warning
     # since the loop asks again, and the `|| echo` fallback still gives the loop its "unknown" value.
-    import re
-
     text = WORKFLOW.read_text()
     polls = [m.start() for m in re.finditer(r'="\$\(GH_API_ATTEMPTS=1 GH_API_LEVEL=warning GH_API_WHAT=', text)]
     assert len(polls) == 3

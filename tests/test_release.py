@@ -444,9 +444,11 @@ def test_a_read_refused_once_is_tried_again_by_the_script(tmp_path, monkeypatch,
 
 def test_a_read_refused_every_time_fails_loudly(tmp_path, monkeypatch):
     calls = _gh_on_path(tmp_path, monkeypatch, 99)
-    with pytest.raises(rel.ReleaseError, match="::error title=gh api failed 4 times::'gh api repos/o/r/releases'"):
+    with pytest.raises(rel.ReleaseError, match="::error title=gh api failed 4 times::'gh api repos/o/r/releases'") as e:
         rel.gh("api", "repos/o/r/releases")
     assert len(calls.read_text().splitlines()) == 4
+    # Only the script's last line (its ::error) goes into the error: the attempts are in the log already (#549).
+    assert "attempt 1 of 4" not in str(e.value)
 
 
 def test_a_write_is_run_once_by_gh_and_not_by_the_script(tmp_path, monkeypatch):
