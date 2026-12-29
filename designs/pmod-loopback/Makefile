@@ -40,10 +40,10 @@ gateware-fomu:
 # -- Program -------------------------------------------------------------------
 
 program-arty:
-	openFPGALoader -b arty build/arty-$(VARIANT)-$(PROGRAM_FLOW)/gateware/digilent_arty.bit
+	openFPGALoader -b $(call ofl_board,arty,$(VARIANT)) build/arty-$(VARIANT)-$(PROGRAM_FLOW)/gateware/digilent_arty.bit
 
 program-netv2:
-	openFPGALoader -b netv2 build/netv2-$(VARIANT)-$(PROGRAM_FLOW)/gateware/kosagi_netv2.bit
+	openFPGALoader -b $(call ofl_board,netv2,$(VARIANT)) build/netv2-$(VARIANT)-$(PROGRAM_FLOW)/gateware/kosagi_netv2.bit
 
 program-fomu:
 	openFPGALoader -b fomu_evt build/fomu-evt-yosys-nextpnr/gateware/kosagi_fomu_evt.bin
