@@ -15,7 +15,7 @@ flows are supported (see Phase 3 of the plan for the rationale):
         --toolchain openxc7
         Uses the open-source pcie_7x core.
 
-The host (RPi5 via mPCIe HAT) provides a single PCIe Gen2 x1 lane.
+The host (a Raspberry Pi 5 through an M.2 HAT, docs/hardware/acorn.md) provides a single PCIe Gen2 x1 lane.
 After programming the FPGA (SRAM only!) and triggering a bus rescan,
 the host should see the FPGA as a PCIe device: 10ee:7011 from the open-source
 pcie_7x core (the two Yosys flows), 10ee:7021 (7020 + lanes) from Xilinx's IP (pure Vivado).
@@ -76,7 +76,7 @@ PCIE_X1_GT_LOC = {"cle-101": "GTPE2_CHANNEL_X0Y6", "cle-215": "GTPE2_CHANNEL_X0Y
 NEXTPNR_SEEDS = {"cle-215+": 1, "cle-215": 1, "cle-101": 1}
 
 # PCIe x1 resource — uses lane 0 from the Acorn's x4 edge connector.
-# The RPi 5 mPCIe HAT provides a single Gen2 x1 lane.
+# The Raspberry Pi 5's M.2 HAT provides a single Gen2 x1 lane.
 _pcie_x1_io = [
     ("pcie_x1", 0,
         Subsignal("rst_n", Pins("J1"), IOStandard("LVCMOS33"), Misc("PULLUP=TRUE")),

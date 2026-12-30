@@ -75,7 +75,10 @@ def test_pcie_7x_id_is_the_cores_default():
     core, wrapper = PCIE_7X / "src" / "pcie_7x.v", PCIE_7X / "src" / "litepcie_pcie_s7.v"
     assert core.is_file(), (
         f"{core.relative_to(REPO)} is missing: the pcie_7x submodule is not checked out, and this test reads the "
-        "core's CFG_DEV_ID from it. Run: git submodule update --init designs/pcie-enumeration/gateware/pcie_7x"
+        "core's CFG_DEV_ID from it. Run: git submodule update --init designs/pcie-enumeration/gateware/pcie_7x "
+        "(.gitmodules gives an https URL; where git uses ssh only, give the ssh URL for that one command: git -c "
+        "submodule.designs/pcie-enumeration/gateware/pcie_7x.url=git@github.com:regymm/pcie_7x.git submodule update "
+        "--init designs/pcie-enumeration/gateware/pcie_7x, #448)"
     )
     lines = core.read_text().splitlines()
     found = [(n, m.group(1)) for n, line in enumerate(lines, 1)

@@ -356,10 +356,10 @@ Which hosts carry an Acorn is in the site records [site-welland.md](site-welland
 
 | Variant                  | FPGA          | DDR3   |
 | ------------------------ | ------------- | ------ |
-| Acorn CLE-215+           | XC7A200T (-3) | 1 GB   |
-| LiteFury / Acorn CLE-101 | XC7A100T (-2; the LiteFury -L2) | 512 MB |
+| Acorn CLE-215+           | XC7A200T (-3) | 1 GiB   |
+| LiteFury / Acorn CLE-101 | XC7A100T (-2; the LiteFury -L2) | 512 MiB |
 
-A card on the factory image with the PCI ID `1e24:0101` is a Sqrl Acorn CLE-101: the LiteFury's PCB family, an XC7A100T, 512 MB.
+A card on the factory image with the PCI ID `1e24:0101` is a Sqrl Acorn CLE-101: the LiteFury's PCB family, an XC7A100T, 512 MiB.
 
 A host has no USB serial device for the Acorn. JTAG and the UART come over the two cables to the Raspberry Pi's GPIO header ([`docs/wiring/acorn/`](../wiring/acorn/README.md)), and PCIe over the M.2 slot.
 
