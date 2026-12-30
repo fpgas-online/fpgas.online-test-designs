@@ -26,6 +26,22 @@ UV         ?= uv
 PYTHON     := $(UV) run python
 
 # ---------------------------------------------------------------------------
+# openFPGALoader's board name for each board and variant (issue #527)
+# ---------------------------------------------------------------------------
+#
+# The program-<board> targets of a design whose builds honour VARIANT call `$(call ofl_board,BOARD,$(VARIANT))`.
+# The names are those of the fpgas.online build of openFPGALoader (mithro/openFPGALoader 2e5bcf3, src/board.hpp:
+# "arty" and "arty_a7_100t" at lines 148 and 150, "netv2" and "netv2_100" at lines 243 and 245). An SRAM load finds
+# its FPGA by JTAG IDCODE and uses none of the board's part, but a flash write (-f) loads the SPI bridge of that part
+# (src/xilinx.cpp load_bridge), so the name must be the variant's. A variant with no name here stops make with an
+# error, never a guess. tests/test_program_board.py holds every target to this table.
+OFL_BOARD.arty.a7-35   := arty
+OFL_BOARD.arty.a7-100  := arty_a7_100t
+OFL_BOARD.netv2.a7-35  := netv2
+OFL_BOARD.netv2.a7-100 := netv2_100
+ofl_board = $(or $(OFL_BOARD.$(1).$(2)),$(error no openFPGALoader board for $(1) variant '$(2)': add it to OFL_BOARD in mk/common.mk))
+
+# ---------------------------------------------------------------------------
 # Set-up targets: the commands CI runs (issue #488)
 # ---------------------------------------------------------------------------
 #
