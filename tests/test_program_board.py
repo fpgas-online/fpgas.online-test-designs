@@ -5,8 +5,13 @@ finds its FPGA by JTAG IDCODE and would work with either name, but a flash write
 board's part, so a 35T name on a 100T build is wrong the moment someone adds one.
 
 The tests judge what make would run, not how a Makefile spells it: every program-* target of every design is run
-with `make -n` at each variant, and every openFPGALoader command it prints is checked, wherever on the line it
-starts. The targets come from make's own database. Nothing is built or programmed.
+with `make -n` at each variant, and every openFPGALoader command it prints is checked (see loads() for where a
+command may start). The targets come from make's own database: a Makefile that fails, or a program-% pattern rule,
+fails the tests. Nothing is built or programmed.
+
+NOT seen, by choice (the tests read make's output; they do not parse shell): a command after a separator written
+with no space round it (`true;openFPGALoader …`), one inside a quoted string (`bash -c '…'`), and one in a script
+file the recipe runs. No Makefile here does any of these.
 """
 
 import pathlib
@@ -38,7 +43,10 @@ def program_targets():
     found = []
     for makefile in sorted(REPO.glob("designs/*/Makefile")):
         run = subprocess.run(["make", "-pRrq", "-C", str(makefile.parent)], capture_output=True, text=True)
-        assert "# Make data base" in run.stdout, run.stderr
+        # 1: a target is out of date, which is no error here. 2: the Makefile failed, and its targets would drop out.
+        assert run.returncode in (0, 1) and "# Make data base" in run.stdout, run.stderr
+        # A pattern rule (program-%) runs for any name, so no list of targets can check it: refuse one.
+        assert not re.search(r"^program-[^\s:]*%[^\s:]*:", run.stdout, re.M), f"{makefile}: a program-% pattern rule"
         targets = sorted(set(re.findall(r"^(program-[\w.+-]+):", run.stdout, re.M)))
         found += [(makefile.parent.name, t) for t in targets]
     return found
@@ -55,7 +63,8 @@ def make_n(design, target, variant):
 def loads(output):
     """(-b value, (board, variant) of the build it loads) for each openFPGALoader command make printed that loads
     an Arty or NeTV2 build; None for the board name when the command gives none. A command is found wherever it
-    starts: after `sudo` or `env X=1`, after `&&`, `;` or `|`, by any path; a line continued with `\\` is one."""
+    starts: after `sudo` or `env X=1`, after `&&`, `||`, `;` or `|` standing as words of their own, by any path; a line
+    continued with `\\` is one."""
     found = []
     for line in output.replace("\\\n", " ").splitlines():
         words = shlex.split(line, posix=True)
