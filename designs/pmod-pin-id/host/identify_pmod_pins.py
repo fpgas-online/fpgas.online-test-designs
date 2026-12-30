@@ -1,9 +1,14 @@
 #!/usr/bin/env python3
 """Scan RPi GPIO pins and decode FPGA pin identification strings.
 
-The FPGA continuously transmits each pin's FPGA ball name (e.g. "G13\\r\\n")
-at 1200 baud 8N1. This script reads each RPi GPIO pin, decodes the UART
-data via software bit-banging, and reports the mapping.
+The FPGA continuously transmits each pin's name and "\\r\\n", 8N1 at BAUD_RATE:
+a Xilinx ball name such as "G13", or an iCE40 package pin number. For each
+RPi GPIO, this script captures kernel-timestamped edge events with gpiod
+(GpioReader.capture_edges) for CAPTURE_SECONDS, or SHARED_CAPTURE_SECONDS on
+a GPIO two wires end on; decodes 8N1 frames from the edge timestamps
+(decode_edges); takes the most common valid label (label_from_frames), or on
+a shared GPIO every label heard often enough (labels_from_frames); and reports
+the mapping.
 
 Usage:
     # Scan all PMOD HAT GPIOs (default for Arty setup)
@@ -251,7 +256,7 @@ def evaluate_board(board_name, results):
     return all_ok, rows
 
 
-# -- UART bit-bang parameters --------------------------------------------------
+# -- UART parameters -----------------------------------------------------------
 
 BAUD_RATE = 1200
 BIT_PERIOD = 1.0 / BAUD_RATE  # ~833µs
