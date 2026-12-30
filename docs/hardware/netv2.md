@@ -85,7 +85,7 @@ The first line of the output starts with `fpgas-verify: pass`. The board's line 
 | Ethernet             | RMII PHY, 100Base-T (independent of host network) |
 | HDMI                 | 2x HDMI In + 2x HDMI Out (TMDS_33)                |
 | PCIe                 | x1 / x2 / x4                                      |
-| SD Card              | Full-size SD slot (SPI and 4-bit modes)           |
+| SD Card              | Micro-SD slot (SPI and 4-bit modes)               |
 | SPI Flash            | Quad SPI                                          |
 | User LEDs            | 6 (M21, N20, L21, AA21, R19, M16)                 |
 
