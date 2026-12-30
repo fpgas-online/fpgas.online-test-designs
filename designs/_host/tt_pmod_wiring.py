@@ -1912,14 +1912,15 @@ def run_wiring_test(rp2, hat, args, log=print, pin_scanner=None):
         # strengths asked for are only honoured by firmware that has them: the deployed RP2040 boards' MicroPython
         # does not (it warns, and drives at its default), so no fight is ever relied on to be won.
         lines = profile_lines(cabling)
-        # found on its own line, and the only uio bit found there: two on one line means one of them follows the
-        # other through the chip (a uo_out copy landing on its net), so neither is known safe
+        # own_line: the uio bits found on their own line, each the only uio bit found there: two on one line means
+        # one of them follows the other through the chip (a uo_out copy landing on its net), so neither is known
+        # safe. (Its own name: `found` is the cabling profile choose_cabling named, which the result reports, #564.)
         uio_at = {}
         for n, ps in reverse.items():
             if n.startswith("uio["):
                 for g in ps:
                     uio_at.setdefault(g, set()).add(n)
-        found = {k for k in range(8)
+        own_line = {k for k in range(8)
                  if set(reverse.get(signal_name("uio", k), ())) == {lines[signal_name("uio", k)]}
                  and uio_at.get(lines[signal_name("uio", k)]) == {signal_name("uio", k)}}  # fmt: skip
         floats = {signal_bit(n) for n, ok in uio_floating.items() if ok}
@@ -1930,10 +1931,10 @@ def run_wiring_test(rp2, hat, args, log=print, pin_scanner=None):
         # in place: no uio bit found on another line, and most found on their own (an open wire finds none)
         in_place = all(not ps or ps == {line} for ps, line in zip(judged, own)) and \
             2 * sum(ps == {line} for ps, line in zip(judged, own)) >= len(own)  # fmt: skip
-        drivable = found | floats | latched | (fixed if in_place else set())
+        drivable = own_line | floats | latched | (fixed if in_place else set())
         # uio[6:7] are driven last, and only if neither followed another uio bit's walk: following one means a chip
         # output (that bit's uo_out copy) is on its line, through a short or a wrong ribbon.
-        deferred = drivable - found - floats - latched
+        deferred = drivable - own_line - floats - latched
         # Their own lines have the Pi's fixed pull-up, which the reverse walk cannot move: a line it found for one of
         # them is reached through the chip, so that bit is not driven either.
         for k in sorted(deferred):

@@ -15,6 +15,7 @@ the ASIC loopback, and on the shorted bits.
 import contextlib
 import importlib.util
 import itertools
+import json
 import pathlib
 import re
 import socket
@@ -963,6 +964,31 @@ def test_the_boot_checks_verdict_is_unchanged_by_441(board, capsys):
     assert capsys.readouterr().out == f"WIRING: {BOOT_CHECK_RECORDED_AT_B564992[board][1]}\n"
 
 
+# -- --json: the result of a checked board, written as JSON (#564) ----------------------------------------
+
+# What --json writes for cabling_found, for each of the three boards above: the profile the measured map fits, or
+# None where none fits well (choose_cabling's score below 8).
+JSON_CABLING_FOUND = {"correct": "asic", "mirror": None, "uio ribbon missing": "asic"}
+
+
+@pytest.mark.parametrize("board", sorted(BOOT_CHECK_RECORDED_AT_B564992))
+def test_json_writes_a_checked_boards_result_and_leaves_the_verdict_as_it_is(board, monkeypatch, capsys, tmp_path):
+    # Until #564, `found` was reused for a set of uio bits in the chip-loopback branch, so cabling_found held a set,
+    # json.dumps raised, and main() turned the verdict into exit 2 ("failed unexpectedly while judging").
+    wires = {"correct": standard_wires(), "mirror": standard_wires(cabling="mirror"),
+             "uio ribbon missing": standard_wires(unplug=("uio",))}[board]  # fmt: skip
+    result, _log = run_simulated(BoardModel(wires), argv=boot_check_argv())
+    assert result["asic_loopback"]  # the branch that reused the name ran
+    path = tmp_path / "wiring.json"
+    assert (
+        _main(monkeypatch, capsys, lambda: result, argv=["--json", str(path)]) == BOOT_CHECK_RECORDED_AT_B564992[board]
+    )
+    written = json.loads(path.read_text())
+    assert written["cabling_found"] == JSON_CABLING_FOUND[board]
+    assert written["cabling"] == "asic" and written["pass"] == (board == "correct")
+    assert set(written) == set(result)  # every key of the result, none dropped
+
+
 # -- The boot check's line: WIRING: names the ribbon and the pin -----------------------------------------
 
 ASIC = ["--cabling", "asic"]  # as the boot check runs it: the cabling the boards have
@@ -1370,9 +1396,12 @@ class _Hat:
         pass
 
 
-def _main(monkeypatch, capsys, measure, faults=(), heap=60000, mem=None, restore=None, fallbacks=None, start=None):
+def _main(
+    monkeypatch, capsys, measure, faults=(), heap=60000, mem=None, restore=None, fallbacks=None, start=None, argv=()
+):
     """main() with the Pi and the board replaced: `measure` stands in for run_wiring_test; `restore` is what
-    "sdk restore" answers (an exception is raised); `fallbacks` collects tt_sdk_start fallbacks."""
+    "sdk restore" answers (an exception is raised); `fallbacks` collects tt_sdk_start fallbacks; `argv` is added
+    to main's arguments."""
     _Env.faults = list(faults)
     fallbacks = [] if fallbacks is None else fallbacks
     monkeypatch.setattr(ttw, "sdk_fallback", lambda port: fallbacks.append(port))
@@ -1399,7 +1428,7 @@ def _main(monkeypatch, capsys, measure, faults=(), heap=60000, mem=None, restore
     monkeypatch.setattr(ttw, "run_wiring_test", lambda *a, **k: measure())
     monkeypatch.setattr(ttw, "report", lambda result, discover, log=print: None)
     before = {sig: ttw.signal.getsignal(sig) for sig in ttw.STOPS}
-    code = ttw.main(["--port", "/dev/ttyACM0", *ASIC, "--no-daemon"])
+    code = ttw.main(["--port", "/dev/ttyACM0", *ASIC, "--no-daemon", *argv])
     assert {sig: ttw.signal.getsignal(sig) for sig in ttw.STOPS} == before  # handlers given back
     out = capsys.readouterr().out.splitlines()
     assert envs[0].left == [True]  # the Pi is put back whatever happened
