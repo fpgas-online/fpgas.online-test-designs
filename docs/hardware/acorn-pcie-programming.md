@@ -111,7 +111,7 @@ GPIO that supports FPGA updates over PCIe.
 
 ## SPI Flash Layout
 
-The Acorn has a Spansion S25FL256S (256 Mbit = 32 MB) quad-SPI NOR flash.
+The Acorn has a Spansion S25FL256S (256 Mbit = 32 MiB) quad-SPI NOR flash.
 
 ```
 ┌──────────────────────────────────────────────────┐
