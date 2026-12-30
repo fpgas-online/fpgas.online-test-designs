@@ -6,12 +6,13 @@ board's part, so a 35T name on a 100T build is wrong the moment someone adds one
 
 The tests judge what make would run, not how a Makefile spells it: every program-* target of every design is run
 with `make -n` at each variant, and every openFPGALoader command it prints is checked (see loads() for where a
-command may start). The targets come from make's own database: a Makefile that fails, or a program-% pattern rule,
-fails the tests. Nothing is built or programmed.
+command may start). The targets come from make's own database: a Makefile that fails, or a pattern rule written
+`program-…%…:` at the start of its rule line, fails the tests. Nothing is built or programmed.
 
 NOT seen, by choice (the tests read make's output; they do not parse shell): a command after a separator written
-with no space round it (`true;openFPGALoader …`), one inside a quoted string (`bash -c '…'`), and one in a script
-file the recipe runs. No Makefile here does any of these.
+with no space round it (`true;openFPGALoader …`), one inside a quoted string (`bash -c '…'`), one in a script
+file the recipe runs, and a pattern rule written another way (`program-%.a program-%.b:`, `foo-% program-%:`,
+`program%:`). No Makefile here does any of these.
 """
 
 import pathlib
@@ -45,7 +46,8 @@ def program_targets():
         run = subprocess.run(["make", "-pRrq", "-C", str(makefile.parent)], capture_output=True, text=True)
         # 1: a target is out of date, which is no error here. 2: the Makefile failed, and its targets would drop out.
         assert run.returncode in (0, 1) and "# Make data base" in run.stdout, run.stderr
-        # A pattern rule (program-%) runs for any name, so no list of targets can check it: refuse one.
+        # A pattern rule (program-%) runs for any name, so no list of targets can check it: refuse one written first
+        # on its rule line (the other spellings are in the module docstring's NOT seen).
         assert not re.search(r"^program-[^\s:]*%[^\s:]*:", run.stdout, re.M), f"{makefile}: a program-% pattern rule"
         targets = sorted(set(re.findall(r"^(program-[\w.+-]+):", run.stdout, re.M)))
         found += [(makefile.parent.name, t) for t in targets]
