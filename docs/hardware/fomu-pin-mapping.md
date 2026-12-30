@@ -114,11 +114,14 @@ The FPGA's serial pins connect to the RPi's GPIO UART via the GPIO header. This 
 
 | Parameter | Value |
 |-----------|-------|
-| RPi device | `/dev/serial0` → `/dev/ttyAMA0` |
+| RPi device | `/dev/serial0` (whether it is `/dev/ttyAMA0` or `/dev/ttyS0` on the Fomu hosts is not recorded: [issue 252](https://github.com/fpgas-online/fpgas.online-test-designs/issues/252)) |
 | Baud rate | 115200 |
 | Test args | `--port /dev/serial0 --board fomu --skip-banner` |
 
-On the Pi 3B+, `hciuart` is inactive, so `/dev/ttyAMA0` (PL011) is available on GPIO14/15 for FPGA UART. `serial-getty` must be masked (not just stopped) to prevent it from consuming serial data.
+The cable survey of 17 March 2026 recorded `/dev/ttyAMA0` (the PL011, on GPIO14/15), on the grounds that `hciuart` is
+inactive on the Fomu hosts; that was not verified ([issue 252](https://github.com/fpgas-online/fpgas.online-test-designs/issues/252)). On a stock Pi 3B+ Bluetooth holds
+the PL011 and the header's UART is the mini UART, `/dev/ttyS0`. The test uses `/dev/serial0`, so it is right either
+way. `serial-getty` must be masked (not just stopped) to prevent it from consuming serial data.
 
 The header joins iCE40 pin 21 (the design's RX) to the Pi's TXD (GPIO14, pin 8) and iCE40 pin 13 (TX) to the Pi's RXD (GPIO15, pin 10): [the Pi's header](#the-pis-header).
 
