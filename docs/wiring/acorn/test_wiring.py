@@ -256,6 +256,42 @@ def test_the_hat_measures_as_long_as_its_drawing_says():
     assert measure_hat.measure(wiring.HERE / "photos" / photo)["board_mm"] == length
 
 
+@pytest.mark.parametrize(
+    ("turn", "why"),
+    [
+        ("FLIP_LEFT_RIGHT", "the header is not on the right (is the photo mirrored or turned?)"),
+        ("ROTATE_180", "the header is not on the right (is the photo mirrored or turned?)"),
+        ("FLIP_TOP_BOTTOM", "the header is not centred between the mounting holes"),
+    ],
+)
+def test_a_mirrored_or_turned_copy_of_the_hat_photo_is_refused_with_its_reason(turn, why, tmp_path):
+    """The repository's own HAT photo, mirrored or turned: measure_hat refuses it and says why (#205), where a
+    mirrored photo once stopped on a bare ValueError."""
+    import measure_hat
+    from PIL import Image
+
+    hat = wiring.DATA["carriers"]["pi5"]["hat"]
+    copy_ = tmp_path / f"{turn}.png"
+    Image.open(wiring.HERE / "photos" / hat["photo"]).transpose(getattr(Image.Transpose, turn)).save(copy_)
+    with pytest.raises(SystemExit) as e:
+        measure_hat.measure(copy_)
+    assert why in str(e.value)
+
+
+def test_the_pin_1_column_check_refuses_the_hats_own_header_mirrored():
+    """The odd column (pin 1's) must be the inner one (#205). The header the photo measures, as wiring.toml records
+    it, passes; the same two columns mirrored across the measured board (header at the left edge) are refused. Until
+    #205 the check compared the two sorted columns with each other, so it could not fail."""
+    import measure_hat
+
+    hat = wiring.DATA["carriers"]["pi5"]["hat"]
+    left, _top, right, _bottom = measure_hat.measure(wiring.HERE / "photos" / hat["photo"])["board_px"]
+    measure_hat.check_pin1_is_inner("hat", hat["columns"], left, right)
+    mirrored = sorted(left + right - x for x in hat["columns"])
+    with pytest.raises(SystemExit, match="the odd column is the inner one"):
+        measure_hat.check_pin1_is_inner("hat", mirrored, left, right)
+
+
 def test_measure_hat_prints_the_millimetres_and_checks_when_asked_for_both(capsys):
     import measure_hat
 
