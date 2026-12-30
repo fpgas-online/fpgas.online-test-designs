@@ -31,7 +31,7 @@ gateware-arty:
 # -- Program -------------------------------------------------------------------
 
 program-arty:
-	openFPGALoader -b arty build/arty-$(VARIANT)-$(PROGRAM_FLOW)/gateware/digilent_arty.bit
+	openFPGALoader -b $(call ofl_board,arty,$(VARIANT)) build/arty-$(VARIANT)-$(PROGRAM_FLOW)/gateware/digilent_arty.bit
 
 # -- Scan (host-side pin identification) ---------------------------------------
 

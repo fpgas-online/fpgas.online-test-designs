@@ -134,12 +134,13 @@ PORTS = ("JA", "JB", "JC")
 
 # -- Expected cabling: TT group -> HAT port --------------------------------------
 
+# One profile: the cabling every board has. Measured on the TT ASIC hosts on 2026-09-04 (a TT06 board first), and
+# the same on the TT FPGA hosts (the survey of 29 September 2026, #58; docs/wiring/tt-fpga/wiring.toml [cables] and
+# identify_pmod_pins.BOARDS["tt"], which docs/wiring/tt-fpga/test_code_agrees.py holds this to). It puts the HAT's
+# shared JA2-4/JB2-4 lines between ui_in[1:3] and uio[1:3]. Its name stays "asic": the boot check passes
+# `--cabling asic`. A second profile here once had ui_in and uo_out the other way round; it described no board, and
+# `--cabling auto` passed a board cabled that way (#395, #441). Such a board now fails: "swap them".
 CABLINGS = {
-    # Measured on the TT FPGA hosts (docs/hardware/tt-fpga-pin-mapping.md).
-    "fpga": {"ui_in": "JC", "uio": "JB", "uo_out": "JA"},
-    # Measured on the TT ASIC hosts on 2026-09-04 (a TT06 board first): the
-    # mirror image, which puts the HAT's shared JA2-4/JB2-4 lines between
-    # ui_in[1:3] and uio[1:3] instead of between uio[1:3] and uo_out[1:3].
     "asic": {"ui_in": "JA", "uio": "JB", "uo_out": "JC"},
 }
 
@@ -2550,7 +2551,8 @@ def parse_args(argv=None):
         "--cabling",
         choices=["auto", *sorted(CABLINGS)],
         default="auto",
-        help="expected cabling profile, or auto to pick the best fit (default)",
+        help="the cabling to check against: asic, the one every board has; auto (the default) checks against it too, "
+        "and with --controller rp2350 also holds the FPGA breakout's iCE40 in reset, which asic never does",
     )
     parser.add_argument(
         "--method",

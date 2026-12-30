@@ -24,6 +24,7 @@ import types
 
 import pytest
 from fpgas_online_verify import conclusion
+from fpgas_online_verify.boards import tt_fpga
 
 _MOD_PATH = pathlib.Path(__file__).parents[1] / "designs" / "_host" / "tt_pmod_wiring.py"
 _spec = importlib.util.spec_from_file_location("tt_pmod_wiring", _MOD_PATH)
@@ -214,14 +215,26 @@ class BoardModel:
         return levels[self.net(f"rp2:{gpio}")]
 
 
-def standard_wires(controller="rp2040", cabling="fpga", swap=None, unplug=(), drop=()):
-    """The documented cabling as a wires dict.
+# The mirror image of the boards' cabling: ui_in on HAT JC and uo_out on JA. No board is cabled this way, and the
+# script no longer offers it as a profile (#395, #441): a board cabled so fails, "swap them". These tests keep it
+# because only this cabling reaches some of the script's code: the HAT's shared JA2-4/JB2-4 lines between uio and
+# the chip's uo_out, and the latch test. The mirror_profile fixture puts it in ttw.CABLINGS for one test only.
+MIRROR = {"ui_in": "JC", "uio": "JB", "uo_out": "JA"}
+
+
+@pytest.fixture
+def mirror_profile(monkeypatch):
+    monkeypatch.setitem(ttw.CABLINGS, "mirror", MIRROR)
+
+
+def standard_wires(controller="rp2040", cabling="asic", swap=None, unplug=(), drop=()):
+    """A cabling as a wires dict: "asic", the boards' (the default), or "mirror", its mirror image (MIRROR).
 
     *swap* exchanges two RP2 GPIOs' lines; *unplug* removes whole groups;
     *drop* removes single RP2 GPIOs' lines (one broken wire).
     """
     table = ttw.CONTROLLERS[controller]
-    ports = ttw.CABLINGS[cabling]
+    ports = {**ttw.CABLINGS, "mirror": MIRROR}[cabling]
     wires = {}
     for group in ttw.GROUPS:
         if group in unplug:
@@ -467,28 +480,30 @@ def test_hat_ports_are_21_unique_lines_with_ja_jb_shared():
     assert ttw.HAT_GPIO_LABELS[16] == "JC1"
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_shared_lines_per_cabling_profile():
-    # fpga cabling: the HAT's JA2-4/JB2-4 short ties uio[1:3] to the chip's uo_out[1:3].
-    assert ttw.latch_bits("fpga") == [1, 2, 3]
-    assert ttw.shared_partners("fpga")["uio[1]"] == []
+    # The mirror wiring: the HAT's JA2-4/JB2-4 short ties uio[1:3] to the chip's uo_out[1:3].
+    assert ttw.latch_bits("mirror") == [1, 2, 3]
+    assert ttw.shared_partners("mirror")["uio[1]"] == []
     # asic cabling: the same short ties ui_in[1:3] to uio[1:3], both RP2-driven.
     assert ttw.latch_bits("asic") == []
     assert ttw.shared_partners("asic")["ui_in[1]"] == ["uio[1]"]
     assert ttw.shared_partners("asic")["uio[3]"] == ["ui_in[3]"]
     assert ttw.connected_uio("asic", "ui_in[2]") == [2]
-    assert ttw.connected_uio("fpga", "ui_in[2]") == []
+    assert ttw.connected_uio("mirror", "ui_in[2]") == []
 
 
-def test_expected_map_matches_documented_cabling():
-    exp = ttw.expected_map("fpga", asic_loopback=False)
-    # docs/hardware/tt-fpga-pin-mapping.md: ui_in[0] = JC1 = GPIO16 ... ui_in[7] = JC10 = GPIO6
+@pytest.mark.usefixtures("mirror_profile")
+def test_expected_map_under_each_cabling():
+    exp = ttw.expected_map("mirror", asic_loopback=False)
+    # The mirror wiring: ui_in[0] = JC1 = GPIO16 ... ui_in[7] = JC10 = GPIO6
     assert [sorted(exp[f"ui_in[{k}]"]) for k in range(8)] == [[16], [14], [15], [17], [4], [12], [5], [6]]
     assert [sorted(exp[f"uio[{k}]"]) for k in range(8)] == [[7], [10], [9], [11], [26], [13], [3], [2]]
-    with_asic = ttw.expected_map("fpga", asic_loopback=True)
+    with_asic = ttw.expected_map("mirror", asic_loopback=True)
     assert with_asic["uio[0]"] == {7, 8}  # JB1 direct + JA1 through the chip
     assert with_asic["uio[1]"] == {10}  # JB2 and JA2 are the same Pi line
     assert with_asic["uio[7]"] == {2, 18}
-    assert ttw.expected_direct("fpga")["uio[0]"] == 7
+    assert ttw.expected_direct("mirror")["uio[0]"] == 7
     # asic cabling as measured on 4 Sep 2026: ui_in[1] drives the shared line
     # with uio[1], so the chip echoes it onto uo_out[1] = JC2 too.
     asic = ttw.expected_map("asic", asic_loopback=True)
@@ -497,22 +512,31 @@ def test_expected_map_matches_documented_cabling():
     assert asic["uio[1]"] == {10, 14}
     assert asic["uio[4]"] == {26, 4}
     assert ttw.expected_followers("asic", True, "ui_in[1]") == {"uio[1]", "uo_out[1]"}
-    assert ttw.expected_followers("fpga", True, "uio[4]") == {"uo_out[4]"}
+    assert ttw.expected_followers("mirror", True, "uio[4]") == {"uo_out[4]"}
 
 
-def test_choose_cabling():
-    fpga_lines = ttw.profile_lines("fpga")
-    observed = {f"ui_in[{k}]": {fpga_lines[f"ui_in[{k}]"]} for k in range(8)}
-    assert ttw.choose_cabling(observed, {})[0] == "fpga"
+def test_one_cabling_profile_the_boards_cabling():
+    # docs/wiring/tt-fpga/wiring.toml [cables] and identify_pmod_pins.BOARDS["tt"] (test_code_agrees.py holds these).
+    assert ttw.CABLINGS == {"asic": {"ui_in": "JA", "uio": "JB", "uo_out": "JC"}}
+    assert ttw.parse_args([]).cabling == "auto"
+    for gone in ("fpga", "mirror"):
+        with pytest.raises(SystemExit):
+            ttw.parse_args(["--cabling", gone])
+
+
+def test_choose_cabling_names_the_one_profile_and_scores_a_mirror_board_low():
     asic_lines = ttw.profile_lines("asic")
     observed = {f"ui_in[{k}]": {asic_lines[f"ui_in[{k}]"]} for k in range(8)}
-    assert ttw.choose_cabling(observed, {})[0] == "asic"
+    assert ttw.choose_cabling(observed, {}) == ("asic", 8)
+    mirror = {f"ui_in[{k}]": {ttw.PMOD_HAT_PORTS[MIRROR["ui_in"]][k]} for k in range(8)}
+    assert ttw.choose_cabling(mirror, {}) == ("asic", 0)
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_pin_id_labels_and_expectations():
     assert ttw.pin_id_label("ui_in[3]") == "UI3" and ttw.pin_id_label("uio[7]") == "IO7"
-    assert ttw.expected_labels("fpga", True, {"uio[0]": "IO0"}) == {7: "IO0", 8: "IO0"}
-    assert ttw.expected_labels("fpga", False, {"uio[0]": "IO0"}) == {7: "IO0"}
+    assert ttw.expected_labels("mirror", True, {"uio[0]": "IO0"}) == {7: "IO0", 8: "IO0"}
+    assert ttw.expected_labels("mirror", False, {"uio[0]": "IO0"}) == {7: "IO0"}
     assert ttw.expected_labels("asic", True, {"ui_in[1]": "UI1"}) == {10: "UI1", 14: "UI1"}
     ok, rows = ttw.evaluate_pin_id({7: "IO0", 8: "IO0"}, {7: "IO0", 8: "IO0"})
     assert ok and {r["status"] for r in rows} == {"ok", "idle"}
@@ -551,8 +575,9 @@ def test_classify(expected, observed, status):
     assert ttw.classify(expected, observed) == status
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_evaluate_untested_required_row_fails():
-    expected = ttw.expected_map("fpga", False)
+    expected = ttw.expected_map("mirror", False)
     observed = {name: set(pins) for name, pins in expected.items() if name.startswith("ui_in")}
     ok, rows, _shorts = ttw.evaluate(observed, expected, set(observed), set(expected))
     assert not ok
@@ -561,10 +586,11 @@ def test_evaluate_untested_required_row_fails():
     assert ok
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_evaluate_cross_checks_override_ok():
-    expected = ttw.expected_map("fpga", True)
+    expected = ttw.expected_map("mirror", True)
     observed = {n: set(p) for n, p in expected.items()}
-    direct = ttw.expected_direct("fpga")
+    direct = ttw.expected_direct("mirror")
     # Reverse walk says uio[0]'s own line is JA1, not JB1 -> ribbons swapped.
     _ok, rows, _ = ttw.evaluate(
         observed, expected, set(observed), set(observed), direct=direct, reverse={"uio[0]": {8}}
@@ -624,10 +650,11 @@ def test_cmd_timeout_raises():
 # -- Simulated end-to-end runs -------------------------------------------------------------
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_correct_wiring_with_factory_loopback_passes():
     # The chip starts on some project that drives uio: selecting the factory
     # test must be what makes uio (and uo_out through it) testable.
-    model = BoardModel(standard_wires(), project="drives_uio")
+    model = BoardModel(standard_wires(cabling="mirror"), project="drives_uio")
     result, _log = run_simulated(model)
     assert result["asic_loopback"] is True
     assert result["pass"] is True, [r for r in result["rows"] if r["status"] != "ok"]
@@ -646,15 +673,16 @@ def test_correct_wiring_with_factory_loopback_passes():
     assert set(JA) | {2, 3} <= held
     assert not held & ((set(JC) | set(JB)) - set(JA) - {2, 3, 16})
     assert result["latch"] == {"uio[1]": True, "uio[2]": True, "uio[3]": True}
-    assert result["cabling"] == "fpga"
-    docs = ttw.format_docs_table({k: set(v) for k, v in result["observed"].items()}, "rp2040", "fpga", True)
+    assert result["cabling"] == "mirror"
+    docs = ttw.format_docs_table({k: set(v) for k, v in result["observed"].items()}, "rp2040", "mirror", True)
     assert "| uo_out[0] | 5           | JA1          | 8        | factory-test loopback via uio[0] |" in docs
     assert "| uo_out[1] | 6           | JA2/JB2      | 10       | factory-test loopback via uio[1] |" in docs
     assert "| ui_in[7]  | 20          | JC10         | 6        | wiring test |" in docs
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_no_loopback_when_chip_drives_uio_tests_ui_in_only():
-    model = BoardModel(standard_wires(), project="drives_uio")
+    model = BoardModel(standard_wires(cabling="mirror"), project="drives_uio")
     result, _log = run_simulated(model, argv=["--asic-project", "none"])
     assert result["asic_loopback"] is False
     assert set(statuses(result, "ui_in").values()) == {"ok"}
@@ -663,11 +691,12 @@ def test_no_loopback_when_chip_drives_uio_tests_ui_in_only():
     assert model.contentions == []
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_no_loopback_on_quiet_chip_tests_floating_uio_bits():
     # uio[1:3] share a Pi line with an ASIC-driven uo_out and uio[6:7] sit on
     # the Pi's 1.8k I2C pull-ups: neither follows the RP2's pulls, so only
     # uio[0], uio[4] and uio[5] are driven.
-    model = BoardModel(standard_wires(), project="quiet")
+    model = BoardModel(standard_wires(cabling="mirror"), project="quiet")
     result, _log = run_simulated(model, argv=["--asic-project", "none"])
     st = statuses(result, "uio")
     assert {k for k in st if st[k] == "ok"} == {0, 4, 5}
@@ -698,8 +727,9 @@ def test_factory_project_unavailable_without_strict_is_noted():
     assert model.contentions == []
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_swapped_ui_in_bits_fail_as_miswired():
-    model = BoardModel(standard_wires(swap=(RP2040["ui_in"][0], RP2040["ui_in"][1])))
+    model = BoardModel(standard_wires(cabling="mirror", swap=(RP2040["ui_in"][0], RP2040["ui_in"][1])))
     result, _log = run_simulated(model)
     rows = rows_by_name(result)
     assert result["pass"] is False
@@ -709,6 +739,7 @@ def test_swapped_ui_in_bits_fail_as_miswired():
     assert model.contentions == []
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_swapped_ja_jb_ribbons_are_caught_by_the_reverse_walk():
     # The forward walk cannot tell: uio[k] lights JA[k] directly and JB[k]
     # through the chip, the same set as the correct cabling.
@@ -731,8 +762,9 @@ def test_unplugged_ui_in_ribbon_fails_as_open():
     assert set(statuses(result, "uio").values()) == {"ok"}
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_unplugged_uo_out_ribbon_shows_in_uio_rows():
-    model = BoardModel(standard_wires(unplug=("uo_out",)))
+    model = BoardModel(standard_wires(cabling="mirror", unplug=("uo_out",)))
     result, _log = run_simulated(model)
     st = statuses(result, "uio")
     assert result["pass"] is False
@@ -742,9 +774,10 @@ def test_unplugged_uo_out_ribbon_shows_in_uio_rows():
     assert result["latch"] == {"uio[1]": False, "uio[2]": False, "uio[3]": False}
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_single_broken_wire_on_shared_line_is_caught_by_latch():
     # JB2 (uio[1]) broken; the Pi still sees GPIO10 from uo_out[1] via JA2.
-    model = BoardModel(standard_wires(drop=(RP2040["uio"][1],)))
+    model = BoardModel(standard_wires(cabling="mirror", drop=(RP2040["uio"][1],)))
     result, _log = run_simulated(model)
     rows = rows_by_name(result)
     assert result["pass"] is False
@@ -753,8 +786,9 @@ def test_single_broken_wire_on_shared_line_is_caught_by_latch():
     assert result["latch"]["uio[1]"] is False and result["latch"]["uio[2]"] is True
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_short_between_ribbon_lines_is_reported():
-    model = BoardModel(standard_wires(), extra_shorts=[("pi:16", "pi:17")])
+    model = BoardModel(standard_wires(cabling="mirror"), extra_shorts=[("pi:16", "pi:17")])
     result, _log = run_simulated(model)
     rows = rows_by_name(result)
     assert result["pass"] is False
@@ -828,15 +862,19 @@ def test_asic_cabling_is_detected_and_passes():
     assert "| uo_out[1] | 6           | JC2          | 14       | factory-test loopback via uio[1] |" in docs
 
 
-def test_asic_cabling_against_the_fpga_profile_fails():
-    model = BoardModel(asic_wires())
-    result, _log = run_simulated(model, argv=["--cabling", "fpga"])
-    assert result["cabling"] == "fpga"
-    assert result["pass"] is False
-    assert rows_by_name(result)["ui_in[0]"]["status"] == "miswired"
+@pytest.mark.parametrize("argv", [[], ["--cabling", "asic"]])
+def test_a_mirror_cabled_board_fails_and_is_told_to_swap_the_ribbons(argv):
+    # Before #441, auto passed this board: the profile it fitted described no board.
+    result, log = run_simulated(BoardModel(standard_wires(cabling="mirror"), project="drives_uio"), argv=argv)
+    assert result["cabling"] == "asic" and result["pass"] is False
+    code, line = ttw.verdict(result)
+    assert code == 1
+    assert line.startswith("the ui_in and uo_out ribbons are on each other's HAT ports (JC and JA): swap them")
+    assert "\nBest-fitting cabling profile: asic (score 3/18)" in log
 
 
-@pytest.mark.parametrize("wires,cabling", [(standard_wires(), "fpga"), (asic_wires(), "asic")])
+@pytest.mark.usefixtures("mirror_profile")
+@pytest.mark.parametrize("wires,cabling", [(standard_wires(cabling="mirror"), "mirror"), (asic_wires(), "asic")])
 def test_pin_id_rounds_decode_every_name(wires, cabling):
     model = BoardModel(wires, project="drives_uio")
     result, _log = run_simulated(model, pin_id=True)
@@ -855,17 +893,21 @@ def test_pin_id_rounds_decode_every_name(wires, cabling):
     assert model.contentions == []
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_pin_id_shares_the_reverse_walks_blind_spot_on_swapped_ribbons():
-    # A JA/JB swap gives the same label on the same lines (direct vs echoed),
-    # so pin-id alone passes; the reverse walk in the same run still fails it.
+    # A JA/JB swap of the mirror wiring (ui_in stays on JC) gives the same label on the same lines (direct vs
+    # echoed), so pin-id alone passes; the reverse walk in the same run still fails it. The rounds must have run:
+    # pin_id_ok is also True when none did.
     model = BoardModel(swapped_ja_jb_wires())
     result, _log = run_simulated(model, pin_id=True)
+    assert list(result["pin_id"]) == ["ui_in", "ui_in[0]", "uio"]
     assert result["pin_id_ok"] is True
     assert result["pass"] is False
 
 
+@pytest.mark.usefixtures("mirror_profile")
 def test_pin_id_reports_an_open_line():
-    model = BoardModel(standard_wires(drop=(RP2040["ui_in"][5],)))
+    model = BoardModel(standard_wires(cabling="mirror", drop=(RP2040["ui_in"][5],)))
     result, _log = run_simulated(model, pin_id=True)
     rows = {r["gpio"]: r for r in result["pin_id"]["ui_in"]["rows"]}
     assert rows[12]["status"] == "open" and rows[12]["expected"] == "UI5"
@@ -879,6 +921,46 @@ def test_discover_mode_reports_without_verdict(capsys):
     out = capsys.readouterr().out
     assert "signals reached a Pi GPIO" in out
     assert "Wiring check" not in out
+
+
+# -- The boot check's own argv, unchanged by #441 ---------------------------------------------------------
+
+# The verdict (exit code, the line after WIRING:) of three boards under the boot check's exact arguments, RECORDED
+# from main b564992, before #441 removed the mirror-image profile, by running these same boards through that code.
+# #441 must leave all three byte for byte as they were.
+BOOT_CHECK_RECORDED_AT_B564992 = {
+    "correct": (0, "all 24 Pmod signals reached the Pi where they should: ui_in on HAT JA, uio on HAT JB, uo_out on "
+                   "HAT JC (uo_out through the chip)"),
+    "mirror": (1, "the ui_in and uo_out ribbons are on each other's HAT ports (JC and JA): swap them; and some uio "
+                  "signals could not be tested until then"),
+    "uio ribbon missing": (1, "the uio ribbon (to HAT JB): none of its signals reached the Pi (not plugged in, or "
+                              "broken)"),
+}  # fmt: skip
+
+
+def boot_check_argv():
+    """The wiring test's arguments exactly as the boot check builds them (tt_fpga.TTFPGA.script_tests)."""
+    spec = tt_fpga.TTFPGA.script_tests["wiring"]
+    values = {"port": "/dev/ttyACM0", "controller": "rp2040", "asic_project": "tt_um_factory_test"}
+    return [a.format(**values) for a in spec["args"]]
+
+
+def test_the_boot_checks_argv_is_the_one_recorded():
+    assert boot_check_argv() == ["--port", "/dev/ttyACM0", "--controller", "rp2040", "--cabling", "asic",
+                                 "--no-daemon", "--asic-project", "tt_um_factory_test",
+                                 "--time-limit", "90"]  # fmt: skip
+
+
+@pytest.mark.parametrize("board", sorted(BOOT_CHECK_RECORDED_AT_B564992))
+def test_the_boot_checks_verdict_is_unchanged_by_441(board, capsys):
+    wires = {"correct": standard_wires(), "mirror": standard_wires(cabling="mirror"),
+             "uio ribbon missing": standard_wires(unplug=("uio",))}[board]  # fmt: skip
+    result, _log = run_simulated(BoardModel(wires), argv=boot_check_argv())
+    code, line = ttw.verdict(result)
+    assert (code, line) == BOOT_CHECK_RECORDED_AT_B564992[board]
+    capsys.readouterr()
+    ttw.said(line)
+    assert capsys.readouterr().out == f"WIRING: {BOOT_CHECK_RECORDED_AT_B564992[board][1]}\n"
 
 
 # -- The boot check's line: WIRING: names the ribbon and the pin -----------------------------------------
@@ -1854,7 +1936,8 @@ def test_a_good_rp2350_chip_board_passes_and_its_project_selector_reset_is_never
     """RP2350 GPIO1 is CRESET_B on the FPGA breakout and CTRL_SEL_nRST on a chip board: `creset` is never sent."""
     assert ttw.parse_args(V3_ASIC).fpga_reset is False
     assert ttw.parse_args(["--controller", "rp2350"]).fpga_reset is True  # an FPGA board, as before
-    assert ttw.parse_args(["--controller", "rp2350", "--cabling", "fpga"]).fpga_reset is True
+    with pytest.raises(SystemExit):  # the profile is gone (#441); auto above still holds the iCE40 in reset
+        ttw.parse_args(["--controller", "rp2350", "--cabling", "fpga"])
     with pytest.raises(SystemExit):
         ttw.parse_args([*V3_ASIC, "--fpga-reset"])
     sent = []
