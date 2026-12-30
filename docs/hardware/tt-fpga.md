@@ -240,8 +240,8 @@ openFPGALoader -b tt_fpga -d /dev/ttyACM0 bitstream.bin
 2. The RP2350:
    - Asserts `CRESET` (GPIO1) to reset the FPGA
    - Transfers the bitstream over SPI (SCK=GPIO6, MOSI=GPIO3, SS=GPIO5)
-   - Releases `CRESET` with a pull-up (`CDONE` is not read, [fpga-tools #17](https://github.com/fpgas-online/fpgas.online-fpga-tools/issues/17): the tests that follow are what show the design is running)
    - Starts the 50 MHz clock on GPIO16
+   - Releases `CRESET` with a pull-up (`CDONE` is not read, [fpga-tools #17](https://github.com/fpgas-online/fpgas.online-fpga-tools/issues/17): the tests that follow are what show the design is running)
    - Leaves the SPI pins and every `ui_in`, `uo_out` and `uio` pin (GPIO17-40) high-impedance, so the Pi can
      drive and read them through the Pmod HAT
 3. openFPGALoader exits non-zero when any of that failed, and prints `SRAM programming complete` when it all
