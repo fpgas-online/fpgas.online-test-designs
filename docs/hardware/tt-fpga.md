@@ -276,7 +276,7 @@ each site. Each board's `status.json` (e.g.
 `https://tinytapeout.fpgas.online/board/fpga-1/status.json`) reports the Pi
 daemon's `/health` plus `reachable`, and is the quickest liveness check.
 
-**Board firmware:** a Tiny Tapeout SDK release (the stock `ttdbv3` build stalls at boot). Which release a board
+**Board firmware:** a Tiny Tapeout SDK release (the stock `ttdbv3` build hangs at boot). Which release a board
 runs is not written here, because it changes: the boot check prints it as its `SDK release:` line, and its `sdk`
 test fails a combination not recorded as supported ([the `sdk` test](../verify/tt-fpga.md#the-sdk-test) has the
 table). With a supported release the

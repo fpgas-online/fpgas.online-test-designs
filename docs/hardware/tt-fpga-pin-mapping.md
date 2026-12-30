@@ -52,7 +52,7 @@ The iCE40 is programmed via the RP2350 over USB CDC, not directly from the RPi.
 
 | Parameter      | Value                                                 |
 | -------------- | ----------------------------------------------------- |
-| Interface      | RP2350, SPI bit by bit → iCE40 configuration port     |
+| Interface      | RP2350's SPI0 at 2 MHz → iCE40 configuration port     |
 | USB device     | `/dev/ttyACM0` (MicroPython REPL)                     |
 | USB VID:PID    | `2e8a:0005` (MicroPython Board in FS mode)            |
 | Tool           | `openFPGALoader -b tt_fpga -d /dev/ttyACM0 <bitstream>` |
@@ -72,7 +72,7 @@ build, 0.0.post105 or later) does every load:
    filesystem)
 2. On the RP2350:
    - Assert CRESET_B low, then high (reset iCE40 into config mode)
-   - Bit-bang the bitstream over SPI (SCK GPIO6, MOSI GPIO3, SS GPIO5)
+   - Send the bitstream with the RP2350's SPI0 at 2 MHz (SCK GPIO6, MOSI GPIO3); SS is GPIO5, driven as a plain pin
    - Release CRESET_B with a pull-up; CDONE is not read
      ([fpga-tools #17](https://github.com/fpgas-online/fpgas.online-fpga-tools/issues/17))
    - Start the 50 MHz PWM clock on GPIO16
