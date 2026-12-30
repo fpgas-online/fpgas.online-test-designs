@@ -50,7 +50,7 @@ Source: [LiteSPI library](https://github.com/litex-hub/litespi)
 |------|-------|-------------|
 | 1 | Manufacturer ID | Identifies the flash vendor (e.g., `0x20` = Micron, `0x01` = Spansion/Cypress, `0xEF` = Winbond) |
 | 2 | Device Type | Memory type code |
-| 3 | Capacity | Encoded capacity (e.g., `0x18` = 2^24 = 16 MB) |
+| 3 | Capacity | Encoded capacity (e.g., `0x18` = 2^24 bytes = 16 MiB) |
 
 3. The firmware prints the JEDEC ID over UART.
 
@@ -105,12 +105,12 @@ With `--bios` it reads a standard LiteX BIOS boot instead, and passes if any lin
 
 | Capacity Byte | Flash Size |
 |--------------|------------|
-| `0x14` | 1 MB (8 Mbit) |
-| `0x15` | 2 MB (16 Mbit) |
-| `0x16` | 4 MB (32 Mbit) |
-| `0x17` | 8 MB (64 Mbit) |
-| `0x18` | 16 MB (128 Mbit) |
-| `0x19` | 32 MB (256 Mbit) |
+| `0x14` | 1 MiB (8 Mbit) |
+| `0x15` | 2 MiB (16 Mbit) |
+| `0x16` | 4 MiB (32 Mbit) |
+| `0x17` | 8 MiB (64 Mbit) |
+| `0x18` | 16 MiB (128 Mbit) |
+| `0x19` | 32 MiB (256 Mbit) |
 
 Source: [JEDEC JEP106 manufacturer ID standard](https://www.jedec.org/standards-documents/docs/jep-106ab)
 
