@@ -103,7 +103,7 @@ sudo fpgas-acorn-debug identify     # the running build and the flash's part, JE
 | SPI Flash        | S25FL256S (256 Mbit, quad SPI)   |
 | PCIe             | Gen2 x4 (M.2 M-key)              |
 | Form factor      | M.2 2280                         |
-| Power            | Via M.2 / mPCIe slot (3.3V)      |
+| Power            | Via the M.2 slot (3.3 V)         |
 | Process          | 28 nm HPL                        |
 
 Sources: the device, the package and the PCIe x4 lanes (`pcie_x4`) from LiteX's [sqrl_acorn.py](https://github.com/litex-hub/litex-boards/blob/master/litex_boards/platforms/sqrl_acorn.py)
@@ -113,8 +113,10 @@ uses; the DDR3 parts from
 SPI flash design ([`spiflash_soc_acorn.py`](../../designs/spi-flash-id/gateware/spiflash_soc_acorn.py)) and the JEDEC
 ID the check reads from it (`0102194d0180`, `tests/test_identity.py`); the M.2 form factor from
 [`wiring.toml`](../wiring/acorn/wiring.toml). The logic cell, flip-flop, DSP, block RAM, transceiver and process
-figures are Xilinx's for the XC7A200T (the 7 Series overview, DS180), and the power row has no source here: these
-have not been checked.
+figures are Xilinx's for the XC7A200T (the 7 Series overview, DS180): these have not been checked. The power row is
+from the docs site's [Acorn specifications](https://docs.fpgas.online/en/latest/boards/acorn/overview/specifications.html)
+page, which cites the NiteFury schematic, pages 2 and 8, as
+[Power for an Acorn](https://docs.fpgas.online/en/latest/boards/acorn/setup/power.html) says.
 
 ## Compatible Boards
 
