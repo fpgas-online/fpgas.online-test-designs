@@ -189,7 +189,7 @@ No fixed sleeps — all waits use polling with bounded timeouts.
 
 ## TT FPGA Programming
 
-The TT FPGA Demo Board v3 has an RP2350 microcontroller that **programs** the iCE40 FPGA by bit-banged SPI. After programming, the RP2350 releases its GPIO pins to high-impedance (input mode) so the RPi can communicate directly with the FPGA.
+The TT FPGA Demo Board v3 has an RP2350 microcontroller that **programs** the iCE40 FPGA over SPI, with its SPI0 at 2 MHz. After programming, the RP2350 releases its GPIO pins to high-impedance (input mode) so the RPi can communicate directly with the FPGA.
 
 The RPi connects to the FPGA through the same PMOD HAT used for all other boards — PMOD cables run from the RPi's PMOD HAT to the PMOD headers on the TT Demo Board, which connect directly to iCE40 pins. The PMOD tests reach the FPGA this way, as on an Arty or a Fomu. The UART test does not: it goes through `tt_test_wrapper.py` and the RP2350's USB bridge (`/dev/ttyACM0`), as below.
 

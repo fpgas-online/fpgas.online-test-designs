@@ -73,9 +73,9 @@ build, 0.0.post105 or later) does every load:
 2. On the RP2350:
    - Assert CRESET_B low, then high (reset iCE40 into config mode)
    - Send the bitstream with the RP2350's SPI0 at 2 MHz (SCK GPIO6, MOSI GPIO3); SS is GPIO5, driven as a plain pin
+   - Start the 50 MHz PWM clock on GPIO16
    - Release CRESET_B with a pull-up; CDONE is not read
      ([fpga-tools #17](https://github.com/fpgas-online/fpgas.online-fpga-tools/issues/17))
-   - Start the 50 MHz PWM clock on GPIO16
 3. Release the SPI pins and every shared GPIO (GPIO17-40) to high-Z: inputs with no pull
 4. Exit non-zero if any of that failed; print `SRAM programming complete` if all of it worked
 
