@@ -93,9 +93,15 @@ def check_pin1_is_inner(path, columns, left, right):
 
     `columns` holds the two columns' centres as photo pixel coordinates, pin 1's first: the order `measure` returns
     and the drawings use. `left` and `right` are the board's first and last dark pixel across the photo. Each
-    column's distance is to the nearer of the board's two edges, so a photo whose header sits at the other edge
-    (mirrored) has its first column nearer an edge and is refused. Distances are between pixel boundaries, as in
-    `measure`: a column's centre is the middle of its pixel, the right edge one past the last dark pixel."""
+    column's distance is to the nearer of the board's two edges, so a header at the other edge, its columns in the
+    same order (mirrored), has its first column nearer an edge and is refused. Distances are between pixel
+    boundaries, as in `measure`: a column's centre is the middle of its pixel, the right edge one past the last dark
+    pixel.
+
+    In `measure` this check does not catch a mirrored photo: the pads are searched for only by the right-hand edge,
+    so `measure` stops first, with "the header is not on the right", and the two columns it does find are both
+    nearer that edge, pin 1's the inner one. The check holds the order `measure` returns to the Raspberry Pi's, and
+    test_wiring.py calls it with wiring.toml's columns mirrored to show that it can fail."""
     edge = [min(x + 0.5 - left, right + 1 - (x + 0.5)) for x in columns]
     if not edge[0] > edge[1]:
         raise SystemExit(
