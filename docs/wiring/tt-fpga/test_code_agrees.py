@@ -24,6 +24,7 @@ W = wiring.WIRING
 PIN_ID = REPO / "designs/pmod-pin-id/host/identify_pmod_pins.py"
 PIN_ID_GATEWARE = REPO / "designs/pmod-pin-id/gateware/pmod_pin_id_tt.py"
 LOOPBACK = REPO / "designs/pmod-loopback/host/test_pmod_loopback.py"
+CHIP_WIRING = REPO / "designs/_host/tt_pmod_wiring.py"  # the wiring test of a board with a Tiny Tapeout chip
 PLATFORM = REPO / "designs/_shared/tt_fpga_platform.py"
 LOADING = REPO / "docs/hardware/tt-fpga.md"  # what our openFPGALoader does, from its source in its own repository
 BRIDGE = REPO / "designs/_host/tt_test_wrapper.py"
@@ -77,6 +78,14 @@ def test_the_pin_identification_table_is_the_wiring_wire_for_wire():
     ours = [(w.gpio, str(w.fpga_pin), f"HAT {w.port}.{w.pin} <- {w.signal}") for w in W.wires]
     assert board["pins"] == ours
     assert board["wires"] == len(W.wires)
+
+
+def test_the_chip_boards_wiring_test_has_one_cabling_and_it_is_the_wirings():
+    """tt_pmod_wiring.py's CABLINGS: one profile, each group on the HAT port its cable goes to (#395). The boot
+    check runs it with --cabling asic; with auto, a run by hand, it scores every profile, so a second one would
+    let a board cabled that way pass."""
+    expected = {group: W.cables[W.groups[group]["header"]] for group in ("ui_in", "uio", "uo_out")}
+    assert literal(CHIP_WIRING, "CABLINGS") == {"asic": expected}
 
 
 def test_the_pmod_hat_ports_are_the_ones_the_pin_identification_test_scans():
