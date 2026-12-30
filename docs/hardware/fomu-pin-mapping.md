@@ -118,7 +118,10 @@ The FPGA's serial pins connect to the RPi's GPIO UART via the GPIO header. This 
 | Baud rate | 115200 |
 | Test args | `--port /dev/serial0 --board fomu --skip-banner` |
 
-On the Pi 3B+, `hciuart` is inactive, so `/dev/ttyAMA0` (PL011) is available on GPIO14/15 for FPGA UART. `serial-getty` must be masked (not just stopped) to prevent it from consuming serial data.
+A site Pi 3B+ has `dtoverlay=disable-bt`, so Bluetooth does not take the PL011 and GPIO14/15 are `/dev/ttyAMA0`
+([the NeTV2's serial device by host](netv2-pin-mapping.md#serial-device-by-host) gives the source); a Pi 3B+ without
+that overlay has the mini UART, `/dev/ttyS0`, there. `serial-getty` must be masked (not just stopped) to prevent it
+from consuming serial data.
 
 The header joins iCE40 pin 21 (the design's RX) to the Pi's TXD (GPIO14, pin 8) and iCE40 pin 13 (TX) to the Pi's RXD (GPIO15, pin 10): [the Pi's header](#the-pis-header).
 
