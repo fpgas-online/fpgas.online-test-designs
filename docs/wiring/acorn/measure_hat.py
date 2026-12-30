@@ -88,6 +88,22 @@ def fit_line(points):
     return a, b, max(abs(a + b * i - v) for i, v in points)
 
 
+def check_pin1_is_inner(path, columns, left, right):
+    """Refuse a header whose odd column (pin 1's) is not the inner one, as it is on a Raspberry Pi.
+
+    `columns` holds the two columns' centres as photo pixel coordinates, pin 1's first: the order `measure` returns
+    and the drawings use. `left` and `right` are the board's first and last dark pixel across the photo. Each
+    column's distance is to the nearer of the board's two edges, so a photo whose header sits at the other edge
+    (mirrored) has its first column nearer an edge and is refused. Distances are between pixel boundaries, as in
+    `measure`: a column's centre is the middle of its pixel, the right edge one past the last dark pixel."""
+    edge = [min(x + 0.5 - left, right + 1 - (x + 0.5)) for x in columns]
+    if not edge[0] > edge[1]:
+        raise SystemExit(
+            f"{path}: the odd column (pin 1's) is {edge[0]:.1f} px from the board's nearer edge and the even one "
+            f"{edge[1]:.1f}: on a Raspberry Pi the odd column is the inner one (is the photo mirrored?)"
+        )
+
+
 def measure(path):
     im = Image.open(path).convert("L")
     w, h = im.size
@@ -132,6 +148,13 @@ def measure(path):
     for x, _ in pads:
         bins[round(x / (size / 2))] = bins.get(round(x / (size / 2)), 0) + 1
     lines = sorted(sorted(bins, key=bins.get)[-2:])
+    if len(lines) != 2:
+        # The prepared photo has the header at its right-hand edge, which is the only place searched; a mirrored or
+        # turned photo has it at the left, and nothing is found here.
+        raise SystemExit(
+            f"{path}: {len(pads)} header pads found by the right-hand edge, in {len(lines)} columns, not 2: the "
+            f"header is not on the right (is the photo mirrored or turned?)"
+        )
     found = []
     for k in lines:
         near = [p for p in pads if abs(p[0] - k * size / 2) <= size / 2]
@@ -182,8 +205,7 @@ def measure(path):
     left = sum(left) / 2
     if lefts[-1] - lefts[0] > 2:
         raise SystemExit(f"{path}: the board's left edge is not straight along the header's rows: {lefts}")
-    if not right - columns[1] < right - columns[0]:
-        raise SystemExit(f"{path}: the odd column (pin 1's) is not the inner one")
+    check_pin1_is_inner(path, columns, left, right)
 
     # The M.2 socket: grey moulding on the black board, between the left-hand holes and the header, above the
     # top holes' line plus 8 mm.
