@@ -370,10 +370,12 @@ RUN = {
     "blade": "Run the check. Nothing is sent to the site: `--no-publish` makes sure.",
 }
 RESULT = (
-    "There is one result, **pass** or **fail**, and only a pass exits 0. The summary on the terminal lists every "
-    "test in the order it ran, with its result. A check that did not pass ends with `RESULT:`. Under `RESULT:` come "
-    "a `failed:` line for each failed test, a `not run:` line for the tests that did not run and why, and "
-    "`What to do:`."
+    "There is one result, **pass** or **fail**, and only a pass exits 0. The summary on the terminal lists every test"
+    " in the order it ran, with its result. The summary of a check that did not pass ends with a part that starts "
+    "with `RESULT:`. After `RESULT:` and any reason come a line for each board with its result and, under it, the "
+    "board's `fault:`, `failed:`, `not run:` (one for each reason tests did not run) and `warning` lines; then any "
+    "`changed:` lines and `What to do:`; then, when the JSON report is written to a file, the line `The whole report,"
+    " for a program to read (JSON):` with the file; and a row of `*` closes it."
 )
 
 
