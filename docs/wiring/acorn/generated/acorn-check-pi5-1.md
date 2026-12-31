@@ -41,7 +41,7 @@ sudo fpgas-acorn-verify --no-publish
 
 ## Check
 
-There is one result, **pass** or **fail**, and only a pass exits 0. The summary on the terminal lists every test in the order it ran, with its result. A check that did not pass ends with `RESULT:`. Under `RESULT:` come a `failed:` line for each failed test, a `not run:` line for the tests that did not run and why, and `What to do:`.
+There is one result, **pass** or **fail**, and only a pass exits 0. The summary on the terminal lists every test in the order it ran, with its result. The report of a check that did not pass ends with a part that starts with `RESULT:`. Under `RESULT:` come a line for each board with its result, a `failed:` line for each failed test, a `not run:` line for the tests that did not run and why, and `What to do:`; then, when the report is kept in a file, the line `The whole report, for a program to read (JSON):` with the file, and a row of `*` closes it.
 
 A pass, here as `fpgas-verify` prints it (on a host set up for an Acorn the two programs print the same):
 
