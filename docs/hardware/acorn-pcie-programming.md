@@ -115,22 +115,24 @@ The Acorn has a Spansion S25FL256S (256 Mbit = 32 MiB) quad-SPI NOR flash.
 
 ```
 ┌──────────────────────────────────────────────────┐
-│ 0x00000000  Fallback bitstream (golden image)    │  ~4 MB
+│ 0x00000000  Fallback bitstream (golden image)    │  4 MiB
 │             - Always boots first                 │
 │             - Sets NEXT_CONFIG_ADDR = 0x400000   │
 │             - Has PCIe + LiteX + SPI Flash       │
 │             - PROTECTED — see safety rules        │
 ├──────────────────────────────────────────────────┤
-│ 0x00400000  Operational bitstream (updatable)    │  ~4 MB
+│ 0x00400000  Operational bitstream (updatable)    │  4 MiB
 │             - Chain-loaded by fallback           │
 │             - Has TIMER_CFG watchdog             │
 │             - Updated via PCIe (litepcie_util)   │
 │             - If broken, watchdog → fallback     │
 ├──────────────────────────────────────────────────┤
-│ 0x00800000  Free space                           │  ~24 MB
+│ 0x00800000  Free space                           │  24 MiB
 │             (available for data/additional images)│
 └──────────────────────────────────────────────────┘
 ```
+
+Each size is the region's, from the start addresses: 0x400000 bytes is 4 MiB, and the free space runs from 0x800000 to the end of the 32 MiB.
 
 ## Multiboot Mechanism
 
