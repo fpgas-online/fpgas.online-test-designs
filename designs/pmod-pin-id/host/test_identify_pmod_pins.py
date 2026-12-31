@@ -1,7 +1,7 @@
 """Tests for the board-validation logic in identify_pmod_pins.py.
 
 These cover the pure expected-vs-decoded comparison used by `--board` mode.
-The GPIO bit-bang reading needs real hardware (and libgpiod), but the
+The GPIO edge capture needs real hardware (and libgpiod), but the
 wiring-verdict logic must be correct without either — a miswired or
 unprogrammed board must never be scored PASS.
 """
