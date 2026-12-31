@@ -43,7 +43,7 @@ sudo fpgas-acorn-verify --no-publish
 
 ## Check
 
-There is one result, **pass** or **fail**, and only a pass exits 0. The summary on the terminal lists every test in the order it ran, with its result. The report of a check that did not pass ends with a part that starts with `RESULT:`. Under `RESULT:` come a line for each board with its result, a `failed:` line for each failed test, a `not run:` line for the tests that did not run and why, and `What to do:`; then, when the report is kept in a file, the line `The whole report, for a program to read (JSON):` with the file, and a row of `*` closes it.
+There is one result, **pass** or **fail**, and only a pass exits 0. The summary on the terminal lists every test in the order it ran, with its result. The summary of a check that did not pass ends with a part that starts with `RESULT:`. After `RESULT:` and any reason come a line for each board with its result and, under it, the board's `fault:`, `failed:`, `not run:` (one for each reason tests did not run) and `warning` lines; then any `changed:` lines and `What to do:`; then, when the JSON report is written to a file, the line `The whole report, for a program to read (JSON):` with the file; and a row of `*` closes it.
 
 On a Compute Blade the result is `fail`: [The Acorn check](https://docs.fpgas.online/en/latest/boards/acorn/checks/about.html) says why. On a host set up for an Acorn, `fpgas-verify` and `fpgas-acorn-verify` print the same. This is what a Compute Blade with a Compute Module 5 prints in a boot with the header's serial port on. The card is an Acorn CLE-101, on the image it was sold with:
 
