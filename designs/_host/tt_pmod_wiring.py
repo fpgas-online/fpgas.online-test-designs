@@ -1271,7 +1271,7 @@ def pin_id_label(name):
 
 
 def load_sibling(name, script_dir=None):
-    """Import the host script `name` (identify_pmod_pins, the bit-bang decoder; tt_dip_switches, the pinctrl
+    """Import the host script `name` (identify_pmod_pins, the UART decoder; tt_dip_switches, the pinctrl
     helpers) from next to this script, as the package installs them, or from where the repository keeps it.
     None when it is in neither place."""
     import importlib.util
