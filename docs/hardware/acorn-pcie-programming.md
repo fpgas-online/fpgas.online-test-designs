@@ -366,7 +366,7 @@ D=0001:01:00.0
 # Our SoC must be the one answering, or the tool would poke the factory design's registers.
 [ "$(cat /sys/bus/pci/devices/$D/vendor):$(cat /sys/bus/pci/devices/$D/device)" = "0x10ee:0x7021" ] || { echo "our SoC is not running: redo step 1"; exit 1; }
 orig=$(setpci -s $D COMMAND)
-setpci -s $D COMMAND=0002:0002     # memory decode on: fpgas-acorn-flash doesn't do this, and reads all 0xff without it
+setpci -s $D COMMAND=0002:0002     # memory decode on: fpgas-acorn-flash turns it on itself since commit e83012c (1 Oct 2026); an older one reads all 0xff without this line
 fpgas-acorn-flash id               # part, size, unique_id, quad_enabled
 fpgas-acorn-flash dump /home/pi/factory.bin
 sha256sum /home/pi/factory.bin
